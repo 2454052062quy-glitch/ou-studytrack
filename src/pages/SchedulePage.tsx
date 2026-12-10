@@ -210,6 +210,21 @@ export function SchedulePage({
     downloadTextFile('TKB-OU.ics', ics);
   };
 
+  const courseColorMap = useMemo(() => {
+    const codes = Array.from(new Set(activeSessions.map((s) => s.courseCode))).sort();
+    const map = new Map<string, number>();
+    codes.forEach((code, idx) => {
+      map.set(code, idx % 6);
+    });
+    return map;
+  }, [activeSessions]);
+
+  const getSlotColorClass = (s: ClassSession): string => {
+    if (s.isOnline) return 'ou-slot-online';
+    const idx = courseColorMap.get(s.courseCode) ?? 0;
+    return `ou-course-${idx}`;
+  };
+
   const pendingGcalCount = activeSessions.filter(
     (s) => s.gcalSyncStatus === 'pending',
   ).length;
@@ -399,15 +414,17 @@ export function SchedulePage({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400">
+              {courseGroups.slice(0, 6).map((c) => (
+                <span key={c.courseCode} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`w-3 h-3 rounded ou-course-${courseColorMap.get(c.courseCode) ?? 0} inline-block`}
+                  />
+                  <span className="font-mono">{c.courseCode}</span>
+                </span>
+              ))}
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded ou-slot-morning inline-block" /> Sáng
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded ou-slot-afternoon inline-block" /> Chiều
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded ou-slot-online inline-block" /> Online (có link)
+                <span className="w-3 h-3 rounded ou-slot-online inline-block" /> Online
               </span>
             </div>
           </div>
@@ -501,13 +518,10 @@ export function SchedulePage({
                             className="flex flex-col gap-1"
                           >
                             {cell.sessions.map((s) => {
-                              const slotClass = s.isOnline
-                                ? 'ou-slot-online'
-                                : s.startPeriod < 7
-                                  ? 'ou-slot-morning'
-                                  : 'ou-slot-afternoon';
+                              const slotClass = getSlotColorClass(s);
                               const onlineUrl = getOnlineLink(s.courseCode);
                               const customSet = hasCustomOnlineLink(s.courseCode);
+                              const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
 
                               return (
                                 <div
@@ -515,11 +529,18 @@ export function SchedulePage({
                                   className={`flex-1 rounded-lg p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
                                 >
                                   <div className="space-y-0.5 min-w-0">
-                                    <div className="font-bold text-slate-100 line-clamp-2">
-                                      {s.courseName}{' '}
-                                      <span className="font-mono font-semibold opacity-80">
-                                        ({s.courseCode})
-                                      </span>
+                                    <div className="flex items-start justify-between gap-1">
+                                      <div className="font-bold text-slate-100 line-clamp-2">
+                                        {s.courseName}{' '}
+                                        <span className="font-mono font-semibold opacity-80">
+                                          ({s.courseCode})
+                                        </span>
+                                      </div>
+                                      {isLab && !s.isOnline && (
+                                        <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
+                                          LAB
+                                        </span>
+                                      )}
                                     </div>
                                     {s.groupCode && (
                                       <div className="text-slate-300 truncate">
