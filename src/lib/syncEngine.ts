@@ -219,6 +219,11 @@ export async function syncWithCloud(): Promise<SyncResult> {
   let pulledTasks = 0;
   let pushedSessions = 0;
   let pulledSessions = 0;
+  let pushedGrades = 0;
+  let pulledGrades = 0;
+  let pushedDrl = 0;
+  let pulledDrl = 0;
+  let extraTableWarning = '';
 
   try {
     // 1. Push dirty local tasks
@@ -410,7 +415,10 @@ export async function syncWithCloud(): Promise<SyncResult> {
           { onConflict: 'id' },
         );
         if (!gPushErr) {
+          pushedGrades = dirtyGrades.length;
           await db.gradeRecords.bulkPut(dirtyGrades.map((g) => ({ ...g, dirty: false })));
+        } else if (!extraTableWarning) {
+          extraTableWarning = `GPA chưa sync (${gPushErr.message})`;
         }
       }
 
@@ -418,6 +426,9 @@ export async function syncWithCloud(): Promise<SyncResult> {
         .from('grade_records')
         .select('*')
         .eq('user_id', user.id);
+      if (gPullErr && !extraTableWarning) {
+        extraTableWarning = `GPA chưa sync (${gPullErr.message})`;
+      }
       if (!gPullErr && remoteGrades) {
         const merged: GradeRecord[] = [];
         for (const r of remoteGrades) {
@@ -446,7 +457,10 @@ export async function syncWithCloud(): Promise<SyncResult> {
             merged.push(remote);
           }
         }
-        if (merged.length > 0) await db.gradeRecords.bulkPut(merged);
+        if (merged.length > 0) {
+          await db.gradeRecords.bulkPut(merged);
+          pulledGrades = merged.length;
+        }
       }
 
       const dirtySummaries = await db.semesterSummaries.filter((s) => Boolean(s.dirty)).toArray();
@@ -528,7 +542,10 @@ export async function syncWithCloud(): Promise<SyncResult> {
           { onConflict: 'id' },
         );
         if (!dPushErr) {
+          pushedDrl = dirtyDrl.length;
           await db.drlActivities.bulkPut(dirtyDrl.map((d) => ({ ...d, dirty: false })));
+        } else if (!extraTableWarning) {
+          extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
         }
       }
 
@@ -536,6 +553,9 @@ export async function syncWithCloud(): Promise<SyncResult> {
         .from('drl_activities')
         .select('*')
         .eq('user_id', user.id);
+      if (dPullErr && !extraTableWarning) {
+        extraTableWarning = `ĐRL chưa sync (${dPullErr.message})`;
+      }
       if (!dPullErr && remoteDrl) {
         const merged: DrlActivity[] = [];
         for (const r of remoteDrl) {
@@ -562,10 +582,16 @@ export async function syncWithCloud(): Promise<SyncResult> {
             merged.push(remote);
           }
         }
-        if (merged.length > 0) await db.drlActivities.bulkPut(merged);
+        if (merged.length > 0) {
+          await db.drlActivities.bulkPut(merged);
+          pulledDrl = merged.length;
+        }
       }
-    } catch {
-      // Non-fatal: keep tasks/sessions synced even if new grade/drl tables aren't migrated yet
+    } catch (extraErr) {
+      if (!extraTableWarning) {
+        extraTableWarning =
+          extraErr instanceof Error ? extraErr.message : 'Chưa chạy SQL tạo bảng GPA/ĐRL trên Supabase';
+      }
     }
 
     // 7. Pull recent Apps Script sync logs
@@ -591,9 +617,29 @@ export async function syncWithCloud(): Promise<SyncResult> {
 
     await updateSettings({ lastSyncedAt: new Date().toISOString() });
 
+    const statsParts: string[] = [];
+    if (pushedTasks + pulledTasks > 0) {
+      statsParts.push(`Task ↑${pushedTasks}/↓${pulledTasks}`);
+    }
+    if (pushedSessions + pulledSessions > 0) {
+      statsParts.push(`TKB ↑${pushedSessions}/↓${pulledSessions}`);
+    }
+    if (pushedGrades + pulledGrades > 0) {
+      statsParts.push(`GPA ↑${pushedGrades}/↓${pulledGrades}`);
+    }
+    if (pushedDrl + pulledDrl > 0) {
+      statsParts.push(`ĐRL ↑${pushedDrl}/↓${pulledDrl}`);
+    }
+    const baseMsg =
+      statsParts.length > 0
+        ? `Đồng bộ xong (${statsParts.join(' • ')}).`
+        : 'Đã đồng bộ Cloud mới nhất.';
+
     return {
       ok: true,
-      message: `Đồng bộ xong (Đẩy ${pushedTasks} task, ${pushedSessions} buổi học • Kéo ${pulledTasks} task).`,
+      message: extraTableWarning
+        ? `${baseMsg} Lưu ý: ${extraTableWarning}`
+        : baseMsg,
       pushedTasks,
       pulledTasks,
       pushedSessions,
