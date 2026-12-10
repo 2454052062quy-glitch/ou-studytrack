@@ -74,6 +74,72 @@ export const OU_DRL_EVENT_TYPES: DrlEventType[] = [
   'Khác',
 ];
 
+/**
+ * Normalizes OU semester codes so 3-digit portal codes ("253", "261") and 5-digit codes ("20253", "20261")
+ * map to one canonical 5-digit academic key ("20253" = HK3 2025-2026, "20261" = HK1 2026-2027).
+ */
+export function normalizeOuSemesterKey(raw: string): string {
+  const cleaned = String(raw ?? '').trim();
+  if (!cleaned) return '20261';
+  if (/^\d{5}$/.test(cleaned)) return cleaned;
+  if (/^\d{3}$/.test(cleaned)) return `20${cleaned}`;
+  const hkMatch = cleaned.match(/hk\s*([1-3])\D*(\d{4})/i);
+  if (hkMatch) return `${hkMatch[2]}${hkMatch[1]}`;
+  const digits = cleaned.replace(/\D/g, '');
+  if (digits.length === 5) return digits;
+  if (digits.length === 3) return `20${digits}`;
+  return cleaned;
+}
+
+export function formatOuSemesterLabel(rawKey: string): string {
+  const key = normalizeOuSemesterKey(rawKey);
+  if (/^\d{5}$/.test(key)) {
+    const startYear = Number(key.slice(0, 4));
+    const term = key.slice(4);
+    const shortCode = key.slice(2);
+    return `HK${term} (${startYear}–${startYear + 1}) • ${shortCode}`;
+  }
+  return `HK ${key}`;
+}
+
+export function formatOuSemesterShort(rawKey: string): string {
+  const key = normalizeOuSemesterKey(rawKey);
+  if (/^\d{5}$/.test(key)) {
+    const startYear = Number(key.slice(0, 4));
+    const term = key.slice(4);
+    return `HK${term} ${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
+  }
+  return `HK ${key}`;
+}
+
+export function buildCommonOuSemesterKeys(currentKey: string): string[] {
+  const norm = normalizeOuSemesterKey(currentKey);
+  const baseYear = /^\d{5}$/.test(norm) ? Number(norm.slice(0, 4)) : new Date().getFullYear();
+  const keys: string[] = [];
+  for (let y = baseYear; y >= baseYear - 2; y--) {
+    for (let t = 3; t >= 1; t--) {
+      keys.push(`${y}${t}`);
+    }
+  }
+  if (!keys.includes(norm)) keys.unshift(norm);
+  const maxOrder = /^\d{5}$/.test(norm) ? Number(norm) + 2 : baseYear * 10 + 3;
+  return Array.from(new Set(keys))
+    .filter((k) => Number(k) <= maxOrder)
+    .sort((a, b) => b.localeCompare(a));
+}
+
+export function rekeyDrlActivities(
+  activities: DrlActivity[],
+  rawSemesterKey: string,
+): DrlActivity[] {
+  const sem = normalizeOuSemesterKey(rawSemesterKey);
+  return activities.map((a) => ({
+    ...a,
+    semesterKey: sem,
+    id: deterministicDrlId(sem, a.article, a.eventName, a.evidenceDetail),
+  }));
+}
+
 export function classifyDrlScore(score: number): { label: string; color: string } {
   if (score >= 90) return { label: 'Xuất sắc', color: 'text-emerald-400' };
   if (score >= 80) return { label: 'Tốt', color: 'text-sky-400' };
@@ -154,6 +220,7 @@ export function parseOuDrlText(
   rawText: string,
   semesterKey = '20261',
 ): ParsedDrlResult {
+  const normalizedSem = normalizeOuSemesterKey(semesterKey);
   const normalized = rawText.normalize('NFC').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
   const idMatch = normalized.match(/Mã số sinh viên\s*:\s*([A-Z0-9]+)/i);
@@ -262,8 +329,8 @@ export function parseOuDrlText(
       const format = detectFormat(eventName, detail);
 
       activities.push({
-        id: deterministicDrlId(semesterKey, currentArticle, eventName, detail),
-        semesterKey,
+        id: deterministicDrlId(normalizedSem, currentArticle, eventName, detail),
+        semesterKey: normalizedSem,
         article: currentArticle,
         eventName,
         evidenceDetail: detail,
@@ -334,7 +401,7 @@ export function parseOuDrlText(
   return {
     studentId,
     studentName,
-    semesterKey,
+    semesterKey: normalizedSem,
     articles,
     activities,
     totalScore,

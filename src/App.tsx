@@ -29,6 +29,7 @@ import type {
 } from './types/models';
 import { getCurrentUser, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
+import { formatOuSemesterShort, normalizeOuSemesterKey } from './lib/ouDrlParser';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
@@ -60,6 +61,7 @@ export function App() {
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
   const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
+  const [selectedDrlSemester, setSelectedDrlSemester] = useState<string>('');
   const [editingCourseLink, setEditingCourseLink] = useState<{
     courseCode: string;
     courseName: string;
@@ -276,12 +278,17 @@ export function App() {
     if (navigator.onLine) void syncWithCloud();
   };
 
+  const activeDrlSemester = normalizeOuSemesterKey(
+    selectedDrlSemester || settings.semesterKey || '20261',
+  );
+
   const handleConfirmDrlImport = async (result: ParsedDrlResult) => {
-    const { imported } = await importDrlActivitiesLocal(
-      result.semesterKey,
-      result.activities,
+    const sem = normalizeOuSemesterKey(result.semesterKey);
+    const { imported } = await importDrlActivitiesLocal(sem, result.activities);
+    setSelectedDrlSemester(sem);
+    showToast(
+      `Đã nhập ${imported} minh chứng ĐRL ${formatOuSemesterShort(sem)} (+${result.totalScore}đ)!`,
     );
-    showToast(`Đã nhập ${imported} minh chứng ĐRL (+${result.totalScore}đ)!`);
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -441,6 +448,8 @@ export function App() {
         {activeTab === 'drl' && (
           <DrlPage
             semesterKey={settings.semesterKey || '20261'}
+            selectedSemester={activeDrlSemester}
+            onSelectSemester={setSelectedDrlSemester}
             activities={drlActivities}
             summaries={semesterSummaries}
             onOpenImport={() => setDrlImportModalOpen(true)}
@@ -495,7 +504,7 @@ export function App() {
 
       {drlImportModalOpen && (
         <DrlImportModal
-          defaultSemesterKey={settings.semesterKey || '20261'}
+          defaultSemesterKey={activeDrlSemester}
           onConfirm={handleConfirmDrlImport}
           onClose={() => setDrlImportModalOpen(false)}
         />
@@ -503,7 +512,7 @@ export function App() {
 
       {drlEventModalStatus && (
         <DrlEventModal
-          semesterKey={settings.semesterKey || '20261'}
+          semesterKey={activeDrlSemester}
           initialStatus={drlEventModalStatus}
           onSave={handleSaveDrlEvent}
           onClose={() => setDrlEventModalStatus(null)}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseOuDrlText } from '../src/lib/ouDrlParser';
+import {
+  formatOuSemesterLabel,
+  normalizeOuSemesterKey,
+  parseOuDrlText,
+  rekeyDrlActivities,
+} from '../src/lib/ouDrlParser';
 
 const SAMPLE_OU_DRL_PDF_TEXT = `
 KẾT QUẢ RÈN LUYỆN CỦA SV
@@ -82,5 +87,20 @@ describe('ouDrlParser (OU In Kết Quả Rèn Luyện PDF & Paste)', () => {
     // Verify Điều 4 (#7)
     expect(result.activities[6].article).toBe(4);
     expect(result.activities[6].score).toBe(3);
+  });
+
+  it('normalizes 3-digit OU semester codes (253 -> 20253) and re-keys activities cleanly', () => {
+    expect(normalizeOuSemesterKey('253')).toBe('20253');
+    expect(normalizeOuSemesterKey('261')).toBe('20261');
+    expect(normalizeOuSemesterKey('20253')).toBe('20253');
+    expect(formatOuSemesterLabel('253')).toBe('HK3 (2025–2026) • 253');
+
+    const parsed261 = parseOuDrlText(SAMPLE_OU_DRL_PDF_TEXT, '261');
+    expect(parsed261.semesterKey).toBe('20261');
+
+    const rekeyed253 = rekeyDrlActivities(parsed261.activities, '253');
+    expect(rekeyed253.every((a) => a.semesterKey === '20253')).toBe(true);
+    // IDs change deterministically so importing 253 never overwrites 20261
+    expect(rekeyed253[0].id).not.toBe(parsed261.activities[0].id);
   });
 });

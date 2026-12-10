@@ -251,14 +251,17 @@ export async function importDrlActivitiesLocal(
   activities: DrlActivity[],
 ): Promise<{ imported: number }> {
   const now = new Date().toISOString();
+  const normalizedSem =
+    /^\d{3}$/.test(semesterKey.trim()) ? `20${semesterKey.trim()}` : semesterKey.trim();
+  const shortAlias = normalizedSem.length === 5 ? normalizedSem.slice(2) : normalizedSem;
   const newIds = new Set(activities.map((a) => a.id));
 
   await db.transaction('rw', db.drlActivities, async () => {
-    // Only replace previously earned items for this semester (preserve upcoming events!)
-    const existing = await db.drlActivities
-      .where('semesterKey')
-      .equals(semesterKey)
-      .toArray();
+    // Only replace previously earned items for this semester (including legacy 3-digit alias like '253' vs '20253'; preserve upcoming events!)
+    const all = await db.drlActivities.toArray();
+    const existing = all.filter(
+      (a) => a.semesterKey === normalizedSem || a.semesterKey === shortAlias,
+    );
 
     for (const old of existing) {
       if (old.status === 'earned' && !newIds.has(old.id) && !old.deletedAt) {
@@ -271,7 +274,13 @@ export async function importDrlActivitiesLocal(
     }
 
     await db.drlActivities.bulkPut(
-      activities.map((a) => ({ ...a, updatedAt: now, deletedAt: null, dirty: true })),
+      activities.map((a) => ({
+        ...a,
+        semesterKey: normalizedSem,
+        updatedAt: now,
+        deletedAt: null,
+        dirty: true,
+      })),
     );
   });
 

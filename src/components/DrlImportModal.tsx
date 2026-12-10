@@ -9,7 +9,14 @@ import {
   X,
 } from 'lucide-react';
 import type { ParsedDrlResult } from '../types/models';
-import { parseOuDrlPdfFile, parseOuDrlText } from '../lib/ouDrlParser';
+import {
+  buildCommonOuSemesterKeys,
+  formatOuSemesterLabel,
+  normalizeOuSemesterKey,
+  parseOuDrlPdfFile,
+  parseOuDrlText,
+  rekeyDrlActivities,
+} from '../lib/ouDrlParser';
 
 interface DrlImportModalProps {
   defaultSemesterKey: string;
@@ -22,8 +29,14 @@ export function DrlImportModal({
   onConfirm,
   onClose,
 }: DrlImportModalProps) {
+  const initialSem = normalizeOuSemesterKey(defaultSemesterKey || '20261');
+  const commonSemesters = buildCommonOuSemesterKeys(initialSem);
+
   const [mode, setMode] = useState<'pdf' | 'paste'>('pdf');
-  const [semesterKey, setSemesterKey] = useState(defaultSemesterKey || '20261');
+  const [semesterKey, setSemesterKey] = useState(initialSem);
+  const [customSemMode, setCustomSemMode] = useState(
+    !commonSemesters.includes(initialSem),
+  );
   const [fileName, setFileName] = useState<string | null>(null);
   const [pastedText, setPastedText] = useState('');
   const [preview, setPreview] = useState<ParsedDrlResult | null>(null);
@@ -76,7 +89,13 @@ export function DrlImportModal({
     if (!preview) return;
     setSaving(true);
     try {
-      await onConfirm({ ...preview, semesterKey });
+      const normalizedSem = normalizeOuSemesterKey(semesterKey);
+      const rekeyedActivities = rekeyDrlActivities(preview.activities, normalizedSem);
+      await onConfirm({
+        ...preview,
+        semesterKey: normalizedSem,
+        activities: rekeyedActivities,
+      });
       onClose();
     } finally {
       setSaving(false);
@@ -137,14 +156,36 @@ export function DrlImportModal({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <label className="text-slate-400">Học kỳ:</label>
-              <input
-                type="text"
-                value={semesterKey}
-                onChange={(e) => setSemesterKey(e.target.value.trim())}
-                className="w-24 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white"
-              />
+              <select
+                value={customSemMode ? '__custom__' : semesterKey}
+                onChange={(e) => {
+                  if (e.target.value === '__custom__') {
+                    setCustomSemMode(true);
+                  } else {
+                    setCustomSemMode(false);
+                    setSemesterKey(e.target.value);
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-medium text-white"
+              >
+                {commonSemesters.map((k) => (
+                  <option key={k} value={k}>
+                    {formatOuSemesterLabel(k)}
+                  </option>
+                ))}
+                <option value="__custom__">Nhập mã kỳ khác (VD: 253)...</option>
+              </select>
+              {customSemMode && (
+                <input
+                  type="text"
+                  value={semesterKey}
+                  onChange={(e) => setSemesterKey(e.target.value.trim())}
+                  placeholder="VD: 253 hoặc 20253"
+                  className="w-28 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white"
+                />
+              )}
             </div>
           </div>
 

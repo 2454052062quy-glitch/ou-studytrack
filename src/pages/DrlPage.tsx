@@ -20,7 +20,11 @@ import type {
   SemesterSummary,
 } from '../types/models';
 import {
+  buildCommonOuSemesterKeys,
   classifyDrlScore,
+  formatOuSemesterLabel,
+  formatOuSemesterShort,
+  normalizeOuSemesterKey,
   OU_DRL_ARTICLES,
   OU_DRL_CAMPUSES,
   OU_DRL_EVENT_TYPES,
@@ -29,6 +33,8 @@ import { formatDateTimeVN } from '../lib/dateUtils';
 
 interface DrlPageProps {
   semesterKey: string;
+  selectedSemester: string;
+  onSelectSemester: (sem: string) => void;
   activities: DrlActivity[];
   summaries: SemesterSummary[];
   onOpenImport: () => void;
@@ -40,6 +46,8 @@ interface DrlPageProps {
 
 export function DrlPage({
   semesterKey,
+  selectedSemester,
+  onSelectSemester,
   activities,
   summaries,
   onOpenImport,
@@ -59,17 +67,40 @@ export function DrlPage({
   const [formatFilter, setFormatFilter] = useState<DrlFormat | 'all'>('all');
   const [campusFilter, setCampusFilter] = useState<string>('all');
 
+  const activeSemester = normalizeOuSemesterKey(selectedSemester || semesterKey);
+
   const activeItems = useMemo(
     () => activities.filter((a) => !a.deletedAt),
     [activities],
   );
 
+  // Collect all selectable semesters: common OU terms + any semester with imported ĐRL items + transcript summaries
+  const availableSemesters = useMemo(() => {
+    const set = new Set<string>(buildCommonOuSemesterKeys(semesterKey));
+    set.add(activeSemester);
+    for (const a of activeItems) {
+      if (a.status === 'earned' && a.semesterKey) {
+        set.add(normalizeOuSemesterKey(a.semesterKey));
+      }
+    }
+    for (const s of summaries) {
+      if (s.semesterOrder > 0) {
+        set.add(String(s.semesterOrder));
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [semesterKey, activeSemester, activeItems, summaries]);
+
   const earnedItems = useMemo(
     () =>
       activeItems
-        .filter((a) => a.status === 'earned' && a.semesterKey === semesterKey)
+        .filter(
+          (a) =>
+            a.status === 'earned' &&
+            normalizeOuSemesterKey(a.semesterKey) === activeSemester,
+        )
         .sort((a, b) => a.article - b.article),
-    [activeItems, semesterKey],
+    [activeItems, activeSemester],
   );
 
   const upcomingItems = useMemo(
@@ -97,16 +128,75 @@ export function DrlPage({
     [articleBreakdown],
   );
 
-  const projectedTotal = Math.min(100, estimatedBaseScore + earnedActivityTotal);
+  // Official score for currently viewed semester (if already finalized in Diem.xlsx)
+  const officialSummaryForSelected = useMemo(
+    () =>
+      summaries.find(
+        (s) => String(s.semesterOrder) === activeSemester && s.drlScore !== null,
+      ) ?? null,
+    [summaries, activeSemester],
+  );
+
+  // Avoid double-counting base score if Điều 1 & Điều 6 were already present in a finalized PDF
+  const hasBaseArticlesInPdf = useMemo(
+    () => earnedItems.some((a) => a.article === 1 || a.article === 6),
+    [earnedItems],
+  );
+
+  const projectedTotal =
+    officialSummaryForSelected?.drlScore ??
+    (hasBaseArticlesInPdf
+      ? Math.min(100, earnedActivityTotal)
+      : Math.min(100, estimatedBaseScore + earnedActivityTotal));
   const projectedRank = classifyDrlScore(projectedTotal);
 
-  const drlHistory = useMemo(
-    () =>
-      summaries
-        .filter((s) => s.drlScore !== null)
-        .sort((a, b) => a.semesterOrder - b.semesterOrder),
-    [summaries],
-  );
+  // Unified DRL history across BOTH Diem.xlsx finalized scores AND semesters imported via PDF/Paste (e.g. HK3 25-26 / 253)
+  const drlHistory = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        order: number;
+        officialScore: number | null;
+        officialRank: string;
+        pdfActivityScore: number;
+        pdfCount: number;
+      }
+    >();
+
+    for (const s of summaries) {
+      if (s.drlScore !== null && s.semesterOrder > 0) {
+        const key = String(s.semesterOrder);
+        map.set(key, {
+          key,
+          order: s.semesterOrder,
+          officialScore: s.drlScore,
+          officialRank: s.drlRank || '',
+          pdfActivityScore: 0,
+          pdfCount: 0,
+        });
+      }
+    }
+
+    for (const a of activeItems) {
+      if (a.status !== 'earned' || !a.semesterKey) continue;
+      const key = normalizeOuSemesterKey(a.semesterKey);
+      const order = Number(key) || 0;
+      const existing = map.get(key) ?? {
+        key,
+        order,
+        officialScore: null,
+        officialRank: '',
+        pdfActivityScore: 0,
+        pdfCount: 0,
+      };
+      existing.pdfActivityScore += a.score;
+      existing.pdfCount += 1;
+      map.set(key, existing);
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.order - b.order);
+  }, [summaries, activeItems]);
 
   const latestCumDrl = useMemo(() => {
     const withCum = [...summaries]
@@ -157,6 +247,25 @@ export function DrlPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={activeSemester}
+            onChange={(e) => onSelectSemester(e.target.value)}
+            aria-label="Chọn học kỳ ĐRL"
+            className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs font-semibold text-slate-100 cursor-pointer"
+          >
+            {availableSemesters.map((sem) => {
+              const count = activeItems.filter(
+                (a) =>
+                  a.status === 'earned' && normalizeOuSemesterKey(a.semesterKey) === sem,
+              ).length;
+              return (
+                <option key={sem} value={sem}>
+                  {formatOuSemesterLabel(sem)}
+                  {count > 0 ? ` (${count} MC)` : ''}
+                </option>
+              );
+            })}
+          </select>
           <button
             type="button"
             onClick={onOpenImport}
@@ -179,7 +288,9 @@ export function DrlPage({
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">Điểm hoạt động HK {semesterKey}</div>
+          <div className="text-xs text-slate-400">
+            Điểm hoạt động {formatOuSemesterShort(activeSemester)}
+          </div>
           <div className="text-2xl font-bold text-violet-400 mt-1.5">
             +{earnedActivityTotal}
             <span className="text-sm font-normal text-slate-500"> đ</span>
@@ -190,21 +301,25 @@ export function DrlPage({
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">Ước tính cuối kỳ</div>
+          <div className="text-xs text-slate-400">
+            {officialSummaryForSelected ? 'Điểm ĐRL chính thức' : 'Ước tính cuối kỳ'}
+          </div>
           <div className="flex items-baseline gap-2 mt-1.5">
             <span className={`text-2xl font-bold ${projectedRank.color}`}>
               {projectedTotal}
             </span>
             <span className="text-xs font-semibold text-slate-300">
-              {projectedRank.label}
+              {officialSummaryForSelected?.drlRank || projectedRank.label}
             </span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            {projectedTotal < 80
-              ? `Thiếu ${80 - projectedTotal}đ đạt Tốt`
-              : projectedTotal < 90
-                ? `Thiếu ${90 - projectedTotal}đ đạt Xuất sắc`
-                : 'Đã chạm mốc Xuất sắc!'}
+            {officialSummaryForSelected
+              ? 'Đã chốt trên bảng điểm OU'
+              : projectedTotal < 80
+                ? `Thiếu ${80 - projectedTotal}đ đạt Tốt`
+                : projectedTotal < 90
+                  ? `Thiếu ${90 - projectedTotal}đ đạt Xuất sắc`
+                  : 'Đã chạm mốc Xuất sắc!'}
           </div>
         </div>
 
@@ -352,36 +467,56 @@ export function DrlPage({
             })}
           </div>
 
-          {/* Historical DRL Timeline (extracted from OU Transcript .xlsx!) */}
+          {/* Unified DRL Timeline (BOTH OU Transcript .xlsx + Imported PDF Semesters like 253!) */}
           {drlHistory.length > 0 && (
             <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
               <div>
                 <h3 className="text-base font-bold text-white">
-                  Lịch sử Điểm rèn luyện các học kỳ trước
+                  Lịch sử Điểm rèn luyện theo từng học kỳ
                 </h3>
                 <p className="text-xs text-slate-400">
-                  Tự động trích xuất từ file Bảng điểm OU (.xlsx) bạn đã nhập.
+                  Gồm điểm chính thức từ Bảng điểm (.xlsx) và các kỳ đã nhập minh chứng từ renluyensv.ou.edu.vn. Chạm vào từng kỳ để xem chi tiết Điều 1–6.
                 </p>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                 {drlHistory.map((h) => {
-                  const score = h.drlScore ?? 0;
-                  const cls = classifyDrlScore(score);
-                  const year = Math.floor(h.semesterOrder / 10);
-                  const term = h.semesterOrder % 10;
+                  const isSelected = h.key === activeSemester;
+                  const hasOfficial = h.officialScore !== null;
+                  const displayScore = hasOfficial ? h.officialScore! : h.pdfActivityScore;
+                  const cls = hasOfficial
+                    ? classifyDrlScore(displayScore)
+                    : { label: `${h.pdfCount} minh chứng PDF`, color: 'text-violet-400' };
                   return (
-                    <div
-                      key={h.id}
-                      className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1"
+                    <button
+                      key={h.key}
+                      type="button"
+                      onClick={() => onSelectSemester(h.key)}
+                      className={`text-left p-3 rounded-xl border space-y-1 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-violet-500/15 border-violet-500/50 ring-1 ring-violet-500/30'
+                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      }`}
                     >
-                      <div className="text-[11px] text-slate-400">
-                        HK{term} {String(year).slice(-2)}-{String(year + 1).slice(-2)}
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
+                        <span>{formatOuSemesterShort(h.key)}</span>
+                        {h.key.length === 5 && (
+                          <span className="font-mono text-[10px] opacity-75">
+                            {h.key.slice(2)}
+                          </span>
+                        )}
                       </div>
-                      <div className={`text-2xl font-bold ${cls.color}`}>{score}</div>
-                      <div className="text-[11px] font-semibold text-slate-300">
-                        {h.drlRank || cls.label}
+                      <div className={`text-2xl font-bold ${cls.color}`}>
+                        {hasOfficial ? displayScore : `+${displayScore}đ`}
                       </div>
-                    </div>
+                      <div className="text-[11px] font-semibold text-slate-300 truncate">
+                        {hasOfficial ? h.officialRank || cls.label : cls.label}
+                      </div>
+                      {hasOfficial && h.pdfCount > 0 && (
+                        <div className="text-[10px] text-violet-300">
+                          +{h.pdfActivityScore}đ ({h.pdfCount} MC)
+                        </div>
+                      )}
+                    </button>
                   );
                 })}
               </div>
