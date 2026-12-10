@@ -14,46 +14,126 @@ export interface OuDrlArticleMeta {
 }
 
 /**
- * Official HCMCOU DRL Regulation Articles (Điều 1 -> Điều 6, total 100 points).
+ * Official HCMCOU DRL Regulation — NEW ERA from HK1 2026-2027 (261+) per Thông tư 40/2026/BGDĐT.
+ * 5 Articles totaling 100 points (no Article 6):
+ * Điều 1 (25đ) • Điều 2 (20đ) • Điều 3 (20đ) • Điều 4 (15đ) • Điều 5 (20đ).
  */
-export const OU_DRL_ARTICLES: OuDrlArticleMeta[] = [
+export const OU_DRL_ARTICLES_NEW: OuDrlArticleMeta[] = [
   {
     article: 1,
-    shortTitle: 'Điều 1 — Học tập & Ý thức',
-    fullTitle: 'Ý thức tham gia học tập và kết quả học tập (chấm theo GPA cuối kỳ)',
-    maxScore: 20,
+    shortTitle: 'Điều 1 — Pháp luật & Nội quy',
+    fullTitle: 'Chấp hành pháp luật và nội quy, quy chế của nhà trường',
+    maxScore: 25,
   },
   {
     article: 2,
-    shortTitle: 'Điều 2 — Học thuật & Nghiên cứu',
-    fullTitle: 'Trách nhiệm, tinh thần và thái độ trong học tập (cuộc thi học thuật, NCKH)',
+    shortTitle: 'Điều 2 — Tinh thần & Thái độ học tập',
+    fullTitle: 'Tinh thần và thái độ trong học tập (GPA, cuộc thi học thuật, NCKH, học bổng)',
     maxScore: 20,
   },
   {
     article: 3,
-    shortTitle: 'Điều 3 — Chính trị, Văn hóa, Thể thao',
-    fullTitle: 'Tham gia hoạt động chính trị - xã hội, văn hóa, văn nghệ, thể thao, phòng chống tệ nạn',
+    shortTitle: 'Điều 3 — Chính trị, Văn-Thể-Mỹ & PVCĐ',
+    fullTitle: 'Các hoạt động chính trị - xã hội, Văn - Thể - Mỹ, phòng chống tệ nạn xã hội, tình nguyện / PVCĐ',
     maxScore: 20,
   },
   {
     article: 4,
-    shortTitle: 'Điều 4 — Công dân & Cộng đồng',
-    fullTitle: 'Trách nhiệm công dân trong quan hệ cộng đồng, tình nguyện, pháp luật',
+    shortTitle: 'Điều 4 — Công dân & Tuyên truyền PL',
+    fullTitle: 'Trách nhiệm công dân trong quan hệ cộng đồng (tuyên truyền, chấp hành pháp luật)',
     maxScore: 15,
   },
   {
     article: 5,
-    shortTitle: 'Điều 5 — Cán bộ lớp, Đoàn - Hội',
-    fullTitle: 'Tham gia công tác cán bộ lớp, tổ chức Đoàn - Hội, CLB',
-    maxScore: 10,
-  },
-  {
-    article: 6,
-    shortTitle: 'Điều 6 — Nội quy & Khen thưởng',
-    fullTitle: 'Ý thức chấp hành nội quy, quy chế và thành tích đặc biệt',
-    maxScore: 15,
+    shortTitle: 'Điều 5 — Cán bộ lớp, Đoàn-Hội & Giải thưởng',
+    fullTitle: 'Ban cán sự lớp, BCH Đoàn-Hội, tổ chức nhà trường hoặc giải thưởng cấp Trường trở lên',
+    maxScore: 20,
   },
 ];
+
+/**
+ * Legacy HCMCOU DRL Regulation — up to HK3 2025-2026 (<= 20253).
+ * Điều 1 (20đ) • Điều 2 (25đ) • Điều 3 (20đ) • Điều 4 (25đ) • Điều 5 (10đ).
+ */
+export const OU_DRL_ARTICLES_LEGACY: OuDrlArticleMeta[] = [
+  {
+    article: 1,
+    shortTitle: 'Điều 1 — Ý thức học tập',
+    fullTitle: 'Đánh giá về ý thức học tập (GPA, hội thảo, cuộc thi học thuật)',
+    maxScore: 20,
+  },
+  {
+    article: 2,
+    shortTitle: 'Điều 2 — Chấp hành nội quy, quy định',
+    fullTitle: 'Đánh giá về ý thức, kết quả chấp hành nội quy, quy định của nhà trường',
+    maxScore: 25,
+  },
+  {
+    article: 3,
+    shortTitle: 'Điều 3 — Chính trị, Văn hóa, Thể thao',
+    fullTitle: 'Hoạt động chính trị - xã hội, văn hóa, văn nghệ, thể thao, phòng chống tệ nạn xã hội',
+    maxScore: 20,
+  },
+  {
+    article: 4,
+    shortTitle: 'Điều 4 — Phẩm chất công dân & Cộng đồng',
+    fullTitle: 'Đánh giá về phẩm chất công dân, tình nguyện, hiến máu và quan hệ với cộng đồng',
+    maxScore: 25,
+  },
+  {
+    article: 5,
+    shortTitle: 'Điều 5 — Cán bộ lớp, Đoàn - Hội',
+    fullTitle: 'Tham gia công tác cán bộ lớp, đoàn thể, tổ chức hoặc thành tích đặc biệt',
+    maxScore: 10,
+  },
+];
+
+/** Default exported list points to current regulation (TT 40/2026/BGDĐT, 5 Articles). */
+export const OU_DRL_ARTICLES: OuDrlArticleMeta[] = OU_DRL_ARTICLES_NEW;
+
+export function isNewDrlRegulation(rawSemesterKey: string): boolean {
+  const norm = normalizeOuSemesterKey(rawSemesterKey);
+  const num = Number(norm);
+  if (!Number.isFinite(num) || num <= 0) return true;
+  return num >= 20261;
+}
+
+export function getOuDrlArticlesForSemester(
+  rawSemesterKey: string,
+  includeLegacyArticle6 = false,
+): OuDrlArticleMeta[] {
+  if (isNewDrlRegulation(rawSemesterKey)) {
+    return OU_DRL_ARTICLES_NEW;
+  }
+  if (includeLegacyArticle6) {
+    return [
+      ...OU_DRL_ARTICLES_LEGACY,
+      {
+        article: 6,
+        shortTitle: 'Điều 6 — Thành tích đặc biệt (cũ)',
+        fullTitle: 'Khen thưởng / thành tích đặc biệt theo quy chế cũ',
+        maxScore: 10,
+      },
+    ];
+  }
+  return OU_DRL_ARTICLES_LEGACY;
+}
+
+export function computeCappedDrlTotal(
+  activities: Pick<DrlActivity, 'article' | 'score'>[],
+  rawSemesterKey: string,
+): number {
+  const hasArt6 = activities.some((a) => a.article === 6);
+  const metas = getOuDrlArticlesForSemester(rawSemesterKey, hasArt6);
+  let total = 0;
+  for (const m of metas) {
+    const raw = activities
+      .filter((a) => a.article === m.article)
+      .reduce((acc, a) => acc + a.score, 0);
+    total += Math.min(m.maxScore, raw);
+  }
+  return Math.min(100, Math.round(total * 10) / 10);
+}
 
 export const OU_DRL_CAMPUSES = [
   'Online',
@@ -140,9 +220,20 @@ export function rekeyDrlActivities(
   }));
 }
 
-export function classifyDrlScore(score: number): { label: string; color: string } {
+export function classifyDrlScore(
+  score: number,
+  rawSemesterKey = '20261',
+): { label: string; color: string } {
+  const isNew = isNewDrlRegulation(rawSemesterKey);
   if (score >= 90) return { label: 'Xuất sắc', color: 'text-emerald-400' };
   if (score >= 80) return { label: 'Tốt', color: 'text-sky-400' };
+  if (isNew) {
+    // TT 40/2026/BGDĐT (từ HK1 26-27): Khá 70-79, Trung bình 50-69, Yếu < 50
+    if (score >= 70) return { label: 'Khá', color: 'text-indigo-400' };
+    if (score >= 50) return { label: 'Trung bình', color: 'text-amber-400' };
+    return { label: 'Yếu', color: 'text-rose-400' };
+  }
+  // Quy chế cũ (<= HK3 25-26): Khá 65-79, Trung bình 50-64, Yếu 35-49, Kém < 35
   if (score >= 65) return { label: 'Khá', color: 'text-indigo-400' };
   if (score >= 50) return { label: 'Trung bình', color: 'text-amber-400' };
   if (score >= 35) return { label: 'Yếu', color: 'text-orange-400' };
@@ -236,11 +327,52 @@ export function parseOuDrlText(
   const articlesMap = new Map<number, ParsedDrlArticleSummary>();
   const activities: DrlActivity[] = [];
   const nowIso = new Date().toISOString();
+  const semesterMetas = getOuDrlArticlesForSemester(normalizedSem, true);
+
+  // Extract explicit "Tổng cộng: 85" printed by renluyensv.ou.edu.vn if present
+  const pdfTotalMatch = normalized.match(/Tổng cộng\s*:\s*(\d+(?:[.,]\d+)?)/i);
+  const pdfReportedTotal = pdfTotalMatch
+    ? Number(pdfTotalMatch[1].replace(',', '.'))
+    : null;
 
   let currentArticle = 0;
   let readingArticleHeader = false;
   let pendingEventParts: string[] = [];
   let pendingEventMax = 0;
+  let pendingEvidenceStt: number | null = null;
+  let pendingEvidenceParts: string[] = [];
+  let lastStt = 0;
+
+  const pushParsedActivity = (detail: string, score: number) => {
+    const cleanDetail = detail.replace(/\s+/g, ' ').trim();
+    const eventName =
+      pendingEventParts.join(' ').replace(/\s+/g, ' ').trim() || cleanDetail;
+    const maxScore = pendingEventMax > 0 ? pendingEventMax : score;
+    const format = detectFormat(eventName, cleanDetail);
+
+    activities.push({
+      id: deterministicDrlId(normalizedSem, currentArticle, eventName, cleanDetail),
+      semesterKey: normalizedSem,
+      article: currentArticle,
+      eventName,
+      evidenceDetail: cleanDetail,
+      score,
+      maxScore,
+      status: 'earned',
+      eventType: detectEventType(eventName),
+      format,
+      campus: format === 'online' ? 'Online' : 'Nhà Bè',
+      registerDeadline: null,
+      updatedAt: nowIso,
+      deletedAt: null,
+      dirty: true,
+    });
+
+    pendingEventParts = [];
+    pendingEventMax = 0;
+    pendingEvidenceStt = null;
+    pendingEvidenceParts = [];
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -256,11 +388,13 @@ export function parseOuDrlText(
       readingArticleHeader = true;
       pendingEventParts = [];
       pendingEventMax = 0;
+      pendingEvidenceStt = null;
+      pendingEvidenceParts = [];
 
       let titleRest = articleStart[2].trim();
       let earnedScore = 0;
       let maxScore =
-        OU_DRL_ARTICLES.find((a) => a.article === currentArticle)?.maxScore ?? 20;
+        semesterMetas.find((a) => a.article === currentArticle)?.maxScore ?? 20;
 
       // Check if trailing "earned max" sits on the same line (e.g. "... học tập 4 20")
       const trailingTwo = titleRest.match(/^(.*?)\s+(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)$/);
@@ -306,7 +440,7 @@ export function parseOuDrlText(
       // Short wrapped fragment of Điều title (not starting with a new activity keyword)
       if (
         line.length <= 75 &&
-        !/^(Cuộc thi|Báo cáo|Chuyên đề|Chuyển đề|Minigame|Workshop|Tọa đàm|Hội thảo|Chương trình|Hoạt động|\d+\s+)/i.test(
+        !/^(Sinh viên|Cuộc thi|Báo cáo|Chuyên đề|Chuyển đề|Minigame|Workshop|Tọa đàm|Hội thảo|Chương trình|Hoạt động|Khảo sát|Hiến máu|Ngày hội|Lễ |Đóng học phí|Thực hiện|Chấp hành|\d+\s+)/i.test(
           line,
         )
       ) {
@@ -318,50 +452,81 @@ export function parseOuDrlText(
       readingArticleHeader = false;
     }
 
-    // 2. Numbered evidence row: "<STT> <Minh chứng> <Điểm SV>"
-    const evidenceMatch = line.match(/^(\d{1,3})\s+(.+?)\s+(\d+(?:[.,]\d+)?)$/);
-    if (evidenceMatch) {
-      const detail = evidenceMatch[2].trim();
-      const score = Number(evidenceMatch[3].replace(',', '.'));
-      const eventName =
-        pendingEventParts.join(' ').replace(/\s+/g, ' ').trim() || detail;
-      const maxScore = pendingEventMax > 0 ? pendingEventMax : score;
-      const format = detectFormat(eventName, detail);
-
-      activities.push({
-        id: deterministicDrlId(normalizedSem, currentArticle, eventName, detail),
-        semesterKey: normalizedSem,
-        article: currentArticle,
-        eventName,
-        evidenceDetail: detail,
-        score,
-        maxScore,
-        status: 'earned',
-        eventType: detectEventType(eventName),
-        format,
-        campus: format === 'online' ? 'Online' : 'Nhà Bè',
-        registerDeadline: null,
-        updatedAt: nowIso,
-        deletedAt: null,
-        dirty: true,
-      });
-
-      // Reset pending event buffer for the next activity
-      pendingEventParts = [];
-      pendingEventMax = 0;
+    // 2A. If currently accumulating a multi-line evidence row (like wrapped STT 15!)
+    if (pendingEvidenceStt !== null) {
+      const soloScore = line.match(/^(\d+(?:[.,]\d+)?)$/);
+      if (soloScore && pendingEvidenceParts.length > 0) {
+        pushParsedActivity(
+          pendingEvidenceParts.join(' '),
+          Number(soloScore[1].replace(',', '.')),
+        );
+        continue;
+      }
+      const tailScore = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)$/);
+      if (tailScore && Number(tailScore[2].replace(',', '.')) <= 25) {
+        pendingEvidenceParts.push(tailScore[1].trim());
+        pushParsedActivity(
+          pendingEvidenceParts.join(' '),
+          Number(tailScore[2].replace(',', '.')),
+        );
+        continue;
+      }
+      pendingEvidenceParts.push(line);
       continue;
     }
 
-    // 3. Standalone number line = maxScore belonging to the buffered event title
+    // 2B. Single-line numbered evidence row: "<STT> <Minh chứng> <Điểm SV>"
+    const evidenceMatch = line.match(/^(\d{1,3})\s+(.+?)\s+(\d+(?:[.,]\d+)?)$/);
+    if (evidenceMatch) {
+      const stt = Number(evidenceMatch[1]);
+      if (stt >= 1 && stt <= 200) {
+        lastStt = stt;
+        pushParsedActivity(
+          evidenceMatch[2].trim(),
+          Number(evidenceMatch[3].replace(',', '.')),
+        );
+        continue;
+      }
+    }
+
+    // 2C. Start of a multi-line wrapped evidence row: standalone STT ("15") or "<STT> <first line without trailing score>"
+    const soloStt = line.match(/^(\d{1,3})$/);
+    if (soloStt) {
+      const num = Number(soloStt[1]);
+      // Distinguish sequential STT (e.g. 15 right after 14) from standalone maxScore number!
+      if (lastStt > 0 && num === lastStt + 1 && pendingEventMax > 0) {
+        lastStt = num;
+        pendingEvidenceStt = num;
+        pendingEvidenceParts = [];
+        continue;
+      }
+      if (pendingEventParts.length > 0) {
+        pendingEventMax = num;
+        continue;
+      }
+    }
+
+    const sttTextNoScore = line.match(/^(\d{1,3})\s+(.+)$/);
+    if (sttTextNoScore) {
+      const num = Number(sttTextNoScore[1]);
+      if (num === lastStt + 1 || (lastStt === 0 && num === 1)) {
+        lastStt = num;
+        pendingEvidenceStt = num;
+        pendingEvidenceParts = [sttTextNoScore[2].trim()];
+        continue;
+      }
+    }
+
+    // 3. Standalone decimal maxScore belonging to buffered event title
     const soloNum = line.match(/^(\d+(?:[.,]\d+)?)$/);
     if (soloNum && pendingEventParts.length > 0) {
       pendingEventMax = Number(soloNum[1].replace(',', '.'));
       continue;
     }
 
-    // 4. Activity title line (optionally ending with maxScore number, e.g. "...“Find the beat” 2")
+    // 4. Activity title line (optionally ending with maxScore number, e.g. "...phụ trách 35" or "...“Find the beat” 2")
     const titleWithMax = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)$/);
-    if (titleWithMax && Number(titleWithMax[2]) <= 20) {
+    if (titleWithMax && Number(titleWithMax[2].replace(',', '.')) <= 50) {
       pendingEventParts.push(titleWithMax[1].trim());
       pendingEventMax = Number(titleWithMax[2].replace(',', '.'));
     } else {
@@ -373,7 +538,7 @@ export function parseOuDrlText(
   for (const act of activities) {
     const existing = articlesMap.get(act.article);
     if (!existing) {
-      const meta = OU_DRL_ARTICLES.find((a) => a.article === act.article);
+      const meta = semesterMetas.find((a) => a.article === act.article);
       articlesMap.set(act.article, {
         article: act.article,
         title: meta?.shortTitle ?? `Điều ${act.article}`,
@@ -396,7 +561,11 @@ export function parseOuDrlText(
   const articles = Array.from(articlesMap.values()).sort(
     (a, b) => a.article - b.article,
   );
-  const totalScore = activities.reduce((acc, a) => acc + a.score, 0);
+  const cappedTotal = computeCappedDrlTotal(activities, normalizedSem);
+  const totalScore =
+    pdfReportedTotal !== null && Math.abs(pdfReportedTotal - cappedTotal) <= 1
+      ? pdfReportedTotal
+      : cappedTotal;
 
   return {
     studentId,

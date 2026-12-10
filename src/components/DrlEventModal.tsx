@@ -7,7 +7,7 @@ import type {
   DrlFormat,
 } from '../types/models';
 import {
-  OU_DRL_ARTICLES,
+  getOuDrlArticlesForSemester,
   OU_DRL_CAMPUSES,
   OU_DRL_EVENT_TYPES,
 } from '../lib/ouDrlParser';
@@ -31,6 +31,7 @@ export function DrlEventModal({
 }: DrlEventModalProps) {
   const [status, setStatus] = useState<DrlActivityStatus>(initialStatus);
   const [article, setArticle] = useState<number>(3);
+  const semesterArticles = getOuDrlArticlesForSemester(semesterKey);
   const [eventName, setEventName] = useState('');
   const [evidenceDetail, setEvidenceDetail] = useState('Tham gia');
   const [score, setScore] = useState<number>(3);
@@ -141,9 +142,9 @@ export function DrlEventModal({
                 onChange={(e) => setArticle(Number(e.target.value))}
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
               >
-                {OU_DRL_ARTICLES.map((a) => (
+                {semesterArticles.map((a) => (
                   <option key={a.article} value={a.article}>
-                    {a.shortTitle}
+                    {a.shortTitle} ({a.maxScore}đ)
                   </option>
                 ))}
               </select>

@@ -22,8 +22,11 @@ import type {
 import {
   buildCommonOuSemesterKeys,
   classifyDrlScore,
+  computeCappedDrlTotal,
   formatOuSemesterLabel,
   formatOuSemesterShort,
+  getOuDrlArticlesForSemester,
+  isNewDrlRegulation,
   normalizeOuSemesterKey,
   OU_DRL_ARTICLES,
   OU_DRL_CAMPUSES,
@@ -57,8 +60,8 @@ export function DrlPage({
   onDeleteActivity,
 }: DrlPageProps) {
   const [subTab, setSubTab] = useState<'progress' | 'events'>('progress');
-  // Base score estimate for automatic Điều 1 (GPA/chuyên cần) + Điều 6 (nội quy) so student can estimate final semester score
-  const [estimatedBaseScore, setEstimatedBaseScore] = useState<number>(65);
+  // Base score estimate for automatic points not yet printed mid-semester (TT 40/2026: Điều 1 nội quy 25đ + Điều 2 GPA ~14đ = 39đ; legacy: ~50đ)
+  const [estimatedBaseScore, setEstimatedBaseScore] = useState<number>(40);
 
   // Filters inspired by OU SmartGrade (/diem-ren-luyen)
   const [search, setSearch] = useState('');
@@ -108,8 +111,18 @@ export function DrlPage({
     [activeItems],
   );
 
+  const isNewReg = isNewDrlRegulation(activeSemester);
+  const semesterArticles = useMemo(
+    () =>
+      getOuDrlArticlesForSemester(
+        activeSemester,
+        !isNewReg && earnedItems.some((a) => a.article === 6),
+      ),
+    [activeSemester, isNewReg, earnedItems],
+  );
+
   const articleBreakdown = useMemo(() => {
-    return OU_DRL_ARTICLES.map((meta) => {
+    return semesterArticles.map((meta) => {
       const items = earnedItems.filter((a) => a.article === meta.article);
       const rawEarned = items.reduce((acc, i) => acc + i.score, 0);
       const cappedEarned = Math.min(meta.maxScore, rawEarned);
@@ -121,10 +134,10 @@ export function DrlPage({
         remainingCap: Math.max(0, meta.maxScore - cappedEarned),
       };
     });
-  }, [earnedItems]);
+  }, [semesterArticles, earnedItems]);
 
   const earnedActivityTotal = useMemo(
-    () => articleBreakdown.reduce((acc, a) => acc + a.cappedEarned, 0),
+    () => Math.min(100, articleBreakdown.reduce((acc, a) => acc + a.cappedEarned, 0)),
     [articleBreakdown],
   );
 
@@ -137,65 +150,59 @@ export function DrlPage({
     [summaries, activeSemester],
   );
 
-  // Avoid double-counting base score if Điều 1 & Điều 6 were already present in a finalized PDF
-  const hasBaseArticlesInPdf = useMemo(
-    () => earnedItems.some((a) => a.article === 1 || a.article === 6),
-    [earnedItems],
+  // Detect if the imported PDF already contains automatic base points (e.g. finalized semester like 253 with Điều 1 + Điều 2 = 85đ)
+  const isCompletePdfSemester = useMemo(
+    () => earnedItems.some((a) => a.article === 1) && earnedActivityTotal >= 45,
+    [earnedItems, earnedActivityTotal],
   );
 
   const projectedTotal =
     officialSummaryForSelected?.drlScore ??
-    (hasBaseArticlesInPdf
-      ? Math.min(100, earnedActivityTotal)
+    (isCompletePdfSemester
+      ? earnedActivityTotal
       : Math.min(100, estimatedBaseScore + earnedActivityTotal));
-  const projectedRank = classifyDrlScore(projectedTotal);
+  const projectedRank = classifyDrlScore(projectedTotal, activeSemester);
 
-  // Unified DRL history across BOTH Diem.xlsx finalized scores AND semesters imported via PDF/Paste (e.g. HK3 25-26 / 253)
+  // Unified DRL history across BOTH Diem.xlsx finalized scores AND semesters imported via PDF/Paste (e.g. HK3 25-26 / 253 = 85đ!)
   const drlHistory = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        key: string;
-        order: number;
-        officialScore: number | null;
-        officialRank: string;
-        pdfActivityScore: number;
-        pdfCount: number;
-      }
-    >();
-
-    for (const s of summaries) {
-      if (s.drlScore !== null && s.semesterOrder > 0) {
-        const key = String(s.semesterOrder);
-        map.set(key, {
-          key,
-          order: s.semesterOrder,
-          officialScore: s.drlScore,
-          officialRank: s.drlRank || '',
-          pdfActivityScore: 0,
-          pdfCount: 0,
-        });
-      }
-    }
-
+    const itemsBySem = new Map<string, DrlActivity[]>();
     for (const a of activeItems) {
       if (a.status !== 'earned' || !a.semesterKey) continue;
       const key = normalizeOuSemesterKey(a.semesterKey);
-      const order = Number(key) || 0;
-      const existing = map.get(key) ?? {
-        key,
-        order,
-        officialScore: null,
-        officialRank: '',
-        pdfActivityScore: 0,
-        pdfCount: 0,
-      };
-      existing.pdfActivityScore += a.score;
-      existing.pdfCount += 1;
-      map.set(key, existing);
+      const list = itemsBySem.get(key) ?? [];
+      list.push(a);
+      itemsBySem.set(key, list);
     }
 
-    return Array.from(map.values()).sort((a, b) => a.order - b.order);
+    const allKeys = new Set<string>(itemsBySem.keys());
+    const officialMap = new Map<string, SemesterSummary>();
+    for (const s of summaries) {
+      if (s.drlScore !== null && s.semesterOrder > 0) {
+        const key = String(s.semesterOrder);
+        allKeys.add(key);
+        officialMap.set(key, s);
+      }
+    }
+
+    return Array.from(allKeys)
+      .map((key) => {
+        const off = officialMap.get(key);
+        const semItems = itemsBySem.get(key) ?? [];
+        const pdfCappedScore = computeCappedDrlTotal(semItems, key);
+        const pdfHasFullBase =
+          semItems.some((a) => a.article === 1) && pdfCappedScore >= 45;
+
+        return {
+          key,
+          order: Number(key) || 0,
+          officialScore: off?.drlScore ?? null,
+          officialRank: off?.drlRank ?? '',
+          pdfCappedScore,
+          pdfCount: semItems.length,
+          pdfHasFullBase,
+        };
+      })
+      .sort((a, b) => a.order - b.order);
   }, [summaries, activeItems]);
 
   const latestCumDrl = useMemo(() => {
@@ -242,7 +249,7 @@ export function DrlPage({
             >
               renluyensv.ou.edu.vn
             </a>
-            , theo dõi Điều 1–6 và đặt nhắc săn slot sự kiện.
+            , theo dõi Điều 1–5 (tự động áp dụng Quy chế mới TT 40/2026 từ HK1 26–27 và Quy chế cũ từ HK3 25–26 trở về trước).
           </p>
         </div>
 
@@ -289,10 +296,12 @@ export function DrlPage({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
           <div className="text-xs text-slate-400">
-            Điểm hoạt động {formatOuSemesterShort(activeSemester)}
+            {isCompletePdfSemester
+              ? `Tổng ĐRL (PDF) ${formatOuSemesterShort(activeSemester)}`
+              : `Điểm hoạt động ${formatOuSemesterShort(activeSemester)}`}
           </div>
           <div className="text-2xl font-bold text-violet-400 mt-1.5">
-            +{earnedActivityTotal}
+            {isCompletePdfSemester ? earnedActivityTotal : `+${earnedActivityTotal}`}
             <span className="text-sm font-normal text-slate-500"> đ</span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
@@ -302,7 +311,11 @@ export function DrlPage({
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
           <div className="text-xs text-slate-400">
-            {officialSummaryForSelected ? 'Điểm ĐRL chính thức' : 'Ước tính cuối kỳ'}
+            {officialSummaryForSelected
+              ? 'Điểm ĐRL chính thức'
+              : isCompletePdfSemester
+                ? 'Xếp loại học kỳ'
+                : 'Ước tính cuối kỳ'}
           </div>
           <div className="flex items-baseline gap-2 mt-1.5">
             <span className={`text-2xl font-bold ${projectedRank.color}`}>
@@ -315,11 +328,17 @@ export function DrlPage({
           <div className="text-[11px] text-slate-500 mt-0.5">
             {officialSummaryForSelected
               ? 'Đã chốt trên bảng điểm OU'
-              : projectedTotal < 80
-                ? `Thiếu ${80 - projectedTotal}đ đạt Tốt`
-                : projectedTotal < 90
-                  ? `Thiếu ${90 - projectedTotal}đ đạt Xuất sắc`
-                  : 'Đã chạm mốc Xuất sắc!'}
+              : isCompletePdfSemester
+                ? isNewReg
+                  ? 'Quy chế mới TT 40/2026'
+                  : 'Quy chế cũ (đã trần từng Điều)'
+                : projectedTotal < (isNewReg ? 70 : 65)
+                  ? `Thiếu ${(isNewReg ? 70 : 65) - projectedTotal}đ đạt Khá`
+                  : projectedTotal < 80
+                    ? `Thiếu ${80 - projectedTotal}đ đạt Tốt`
+                    : projectedTotal < 90
+                      ? `Thiếu ${90 - projectedTotal}đ đạt Xuất sắc`
+                      : 'Đã chạm mốc Xuất sắc!'}
           </div>
         </div>
 
@@ -358,7 +377,7 @@ export function DrlPage({
           }`}
         >
           <Award className="w-4 h-4" />
-          Tiến độ Điều 1–6 &amp; Minh chứng ({earnedItems.length})
+          Tiến độ Điều 1–{semesterArticles.length} &amp; Minh chứng ({earnedItems.length})
         </button>
         <button
           type="button"
@@ -376,32 +395,56 @@ export function DrlPage({
 
       {subTab === 'progress' ? (
         <div className="space-y-5">
-          {/* Estimator Slider */}
-          <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs">
-              <div className="font-semibold text-slate-200">
-                Điểm nền tự động cuối kỳ (học tập + chấp hành nội quy):{' '}
-                <strong className="text-sky-300">{estimatedBaseScore} điểm</strong>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Kéo để ước lượng mức điểm cố định của trường cộng thêm với +{earnedActivityTotal}đ minh chứng hoạt động bạn đã tham gia.
-              </p>
+          {/* Regulation Era Banner + Base Estimator (shown only for in-progress semesters without Điều 1 yet) */}
+          <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold ${
+                  isNewReg
+                    ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'
+                    : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
+                }`}
+              >
+                {isNewReg
+                  ? 'Quy chế mới TT 40/2026 (từ HK1 26–27): 5 Điều (25 / 20 / 20 / 15 / 20)'
+                  : 'Quy chế cũ (≤ HK3 25–26): 5 Điều (20 / 25 / 20 / 25 / 10)'}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {isNewReg
+                  ? '90+ Xuất sắc • 80–89 Tốt • 70–79 Khá • 50–69 TB • <50 Yếu'
+                  : '90+ Xuất sắc • 80–89 Tốt • 65–79 Khá • 50–64 TB • <50 Yếu/Kém'}
+              </span>
             </div>
-            <input
-              type="range"
-              min={45}
-              max={75}
-              step={1}
-              value={estimatedBaseScore}
-              onChange={(e) => setEstimatedBaseScore(Number(e.target.value))}
-              className="w-full sm:w-44 progress-slider cursor-pointer"
-            />
+
+            {!officialSummaryForSelected && !isCompletePdfSemester && (
+              <div className="pt-2.5 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs">
+                  <div className="font-semibold text-slate-200">
+                    Điểm nền tự động cuối kỳ ({isNewReg ? 'Điều 1 nội quy 25đ + GPA Điều 2' : 'GPA Điều 1 + Nội quy Điều 2'}):{' '}
+                    <strong className="text-sky-300">{estimatedBaseScore} điểm</strong>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Kéo để ước lượng phần điểm cố định cuối kỳ cộng thêm với +{earnedActivityTotal}đ minh chứng hiện có.
+                  </p>
+                </div>
+                <input
+                  type="range"
+                  min={20}
+                  max={65}
+                  step={1}
+                  value={estimatedBaseScore}
+                  onChange={(e) => setEstimatedBaseScore(Number(e.target.value))}
+                  className="w-full sm:w-44 progress-slider cursor-pointer"
+                />
+              </div>
+            )}
           </div>
 
-          {/* Điều 1 -> Điều 6 Progress Cards */}
+          {/* Per-Article Progress Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {articleBreakdown.map((a) => {
               const pct = Math.min(100, Math.round((a.cappedEarned / a.maxScore) * 100));
+              const isOverCap = a.rawEarned > a.maxScore;
               return (
                 <div
                   key={a.article}
@@ -414,9 +457,16 @@ export function DrlPage({
                         {a.fullTitle}
                       </p>
                     </div>
-                    <span className="font-mono text-sm font-bold text-violet-300 shrink-0">
-                      {a.cappedEarned}/{a.maxScore}
-                    </span>
+                    <div className="text-right shrink-0">
+                      <span className="font-mono text-sm font-bold text-violet-300">
+                        {a.cappedEarned}/{a.maxScore}
+                      </span>
+                      {isOverCap && (
+                        <div className="text-[10px] font-mono text-emerald-400">
+                          (gốc {a.rawEarned}đ, trần {a.maxScore})
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
@@ -482,9 +532,10 @@ export function DrlPage({
                 {drlHistory.map((h) => {
                   const isSelected = h.key === activeSemester;
                   const hasOfficial = h.officialScore !== null;
-                  const displayScore = hasOfficial ? h.officialScore! : h.pdfActivityScore;
-                  const cls = hasOfficial
-                    ? classifyDrlScore(displayScore)
+                  const isFullScore = hasOfficial || h.pdfHasFullBase;
+                  const displayScore = hasOfficial ? h.officialScore! : h.pdfCappedScore;
+                  const cls = isFullScore
+                    ? classifyDrlScore(displayScore, h.key)
                     : { label: `${h.pdfCount} minh chứng PDF`, color: 'text-violet-400' };
                   return (
                     <button
@@ -506,14 +557,18 @@ export function DrlPage({
                         )}
                       </div>
                       <div className={`text-2xl font-bold ${cls.color}`}>
-                        {hasOfficial ? displayScore : `+${displayScore}đ`}
+                        {isFullScore ? displayScore : `+${displayScore}đ`}
                       </div>
                       <div className="text-[11px] font-semibold text-slate-300 truncate">
-                        {hasOfficial ? h.officialRank || cls.label : cls.label}
+                        {hasOfficial
+                          ? h.officialRank || cls.label
+                          : h.pdfHasFullBase
+                            ? `${cls.label} (PDF)`
+                            : cls.label}
                       </div>
-                      {hasOfficial && h.pdfCount > 0 && (
+                      {h.pdfCount > 0 && isFullScore && (
                         <div className="text-[10px] text-violet-300">
-                          +{h.pdfActivityScore}đ ({h.pdfCount} MC)
+                          {h.pdfCount} minh chứng
                         </div>
                       )}
                     </button>
@@ -546,7 +601,7 @@ export function DrlPage({
                 }
                 className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
               >
-                <option value="all">Tất cả Điều (1–6)</option>
+                <option value="all">Tất cả Điều (1–5)</option>
                 {OU_DRL_ARTICLES.map((a) => (
                   <option key={a.article} value={a.article}>
                     Điều {a.article}
