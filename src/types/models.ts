@@ -72,6 +72,8 @@ export interface AppSettings {
   defaultReminderOffsets: number[];
   semesterKey: string;
   alertEmailLabel: string;
+  lmsIcsUrl?: string;
+  settingsDirty?: boolean;
   lastSyncedAt?: string | null;
   pushEnabled: boolean;
 }

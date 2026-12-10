@@ -86,7 +86,7 @@ function parseMoodleIcs(icsText: string): ParsedEvent[] {
 
 /**
  * On-demand manual LMS sync triggered from PWA Settings ("Quét LMS OU ngay lập tức").
- * Reads LMS_ICS_URL strictly from Vercel server environment variables.
+ * Reads lms_ics_url from Supabase user_settings first, falling back to LMS_ICS_URL env var.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -99,14 +99,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).json({ error: 'Chưa đăng nhập hợp lệ.' });
     }
 
-    const lmsIcsUrl = process.env.LMS_ICS_URL;
+    const admin = getSupabaseAdmin();
+
+    // 1. Prefer in-app saved LMS .ics URL from user_settings; fall back to Vercel env var
+    let lmsIcsUrl = '';
+    const { data: settingsRow } = await admin
+      .from('user_settings')
+      .select('lms_ics_url')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (settingsRow && typeof settingsRow.lms_ics_url === 'string' && settingsRow.lms_ics_url.trim()) {
+      lmsIcsUrl = settingsRow.lms_ics_url.trim();
+    } else if (process.env.LMS_ICS_URL?.trim()) {
+      lmsIcsUrl = process.env.LMS_ICS_URL.trim();
+    }
+
     if (!lmsIcsUrl) {
       return res.status(400).json({
-        error: 'Chưa cấu hình biến môi trường LMS_ICS_URL trên Vercel (xem SETUP.md).',
+        error: 'Chưa có link LMS .ics. Hãy dán link lịch LMS OU vào ô Cài đặt bên trên rồi bấm Lưu.',
       });
     }
 
-    const response = await fetch(lmsIcsUrl, {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(lmsIcsUrl);
+    } catch {
+      return res.status(400).json({ error: 'Link LMS .ics không đúng định dạng URL.' });
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return res.status(400).json({ error: 'Link LMS .ics bắt buộc dùng giao thức HTTPS.' });
+    }
+
+    const response = await fetch(parsedUrl.toString(), {
       headers: { 'User-Agent': 'OU-StudyTrack/1.0' },
     });
     if (!response.ok) {
@@ -118,7 +143,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const icsText = await response.text();
     const events = parseMoodleIcs(icsText);
 
-    const admin = getSupabaseAdmin();
     const { data: existingRows, error: fetchErr } = await admin
       .from('tasks')
       .select('id, external_id, due_at, title')

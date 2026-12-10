@@ -1,4 +1,4 @@
-import { db, updateSettings } from '../db/localDb';
+import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import type { ClassSession, SyncLogItem, TaskItem } from '../types/models';
 import { getAccessToken, getCurrentUser, supabase } from './supabaseClient';
 
@@ -279,7 +279,44 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 5. Pull recent Apps Script sync logs
+    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key)
+    const localSettings = await ensureDefaultSettings();
+    if (localSettings.settingsDirty) {
+      const { error: settingsPushErr } = await supabase
+        .from('user_settings')
+        .upsert(
+          {
+            user_id: user.id,
+            lms_ics_url: (localSettings.lmsIcsUrl ?? '').trim(),
+            campus_preset: localSettings.campusPreset,
+            semester_key: localSettings.semesterKey,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' },
+        );
+      if (!settingsPushErr) {
+        await updateSettings({ settingsDirty: false });
+      }
+    } else {
+      const { data: remoteSettings } = await supabase
+        .from('user_settings')
+        .select('lms_ics_url')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (
+        remoteSettings &&
+        typeof remoteSettings.lms_ics_url === 'string' &&
+        remoteSettings.lms_ics_url.trim() &&
+        remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
+      ) {
+        await updateSettings({
+          lmsIcsUrl: remoteSettings.lms_ics_url.trim(),
+          settingsDirty: false,
+        });
+      }
+    }
+
+    // 6. Pull recent Apps Script sync logs
     const { data: remoteLogs } = await supabase
       .from('sync_logs')
       .select('*')
@@ -321,6 +358,71 @@ export async function syncWithCloud(): Promise<SyncResult> {
       pulledSessions,
     };
   }
+}
+
+/**
+ * Saves the Moodle LMS .ics export URL locally and syncs it to Supabase user_settings
+ * so both Vercel API and Google Apps Script immediately pick up new semesters.
+ */
+export async function saveLmsIcsUrl(rawUrl: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const trimmed = rawUrl.trim();
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, message: 'Link LMS .ics phải bắt đầu bằng https://' };
+      }
+    } catch {
+      return { ok: false, message: 'Link không đúng định dạng URL hợp lệ.' };
+    }
+  }
+
+  await updateSettings({ lmsIcsUrl: trimmed, settingsDirty: true });
+
+  if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return {
+      ok: true,
+      message: 'Đã lưu tạm trên máy — sẽ tự đẩy lên Cloud khi có mạng & đăng nhập.',
+    };
+  }
+
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: true,
+      message: 'Đã lưu trên máy — hãy đăng nhập Cloud Sync để đồng bộ sang Apps Script.',
+    };
+  }
+
+  const current = await ensureDefaultSettings();
+  const { error } = await supabase.from('user_settings').upsert(
+    {
+      user_id: user.id,
+      lms_ics_url: trimmed,
+      campus_preset: current.campusPreset,
+      semester_key: current.semesterKey,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id' },
+  );
+
+  if (error) {
+    return {
+      ok: false,
+      message: `Lưu lên Supabase thất bại (${error.message}). Hãy chắc chắn đã chạy bảng user_settings trong schema.sql.`,
+    };
+  }
+
+  await updateSettings({ settingsDirty: false });
+  return {
+    ok: true,
+    message: trimmed
+      ? 'Đã lưu link LMS lên Cloud! Cả Vercel lẫn Google Apps Script sẽ tự dùng link mới này.'
+      : 'Đã xóa link LMS trong Cài đặt Cloud (sẽ quay lại dùng biến dự phòng nếu có).',
+  };
 }
 
 /**

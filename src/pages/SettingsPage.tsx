@@ -1,11 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Bell,
   CheckCircle2,
   Clock,
   Cloud,
+  Eye,
+  EyeOff,
+  Link2,
   LogOut,
   RefreshCw,
+  Save,
   Send,
   ShieldCheck,
   Smartphone,
@@ -24,7 +28,7 @@ import {
   sendTestPushNotification,
   subscribeWebPush,
 } from '../lib/pushClient';
-import { triggerImmediateLmsSync } from '../lib/syncEngine';
+import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 
@@ -57,6 +61,15 @@ export function SettingsPage({
 
   const [lmsStatus, setLmsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [lmsBusy, setLmsBusy] = useState(false);
+
+  const [lmsUrlInput, setLmsUrlInput] = useState(settings.lmsIcsUrl ?? '');
+  const [showLmsUrl, setShowLmsUrl] = useState(false);
+  const [lmsUrlSaving, setLmsUrlSaving] = useState(false);
+  const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    setLmsUrlInput(settings.lmsIcsUrl ?? '');
+  }, [settings.lmsIcsUrl]);
 
   const [customHours, setCustomHours] = useState<CustomScheduleHours>(
     settings.customHours,
@@ -112,6 +125,18 @@ export function SettingsPage({
       setPushStatus({ ok: res.ok, msg: res.message });
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleSaveLmsUrl = async (e: FormEvent) => {
+    e.preventDefault();
+    setLmsUrlSaving(true);
+    setLmsUrlMsg(null);
+    try {
+      const res = await saveLmsIcsUrl(lmsUrlInput);
+      setLmsUrlMsg({ ok: res.ok, msg: res.message });
+    } finally {
+      setLmsUrlSaving(false);
     }
   };
 
@@ -389,6 +414,56 @@ export function SettingsPage({
                 Đăng xuất
               </button>
             </div>
+
+            {/* In-App LMS .ics URL Editor (updates Vercel + Apps Script in 1 place!) */}
+            <form
+              onSubmit={handleSaveLmsUrl}
+              className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Link2 className="w-3.5 h-3.5 text-sky-400" />
+                  Link lịch LMS OU (.ics) — Cập nhật mỗi đầu học kỳ tại đây
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowLmsUrl((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showLmsUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showLmsUrl ? 'Ẩn' : 'Hiện'}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Dán link <code>export_execute.php?...</code> lấy từ mục Lịch trên LMS OU. Lưu 1 chỗ là cả Vercel lẫn Google Apps Script tự động nhận link mới mà không cần sửa cấu hình server.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type={showLmsUrl ? 'url' : 'password'}
+                  value={lmsUrlInput}
+                  onChange={(e) => setLmsUrlInput(e.target.value)}
+                  placeholder="https://lms.ou.edu.vn/261/calendar/export_execute.php?..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                />
+                <button
+                  type="submit"
+                  disabled={lmsUrlSaving}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shrink-0 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {lmsUrlSaving ? 'Đang lưu...' : 'Lưu link LMS'}
+                </button>
+              </div>
+              {lmsUrlMsg && (
+                <p
+                  className={`text-xs ${
+                    lmsUrlMsg.ok ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
+                >
+                  {lmsUrlMsg.msg}
+                </p>
+              )}
+            </form>
 
             <div className="flex flex-wrap gap-2.5">
               <button

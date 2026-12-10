@@ -35,6 +35,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultReminderOffsets: DEFAULT_REMINDER_OFFSETS,
   semesterKey: '20261',
   alertEmailLabel: 'Gmail cá nhân',
+  lmsIcsUrl: '',
+  settingsDirty: false,
   lastSyncedAt: null,
   pushEnabled: false,
 };

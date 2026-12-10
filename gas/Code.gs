@@ -120,12 +120,32 @@ function testAlertChannels() {
 // 1. LMS OU (.ics) -> Google Calendar ("LMS & Deadlines OU") + Supabase + Alert
 // ============================================================================
 
+function resolveLmsIcsUrl_(cfg) {
+  // Ưu tiên lấy link LMS mới nhất bạn vừa dán trong mục Cài đặt của App (bảng user_settings)
+  try {
+    var rows = supabaseRequest_(
+      cfg,
+      'GET',
+      '/rest/v1/user_settings?select=lms_ics_url&user_id=eq.' +
+        encodeURIComponent(cfg.supabaseUserId) +
+        '&limit=1'
+    );
+    if (rows && rows.length > 0 && rows[0].lms_ics_url && String(rows[0].lms_ics_url).trim()) {
+      return String(rows[0].lms_ics_url).trim();
+    }
+  } catch (err) {
+    Logger.log('user_settings fallback to Script Property LMS_ICS_URL: ' + err.message);
+  }
+  return cfg.lmsIcsUrl;
+}
+
 function syncLmsToGcalAndSupabase_(cfg) {
-  if (!cfg.lmsIcsUrl) {
-    throw new Error('Thiếu Script Property: LMS_ICS_URL');
+  var activeLmsUrl = resolveLmsIcsUrl_(cfg);
+  if (!activeLmsUrl) {
+    throw new Error('Chưa có link LMS .ics (hãy dán trong Cài đặt của App hoặc đặt LMS_ICS_URL trong Script Properties)');
   }
 
-  var resp = UrlFetchApp.fetch(cfg.lmsIcsUrl, { muteHttpExceptions: true });
+  var resp = UrlFetchApp.fetch(activeLmsUrl, { muteHttpExceptions: true });
   if (resp.getResponseCode() !== 200) {
     throw new Error('Không tải được LMS .ics (HTTP ' + resp.getResponseCode() + ')');
   }

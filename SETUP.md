@@ -48,7 +48,7 @@ Tạo thêm 1 chuỗi bí mật ngẫu nhiên bất kỳ cho `PUSH_WEBHOOK_SECRE
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_USER_ID`
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
    - `PUSH_WEBHOOK_SECRET`
-   - `LMS_ICS_URL` *(link `export_execute.php?...` từ LMS OU)*
+   - `LMS_ICS_URL` *(tùy chọn dự phòng — bạn có thể dán & đổi link LMS ngay trong tab **Cài đặt** của app cho từng học kỳ mới!)*
 4. Bấm **Deploy**. Ghi lại đường dẫn web Vercel của bạn (ví dụ `https://ou-studytrack.vercel.app`).
 
 ---
@@ -59,7 +59,7 @@ Tạo thêm 1 chuỗi bí mật ngẫu nhiên bất kỳ cho `PUSH_WEBHOOK_SECRE
 2. Đổi tên project thành `OU StudyTrack Sync`.
 3. Xóa code mẫu trong `Code.gs` -> dán toàn bộ nội dung file `gas/Code.gs` vào và bấm **Lưu (Ctrl/Cmd + S)**.
 4. Vào biểu tượng bánh răng **Cài đặt dự án (Project Settings)** -> kéo xuống **Thuộc tính tập lệnh (Script Properties)** -> thêm các thuộc tính:
-   - `LMS_ICS_URL`: link `.ics` xuất từ LMS OU
+   - `LMS_ICS_URL`: *(tùy chọn dự phòng — Apps Script tự ưu tiên đọc link bạn dán trong mục **Cài đặt** của App)*
    - `ALERT_EMAIL`: **địa chỉ Gmail cá nhân của bạn** *(nơi nhận email báo deadline)*
    - `SUPABASE_URL`: URL dự án Supabase
    - `SUPABASE_SERVICE_ROLE_KEY`: Service Role key Supabase
