@@ -431,6 +431,8 @@ export function App() {
           <GradesPage
             grades={gradeRecords}
             summaries={semesterSummaries}
+            sessions={sessions}
+            semesterKey={settings.semesterKey || '20261'}
             onOpenImport={() => setTranscriptModalOpen(true)}
           />
         )}

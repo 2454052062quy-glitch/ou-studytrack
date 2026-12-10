@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateOuWeightedScore,
   computeGpaAnalytics,
   parseOuTranscriptRows,
   planGpaGoal,
+  requiredFinalScoreForTarget,
   simulateGpa,
 } from '../src/lib/ouTranscriptParser';
 
@@ -165,5 +167,45 @@ describe('ouTranscriptParser (Official OU GPA & DRL Extraction)', () => {
     expect(plan.status).toBe('challenging');
     // MISY2501 (4 TC, 3.0 -> +4.0 pts) gives biggest single-course boost
     expect(plan.retakeRecommendations[0].courseCode).toBe('MISY2501');
+  });
+
+  it('calculates OU weighted QT/Final scores & exact required final exam targets', () => {
+    // Verified against real OU transcript rows:
+    // ITEC2504: QT 10, Final 7.5, 40-60 -> 8.5 (A, 4.0)
+    expect(calculateOuWeightedScore(10, 7.5, 40)).toMatchObject({
+      score10: 8.5,
+      score4: 4.0,
+      letter: 'A',
+    });
+    // GENG1312: QT 9.7, Final 8.2, 50-50 -> raw 8.95 -> rounded 9.0 (A+, 4.0)
+    expect(calculateOuWeightedScore(9.7, 8.2, 50)).toMatchObject({
+      score10: 9.0,
+      score4: 4.0,
+      letter: 'A+',
+    });
+    // MISY2501: QT 10, Final 5.8, 40-60 -> raw 7.48 -> rounded 7.5 (B, 3.0)
+    expect(calculateOuWeightedScore(10, 5.8, 40)).toMatchObject({
+      score10: 7.5,
+      score4: 3.0,
+      letter: 'B',
+    });
+
+    // Exact required final exam score with QT = 9.0, 40-60:
+    // For A (8.5): 0.4*9.0 + 0.6*8.1 = 8.46 -> 8.5 (whereas 8.0 gives 8.4)
+    expect(requiredFinalScoreForTarget(9.0, 40, 8.5)).toBe(8.1);
+    // For A+ (9.0): 0.4*9.0 + 0.6*9.0 = 9.0 (whereas 8.9 gives 8.94 -> 8.9)
+    expect(requiredFinalScoreForTarget(9.0, 40, 9.0)).toBe(9.0);
+    // Impossible target: QT = 5.0, 50-50 cannot reach A+ (9.0) even with 10.0
+    expect(requiredFinalScoreForTarget(5.0, 50, 9.0)).toBeNull();
+    // Guaranteed target: QT = 10.0, 90-10 already guarantees A (8.5) even with 0.0
+    expect(requiredFinalScoreForTarget(10.0, 90, 8.5)).toBe(0);
+
+    // Extra custom simulated course impacts cumulative GPA accurately
+    const parsed = parseOuTranscriptRows(REAL_OU_TRANSCRIPT_ROWS);
+    const simWithCustom = simulateGpa(parsed.grades, {}, [
+      { credits: 3, score4: 4.0, score10: 9.0 },
+    ]);
+    expect(simWithCustom.simulatedCredits).toBe(97);
+    expect(simWithCustom.simulatedGpa4).toBe(3.82);
   });
 });

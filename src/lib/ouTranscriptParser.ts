@@ -37,6 +37,55 @@ export function score10ToOuGrade(score10: number): { score4: number; letter: Let
   return { score4: 0, letter: 'F' };
 }
 
+export interface WeightedOuScoreResult {
+  raw10: number;
+  score10: number;
+  score4: number;
+  letter: LetterGrade;
+}
+
+/**
+ * Official OU weighted course score:
+ * total = (processScore * processWeightPct + finalScore * (100 - processWeightPct)) / 100
+ * rounded half-up to 1 decimal place (e.g. 8.45 -> 8.5 = A, 8.95 -> 9.0 = A+).
+ */
+export function calculateOuWeightedScore(
+  processScore: number,
+  finalScore: number,
+  processWeightPct: number,
+): WeightedOuScoreResult {
+  const qt = Math.min(10, Math.max(0, processScore));
+  const thi = Math.min(10, Math.max(0, finalScore));
+  const wQt = Math.min(100, Math.max(0, processWeightPct));
+  const wThi = 100 - wQt;
+
+  const raw10 = (qt * wQt + thi * wThi) / 100;
+  const score10 = Math.round((raw10 + 1e-9) * 10) / 10;
+  const { score4, letter } = score10ToOuGrade(score10);
+
+  return { raw10, score10, score4, letter };
+}
+
+/**
+ * Exact minimum final exam score (step 0.1 in 0..10) needed to reach `targetMin10`
+ * (e.g. 8.5 for A, 9.0 for A+, 8.0 for B+, 7.0 for B) under OU 1-decimal rounding.
+ * Returns `null` if impossible even with 10.0, or `0` if already guaranteed.
+ */
+export function requiredFinalScoreForTarget(
+  processScore: number,
+  processWeightPct: number,
+  targetMin10: number,
+): number | null {
+  for (let tenth = 0; tenth <= 100; tenth++) {
+    const exam = tenth / 10;
+    const res = calculateOuWeightedScore(processScore, exam, processWeightPct);
+    if (res.score10 + 1e-9 >= targetMin10) {
+      return exam;
+    }
+  }
+  return null;
+}
+
 export function classifyAcademicGpa4(gpa4: number): string {
   if (gpa4 >= 3.6) return 'Xuất sắc';
   if (gpa4 >= 3.2) return 'Giỏi';
@@ -571,6 +620,12 @@ export function computeGpaAnalytics(
   };
 }
 
+export interface ExtraSimulatedCourse {
+  credits: number;
+  score4: number;
+  score10: number;
+}
+
 export interface SimulationResult {
   baseGpa4: number;
   simulatedGpa4: number;
@@ -584,31 +639,47 @@ export interface SimulationResult {
 export function simulateGpa(
   grades: GradeRecord[],
   overrides: Record<string, number>,
+  extraCourses: ExtraSimulatedCourse[] = [],
+  creditOverrides: Record<string, number> = {},
 ): SimulationResult {
   const active = grades.filter((g) => !g.deletedAt);
   const baseEff = getEffectiveGpaGrades(active);
   const simEff = getEffectiveGpaGrades(active, overrides);
 
-  const calc = (list: typeof baseEff) => {
-    const cr = list.reduce((a, e) => a + e.grade.credits, 0);
-    const w = list.reduce((a, e) => a + e.effectiveScore4 * e.grade.credits, 0);
-    return {
-      credits: cr,
-      gpa4: cr > 0 ? Math.round((w / cr) * 100) / 100 : 0,
-    };
-  };
+  const baseCredits = baseEff.reduce((a, e) => a + e.grade.credits, 0);
+  const baseWeighted = baseEff.reduce((a, e) => a + e.effectiveScore4 * e.grade.credits, 0);
+  const baseGpa4 =
+    baseCredits > 0 ? Math.round((baseWeighted / baseCredits) * 100) / 100 : 0;
 
-  const base = calc(baseEff);
-  const sim = calc(simEff);
+  let simCredits = 0;
+  let simWeighted = 0;
+  for (const e of simEff) {
+    const cr =
+      Object.prototype.hasOwnProperty.call(creditOverrides, e.grade.id)
+        ? Math.max(0, creditOverrides[e.grade.id])
+        : e.grade.credits;
+    simCredits += cr;
+    simWeighted += e.effectiveScore4 * cr;
+  }
+
+  for (const extra of extraCourses) {
+    if (extra.credits > 0) {
+      simCredits += extra.credits;
+      simWeighted += extra.score4 * extra.credits;
+    }
+  }
+
+  const simulatedGpa4 =
+    simCredits > 0 ? Math.round((simWeighted / simCredits) * 100) / 100 : 0;
 
   return {
-    baseGpa4: base.gpa4,
-    simulatedGpa4: sim.gpa4,
-    delta: Math.round((sim.gpa4 - base.gpa4) * 100) / 100,
-    baseCredits: base.credits,
-    simulatedCredits: sim.credits,
-    baseRank: classifyAcademicGpa4(base.gpa4),
-    simulatedRank: classifyAcademicGpa4(sim.gpa4),
+    baseGpa4,
+    simulatedGpa4,
+    delta: Math.round((simulatedGpa4 - baseGpa4) * 100) / 100,
+    baseCredits,
+    simulatedCredits: simCredits,
+    baseRank: classifyAcademicGpa4(baseGpa4),
+    simulatedRank: classifyAcademicGpa4(simulatedGpa4),
   };
 }
 

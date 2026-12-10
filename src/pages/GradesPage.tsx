@@ -1,32 +1,124 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
   BookOpen,
   Calculator,
+  CalendarDays,
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
   GraduationCap,
+  Plus,
   RotateCcw,
+  Sparkles,
   Target,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
-import type { GradeRecord, LetterGrade, SemesterSummary } from '../types/models';
+import type {
+  ClassSession,
+  GradeRecord,
+  LetterGrade,
+  SemesterSummary,
+} from '../types/models';
 import {
+  calculateOuWeightedScore,
+  classifyAcademicGpa4,
   computeGpaAnalytics,
   OU_GRADE_SCALE,
   planGpaGoal,
+  requiredFinalScoreForTarget,
   simulateGpa,
+  type ExtraSimulatedCourse,
 } from '../lib/ouTranscriptParser';
 
 interface GradesPageProps {
   grades: GradeRecord[];
   summaries: SemesterSummary[];
+  sessions?: ClassSession[];
+  semesterKey?: string;
   onOpenImport: () => void;
 }
 
 type GradesSubTab = 'overview' | 'stats' | 'simulator' | 'goal';
+
+interface SimCourseEdit {
+  credits?: number;
+  processWeight?: number;
+  processScore?: string;
+  finalScore?: string;
+  customWeightOpen?: boolean;
+}
+
+interface CustomSimCourse {
+  id: string;
+  courseCode: string;
+  courseName: string;
+  credits: number;
+  processWeight: number;
+  processScore: string;
+  finalScore: string;
+  customWeightOpen?: boolean;
+}
+
+interface PersistedSimState {
+  courseEdits: Record<string, SimCourseEdit>;
+  customCourses: CustomSimCourse[];
+}
+
+const SIM_STORAGE_KEY = 'ou-track-grade-sim-v1';
+
+const WEIGHT_PRESETS = [
+  { label: '50-50', qt: 50 },
+  { label: '40-60', qt: 40 },
+  { label: '30-70', qt: 30 },
+  { label: '20-80', qt: 20 },
+];
+
+const TARGET_GRADE_TARGETS: { letter: 'B' | 'B+' | 'A' | 'A+'; min10: number }[] = [
+  { letter: 'B', min10: 7.0 },
+  { letter: 'B+', min10: 8.0 },
+  { letter: 'A', min10: 8.5 },
+  { letter: 'A+', min10: 9.0 },
+];
+
+function inferDefaultProcessWeight(courseCode: string): number {
+  const up = (courseCode || '').toUpperCase();
+  if (/^(ITEC|MISY|ECON)/.test(up)) return 40;
+  return 50;
+}
+
+function parseScoreInput(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(',', '.');
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0 || n > 10) return null;
+  return n;
+}
+
+function sanitizeDecimalInput(raw: string): string {
+  // Allow digits, single dot or comma for smooth mobile Vietnamese/English decimal typing
+  const filtered = raw.replace(/[^0-9.,]/g, '');
+  const parts = filtered.split(/[.,]/);
+  if (parts.length <= 1) return filtered;
+  return `${parts[0]}.${parts.slice(1).join('').slice(0, 2)}`;
+}
+
+function loadPersistedSimState(): PersistedSimState {
+  try {
+    const raw = localStorage.getItem(SIM_STORAGE_KEY);
+    if (!raw) return { courseEdits: {}, customCourses: [] };
+    const parsed = JSON.parse(raw) as Partial<PersistedSimState>;
+    return {
+      courseEdits: parsed.courseEdits && typeof parsed.courseEdits === 'object' ? parsed.courseEdits : {},
+      customCourses: Array.isArray(parsed.customCourses) ? parsed.customCourses : [],
+    };
+  } catch {
+    return { courseEdits: {}, customCourses: [] };
+  }
+}
 
 const SIM_GRADE_CHOICES = [
   { label: 'A / A+ (4.0)', score4: 4.0 },
@@ -52,12 +144,38 @@ function getLetterBadgeClass(letter: LetterGrade, isExcluded: boolean, inProgres
   return 'bg-slate-800 text-slate-400';
 }
 
-export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps) {
+export function GradesPage({
+  grades,
+  summaries,
+  sessions = [],
+  semesterKey = '',
+  onOpenImport,
+}: GradesPageProps) {
   const [subTab, setSubTab] = useState<GradesSubTab>('overview');
   const [collapsedSemesters, setCollapsedSemesters] = useState<Record<string, boolean>>({});
-  const [simOverrides, setSimOverrides] = useState<Record<string, number>>({});
+  // Retake overrides for completed courses < 4.0
+  const [retakeOverrides, setRetakeOverrides] = useState<Record<string, number>>({});
+  // Detailed QT + Final exam simulator state (persisted locally so typed scores survive reload)
+  const [simCourseEdits, setSimCourseEdits] = useState<Record<string, SimCourseEdit>>(
+    () => loadPersistedSimState().courseEdits,
+  );
+  const [customSimCourses, setCustomSimCourses] = useState<CustomSimCourse[]>(
+    () => loadPersistedSimState().customCourses,
+  );
   const [targetGpa, setTargetGpa] = useState<number>(3.85);
   const [totalProgramCredits, setTotalProgramCredits] = useState<number>(125);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedSimState = {
+        courseEdits: simCourseEdits,
+        customCourses: customSimCourses,
+      };
+      localStorage.setItem(SIM_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [simCourseEdits, customSimCourses]);
 
   const activeGrades = useMemo(
     () => grades.filter((g) => !g.deletedAt),
@@ -69,15 +187,102 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
     [activeGrades, summaries],
   );
 
-  const simulation = useMemo(
-    () => simulateGpa(activeGrades, simOverrides),
-    [activeGrades, simOverrides],
+  const inProgressCourses = useMemo(
+    () => activeGrades.filter((g) => g.inProgress && !g.isExcludedFromGpa),
+    [activeGrades],
   );
+
+  // Build unified simulated overrides + extra custom courses + live predicted term GPA
+  const simComputation = useMemo(() => {
+    const mergedOverrides: Record<string, number> = { ...retakeOverrides };
+    const creditOverrides: Record<string, number> = {};
+    const extraCourses: ExtraSimulatedCourse[] = [];
+
+    let termCredits = 0;
+    let termWeighted4 = 0;
+    let termWeighted10 = 0;
+    let activeSimCount = Object.keys(retakeOverrides).length;
+
+    for (const c of inProgressCourses) {
+      const edit = simCourseEdits[c.id];
+      const credits = edit?.credits ?? c.credits;
+      const weightQt = edit?.processWeight ?? inferDefaultProcessWeight(c.courseCode);
+      const qtVal = parseScoreInput(edit?.processScore ?? (c.processScore !== null ? String(c.processScore) : ''));
+      const thiVal = parseScoreInput(edit?.finalScore ?? (c.examScore !== null ? String(c.examScore) : ''));
+
+      if (qtVal !== null && thiVal !== null && credits > 0) {
+        const res = calculateOuWeightedScore(qtVal, thiVal, weightQt);
+        mergedOverrides[c.id] = res.score4;
+        creditOverrides[c.id] = credits;
+        termCredits += credits;
+        termWeighted4 += res.score4 * credits;
+        termWeighted10 += res.score10 * credits;
+        activeSimCount += 1;
+      }
+    }
+
+    for (const custom of customSimCourses) {
+      const qtVal = parseScoreInput(custom.processScore);
+      const thiVal = parseScoreInput(custom.finalScore);
+      if (qtVal !== null && thiVal !== null && custom.credits > 0) {
+        const res = calculateOuWeightedScore(qtVal, thiVal, custom.processWeight);
+        extraCourses.push({
+          credits: custom.credits,
+          score4: res.score4,
+          score10: res.score10,
+        });
+        termCredits += custom.credits;
+        termWeighted4 += res.score4 * custom.credits;
+        termWeighted10 += res.score10 * custom.credits;
+        activeSimCount += 1;
+      }
+    }
+
+    const simulation = simulateGpa(activeGrades, mergedOverrides, extraCourses, creditOverrides);
+    const termGpa4 =
+      termCredits > 0 ? Math.round((termWeighted4 / termCredits) * 100) / 100 : null;
+    const termGpa10 =
+      termCredits > 0 ? Math.round((termWeighted10 / termCredits) * 100) / 100 : null;
+
+    return {
+      simulation,
+      termCredits,
+      termGpa4,
+      termGpa10,
+      termRank: termGpa4 !== null ? classifyAcademicGpa4(termGpa4) : null,
+      activeSimCount,
+    };
+  }, [activeGrades, inProgressCourses, retakeOverrides, simCourseEdits, customSimCourses]);
+
+  const simulation = simComputation.simulation;
 
   const goalPlan = useMemo(
     () => planGpaGoal(activeGrades, targetGpa, totalProgramCredits),
     [activeGrades, targetGpa, totalProgramCredits],
   );
+
+  // Courses from current TKB not already present in inProgressCourses or customSimCourses
+  const missingTkbCourses = useMemo(() => {
+    const existingCodes = new Set<string>([
+      ...inProgressCourses.map((c) => c.courseCode.toUpperCase()),
+      ...customSimCourses.map((c) => c.courseCode.toUpperCase()),
+    ]);
+    const activeSessions = sessions.filter(
+      (s) => !s.deletedAt && (!semesterKey || s.semesterKey === semesterKey),
+    );
+    const map = new Map<string, { courseCode: string; courseName: string; credits: number }>();
+    for (const s of activeSessions) {
+      const code = (s.courseCode || '').toUpperCase();
+      if (!code || existingCodes.has(code) || map.has(code)) continue;
+      if (/^(DEDU|PEDU|_|TEST)/.test(code)) continue;
+      map.set(code, {
+        courseCode: s.courseCode,
+        courseName: s.courseName,
+        credits: s.credits > 0 ? s.credits : 3,
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+  }, [sessions, semesterKey, inProgressCourses, customSimCourses]);
 
   const groupedSemesters = useMemo(() => {
     const map = new Map<
@@ -103,11 +308,6 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
     return Array.from(map.values()).sort((a, b) => b.order - a.order);
   }, [activeGrades, summaries]);
 
-  const inProgressCourses = useMemo(
-    () => activeGrades.filter((g) => g.inProgress && !g.isExcludedFromGpa),
-    [activeGrades],
-  );
-
   const improvableCourses = useMemo(
     () =>
       activeGrades
@@ -126,14 +326,74 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
     setCollapsedSemesters((prev) => ({ ...prev, [name]: !prev[name] }));
   };
 
-  const setOverride = (id: string, score4: number | null) => {
-    setSimOverrides((prev) => {
+  const setRetakeOverride = (id: string, score4: number | null) => {
+    setRetakeOverrides((prev) => {
       const next = { ...prev };
       if (score4 === null) delete next[id];
       else next[id] = score4;
       return next;
     });
   };
+
+  const patchInProgressSim = (id: string, patch: Partial<SimCourseEdit>) => {
+    setSimCourseEdits((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] ?? {}), ...patch },
+    }));
+  };
+
+  const patchCustomSim = (id: string, patch: Partial<CustomSimCourse>) => {
+    setCustomSimCourses((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    );
+  };
+
+  const handleAddCustomCourse = () => {
+    const idx = customSimCourses.length + inProgressCourses.length + 1;
+    setCustomSimCourses((prev) => [
+      ...prev,
+      {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        courseCode: '',
+        courseName: `Môn dự kiến ${idx}`,
+        credits: 3,
+        processWeight: 50,
+        processScore: '',
+        finalScore: '',
+      },
+    ]);
+  };
+
+  const handleLoadMissingTkbCourses = () => {
+    if (missingTkbCourses.length === 0) return;
+    setCustomSimCourses((prev) => [
+      ...prev,
+      ...missingTkbCourses.map((c) => ({
+        id: `tkb-${c.courseCode}-${Date.now()}`,
+        courseCode: c.courseCode,
+        courseName: c.courseName,
+        credits: c.credits,
+        processWeight: inferDefaultProcessWeight(c.courseCode),
+        processScore: '',
+        finalScore: '',
+      })),
+    ]);
+  };
+
+  const handleRemoveCustomCourse = (id: string) => {
+    setCustomSimCourses((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleResetAllSim = () => {
+    setRetakeOverrides({});
+    setSimCourseEdits({});
+    setCustomSimCourses([]);
+  };
+
+  const hasAnySimInput =
+    Object.keys(retakeOverrides).length > 0 ||
+    Object.keys(simCourseEdits).length > 0 ||
+    customSimCourses.length > 0;
 
   const trendPoints = analytics.semesterTrends.filter((t) => t.termGpa4 !== null);
   const maxLetterCount = Math.max(
@@ -164,7 +424,7 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
         </button>
       </div>
 
-      {activeGrades.length === 0 ? (
+      {activeGrades.length === 0 && subTab !== 'simulator' ? (
         <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-3">
           <GraduationCap className="w-11 h-11 text-sky-400/70 mx-auto" />
           <div className="text-base font-bold text-white">
@@ -173,18 +433,29 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
           <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
             Vào <code className="text-slate-200">tienichsv.ou.edu.vn</code> -&gt; <strong>Xem điểm</strong> -&gt; <strong>Xuất Excel</strong>, sau đó tải file <code className="text-slate-200">.xlsx</code> lên để phân tích GPA, biểu đồ tiến trình, giả lập cải thiện và tự động lấy luôn lịch sử ĐRL!
           </p>
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Import file Bảng điểm OU (.xlsx)
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Import file Bảng điểm OU (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('simulator')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+            >
+              <Calculator className="w-4 h-4" />
+              Mở Giả lập điểm kỳ này
+            </button>
+          </div>
         </div>
       ) : (
         <>
-          {/* KPI Strip */}
+          {/* KPI Strip (shown when transcript is imported) */}
+          {activeGrades.length > 0 && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
               <div className="flex items-center justify-between text-xs text-slate-400">
@@ -253,6 +524,7 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
               </div>
             </div>
           </div>
+          )}
 
           {/* Sub-tab bar */}
           <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
@@ -553,106 +825,482 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
             </div>
           )}
 
-          {/* SUBTAB 3: WHAT-IF SIMULATOR */}
+          {/* SUBTAB 3: WHAT-IF SIMULATOR (OU WEIGHTED QT + FINAL EXAM PREDICTOR) */}
           {subTab === 'simulator' && (
             <div className="space-y-5">
               {/* Live Simulation Summary Banner */}
               <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/50 border border-sky-500/30 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-6">
-                  <div>
-                    <div className="text-xs text-slate-400">GPA hiện tại</div>
-                    <div className="text-2xl font-bold text-slate-200 mt-0.5">
-                      {simulation.baseGpa4.toFixed(2)}{' '}
-                      <span className="text-xs font-medium text-slate-400">
-                        ({simulation.baseCredits} TC)
-                      </span>
+                <div className="flex flex-wrap items-center gap-5 sm:gap-7">
+                  {activeGrades.length > 0 && (
+                    <>
+                      <div>
+                        <div className="text-xs text-slate-400">GPA tích lũy hiện tại</div>
+                        <div className="text-2xl font-bold text-slate-200 mt-0.5">
+                          {simulation.baseGpa4.toFixed(2)}{' '}
+                          <span className="text-xs font-medium text-slate-400">
+                            ({simulation.baseCredits} TC)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-xl text-slate-500">→</div>
+                      <div>
+                        <div className="text-xs text-sky-300 font-semibold">
+                          GPA tích lũy sau giả lập
+                        </div>
+                        <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
+                          <span className="text-3xl font-extrabold text-sky-400">
+                            {simulation.simulatedGpa4.toFixed(2)}
+                          </span>
+                          {simulation.delta !== 0 && (
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-xs font-bold ${
+                                simulation.delta > 0
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                              }`}
+                            >
+                              {simulation.delta > 0
+                                ? `+${simulation.delta.toFixed(2)}`
+                                : simulation.delta.toFixed(2)}
+                            </span>
+                          )}
+                          <span className="text-xs font-semibold text-emerald-300">
+                            {simulation.simulatedRank}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            ({simulation.simulatedCredits} TC)
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* Predicted Term GPA (Hệ 4 & Hệ 10) */}
+                  <div
+                    className={
+                      activeGrades.length > 0
+                        ? 'pl-0 sm:pl-6 sm:border-l border-slate-800'
+                        : ''
+                    }
+                  >
+                    <div className="text-xs text-emerald-300 font-semibold">
+                      GPA học kỳ dự kiến
                     </div>
-                  </div>
-                  <div className="text-xl text-slate-500">→</div>
-                  <div>
-                    <div className="text-xs text-sky-300 font-semibold">GPA sau giả lập</div>
-                    <div className="flex items-baseline gap-2 mt-0.5">
-                      <span className="text-3xl font-extrabold text-sky-400">
-                        {simulation.simulatedGpa4.toFixed(2)}
-                      </span>
-                      {simulation.delta !== 0 && (
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-xs font-bold ${
-                            simulation.delta > 0
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-rose-500/20 text-rose-300'
-                          }`}
-                        >
-                          {simulation.delta > 0 ? `+${simulation.delta.toFixed(2)}` : simulation.delta.toFixed(2)}
+                    {simComputation.termGpa4 !== null ? (
+                      <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
+                        <span className="text-2xl font-extrabold text-emerald-400">
+                          {simComputation.termGpa4.toFixed(2)}
                         </span>
-                      )}
-                      <span className="text-xs font-semibold text-emerald-300">
-                        {simulation.simulatedRank}
-                      </span>
-                    </div>
+                        <span className="text-xs font-mono text-slate-300">
+                          (Hệ 10: {simComputation.termGpa10?.toFixed(2)})
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          • {simComputation.termCredits} TC
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400 mt-1">
+                        Nhập điểm QT &amp; dự đoán Thi bên dưới
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {Object.keys(simOverrides).length > 0 && (
+                {hasAnySimInput && (
                   <button
                     type="button"
-                    onClick={() => setSimOverrides({})}
+                    onClick={handleResetAllSim}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Đặt lại ({Object.keys(simOverrides).length})
+                    Đặt lại tất cả
                   </button>
                 )}
               </div>
 
-              {/* A. Current In-Progress Semester Courses */}
-              {inProgressCourses.length > 0 && (
-                <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+              {/* A. Current Semester Weighted Course Predictor (Credits + QT/Final Ratio + Target Exam Solver) */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-white">
-                      Dự đoán điểm các môn đang học kỳ này ({inProgressCourses.length} môn)
+                      Dự đoán điểm học kỳ này ({inProgressCourses.length + customSimCourses.length} môn)
                     </h3>
-                    <p className="text-xs text-slate-400">
-                      Chọn mức điểm mục tiêu bạn dự kiến đạt trong học kỳ này để xem tác động lên GPA tích lũy.
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Chọn số tín chỉ &amp; tỷ lệ (50-50, 40-60...), nhập điểm Quá trình để xem cần thi cuối kỳ bao nhiêu để đạt A / A+, hoặc nhập điểm thi dự đoán.
                     </p>
                   </div>
 
-                  <div className="space-y-2.5">
-                    {inProgressCourses.map((c) => {
-                      const chosen = simOverrides[c.id];
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {missingTkbCourses.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleLoadMissingTkbCourses}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
+                      >
+                        <CalendarDays className="w-3.5 h-3.5" />
+                        Lấy {missingTkbCourses.length} môn từ TKB
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddCustomCourse}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Thêm môn dự đoán
+                    </button>
+                  </div>
+                </div>
+
+                {inProgressCourses.length === 0 && customSimCourses.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-slate-950/70 border border-dashed border-slate-800 text-center space-y-2.5">
+                    <p className="text-xs text-slate-400">
+                      Chưa có môn đang học trong bảng điểm. Bạn có thể bấm <strong>Thêm môn dự đoán</strong> hoặc <strong>Lấy môn từ TKB</strong> để tính điểm quá trình – cuối kỳ ngay!
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {[
+                      ...inProgressCourses.map((c) => {
+                        const edit = simCourseEdits[c.id] ?? {};
+                        return {
+                          id: c.id,
+                          courseCode: c.courseCode,
+                          courseName: c.courseName,
+                          credits: edit.credits ?? c.credits,
+                          processWeight:
+                            edit.processWeight ?? inferDefaultProcessWeight(c.courseCode),
+                          processScore:
+                            edit.processScore ??
+                            (c.processScore !== null ? String(c.processScore) : ''),
+                          finalScore:
+                            edit.finalScore ??
+                            (c.examScore !== null ? String(c.examScore) : ''),
+                          customWeightOpen: Boolean(edit.customWeightOpen),
+                          isCustom: false,
+                        };
+                      }),
+                      ...customSimCourses.map((c) => ({
+                        ...c,
+                        customWeightOpen: Boolean(c.customWeightOpen),
+                        isCustom: true,
+                      })),
+                    ].map((item) => {
+                      const finalWeight = 100 - item.processWeight;
+                      const isPresetWeight = WEIGHT_PRESETS.some(
+                        (p) => p.qt === item.processWeight,
+                      );
+                      const showCustomWeightInput =
+                        item.customWeightOpen || !isPresetWeight;
+
+                      const qtNum = parseScoreInput(item.processScore);
+                      const thiNum = parseScoreInput(item.finalScore);
+                      const computed =
+                        qtNum !== null && thiNum !== null
+                          ? calculateOuWeightedScore(qtNum, thiNum, item.processWeight)
+                          : null;
+
+                      const updateItem = (patch: Partial<CustomSimCourse>) => {
+                        if (item.isCustom) {
+                          patchCustomSim(item.id, patch);
+                        } else {
+                          patchInProgressSim(item.id, patch);
+                        }
+                      };
+
                       return (
                         <div
-                          key={c.id}
-                          className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          key={item.id}
+                          className="p-3.5 sm:p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
                         >
-                          <div>
-                            <div className="text-sm font-semibold text-white">{c.courseName}</div>
-                            <div className="text-[11px] font-mono text-slate-400">
-                              {c.courseCode} • {c.credits} TC
+                          {/* Row 1: Course info + Credits stepper + Live Grade Result */}
+                          <div className="flex flex-wrap items-start justify-between gap-2.5">
+                            <div className="min-w-0 flex-1">
+                              {item.isCustom ? (
+                                <input
+                                  type="text"
+                                  value={item.courseName}
+                                  onChange={(e) =>
+                                    updateItem({ courseName: e.target.value })
+                                  }
+                                  placeholder="Tên môn học..."
+                                  className="w-full max-w-xs px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                                />
+                              ) : (
+                                <div className="text-sm font-bold text-white leading-snug">
+                                  {item.courseName}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                                {item.courseCode && (
+                                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                                    {item.courseCode}
+                                  </span>
+                                )}
+                                {/* Editable Credits Stepper */}
+                                <div className="inline-flex items-center rounded-lg bg-slate-900 border border-slate-800 text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateItem({
+                                        credits: Math.max(1, item.credits - 1),
+                                      })
+                                    }
+                                    aria-label="Giảm tín chỉ"
+                                    className="px-2 py-0.5 text-slate-400 hover:text-white cursor-pointer"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="px-1.5 font-mono font-semibold text-slate-200">
+                                    {item.credits} TC
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateItem({
+                                        credits: Math.min(10, item.credits + 1),
+                                      })
+                                    }
+                                    aria-label="Tăng tín chỉ"
+                                    className="px-2 py-0.5 text-slate-400 hover:text-white cursor-pointer"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              {computed ? (
+                                <div className="text-right">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold ${getLetterBadgeClass(
+                                      computed.letter,
+                                      false,
+                                      false,
+                                    )}`}
+                                  >
+                                    <span className="font-mono">
+                                      {computed.score10.toFixed(1)}
+                                    </span>
+                                    <span>•</span>
+                                    <span>{computed.letter}</span>
+                                    <span className="opacity-80 font-mono">
+                                      ({computed.score4.toFixed(1)})
+                                    </span>
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-900 text-slate-400 border border-slate-800">
+                                  {qtNum !== null ? `QT ${qtNum} • Chờ điểm thi` : 'Chưa nhập'}
+                                </span>
+                              )}
+
+                              {item.isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCustomCourse(item.id)}
+                                  title="Xóa môn giả lập này"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </div>
-                          <select
-                            value={chosen !== undefined ? String(chosen) : ''}
-                            onChange={(e) =>
-                              setOverride(c.id, e.target.value === '' ? null : Number(e.target.value))
-                            }
-                            className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-sky-300 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                          >
-                            <option value="">-- Chưa tính --</option>
-                            {SIM_GRADE_CHOICES.map((opt) => (
-                              <option key={opt.score4} value={opt.score4}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+
+                          {/* Row 2: Weight ratio pills (50-50, 40-60, 30-70, 20-80, Custom) */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-medium text-slate-400 mr-1">
+                              Tỷ lệ QT – Thi:
+                            </span>
+                            {WEIGHT_PRESETS.map((preset) => {
+                              const active =
+                                !showCustomWeightInput &&
+                                item.processWeight === preset.qt;
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    updateItem({
+                                      processWeight: preset.qt,
+                                      customWeightOpen: false,
+                                    })
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition cursor-pointer ${
+                                    active
+                                      ? 'bg-sky-600 text-white shadow-sm'
+                                      : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-700'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateItem({
+                                  customWeightOpen: !showCustomWeightInput,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                                showCustomWeightInput
+                                  ? 'bg-sky-600 text-white shadow-sm'
+                                  : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+                              }`}
+                            >
+                              Tùy chỉnh
+                            </button>
+
+                            {showCustomWeightInput && (
+                              <div className="inline-flex items-center gap-1.5 ml-1 text-[11px] text-slate-300">
+                                <span>QT</span>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  value={item.processWeight}
+                                  onChange={(e) => {
+                                    const v = Math.min(
+                                      100,
+                                      Math.max(0, Number(e.target.value) || 0),
+                                    );
+                                    updateItem({
+                                      processWeight: v,
+                                      customWeightOpen: true,
+                                    });
+                                  }}
+                                  className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center font-mono text-white"
+                                />
+                                <span className="font-mono text-slate-400">
+                                  % • Thi {finalWeight}%
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Row 3: QT Score + Predicted Final Exam Score inputs */}
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                                Điểm Quá trình ({item.processWeight}%)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={item.processScore}
+                                onChange={(e) =>
+                                  updateItem({
+                                    processScore: sanitizeDecimalInput(e.target.value),
+                                  })
+                                }
+                                placeholder="VD: 9.0"
+                                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-mono font-semibold text-white placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                                Dự đoán Cuối kỳ ({finalWeight}%)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={item.finalScore}
+                                onChange={(e) =>
+                                  updateItem({
+                                    finalScore: sanitizeDecimalInput(e.target.value),
+                                  })
+                                }
+                                placeholder="VD: 8.5"
+                                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm font-mono font-semibold text-sky-300 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Formula summary line when both QT & Thi are entered */}
+                          {computed && qtNum !== null && thiNum !== null && (
+                            <div className="text-[11px] font-mono text-slate-400">
+                              Công thức: {qtNum} × {item.processWeight}% + {thiNum} ×{' '}
+                              {finalWeight}% = {computed.raw10.toFixed(2)} → làm tròn OU:{' '}
+                              <strong className="text-slate-200">
+                                {computed.score10.toFixed(1)} ({computed.letter})
+                              </strong>
+                            </div>
+                          )}
+
+                          {/* Row 4: Smart Target Final Exam Solver (shows as soon as QT is entered!) */}
+                          {qtNum !== null && (
+                            <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                                <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
+                                <span>
+                                  Mốc điểm thi cuối kỳ cần đạt (chạm để điền thử):
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {TARGET_GRADE_TARGETS.map((target) => {
+                                  const needed = requiredFinalScoreForTarget(
+                                    qtNum,
+                                    item.processWeight,
+                                    target.min10,
+                                  );
+                                  const impossible = needed === null;
+                                  const isSelected =
+                                    !impossible &&
+                                    thiNum !== null &&
+                                    Math.abs(thiNum - needed) < 0.01;
+                                  const isA =
+                                    target.letter === 'A' || target.letter === 'A+';
+
+                                  return (
+                                    <button
+                                      key={target.letter}
+                                      type="button"
+                                      disabled={impossible}
+                                      onClick={() => {
+                                        if (needed !== null) {
+                                          updateItem({
+                                            finalScore: needed.toFixed(1),
+                                          });
+                                        }
+                                      }}
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition ${
+                                        impossible
+                                          ? 'bg-slate-900/50 text-slate-600 border border-slate-800/60 line-through cursor-not-allowed'
+                                          : isSelected
+                                            ? 'bg-emerald-600 text-white font-bold shadow-sm cursor-pointer'
+                                            : isA
+                                              ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20 cursor-pointer'
+                                              : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-600 cursor-pointer'
+                                      }`}
+                                    >
+                                      <span className="font-bold">{target.letter}</span>
+                                      {' '}
+                                      {impossible
+                                        ? '(>10)'
+                                        : needed === 0
+                                          ? '✓ chắc chắn'
+                                          : `≥ ${needed.toFixed(1)}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* B. Past Courses < 4.0 for Retake Simulation */}
+              {activeGrades.length > 0 && (
               <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
                 <div>
                   <h3 className="text-base font-bold text-white">
@@ -670,7 +1318,7 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
                 ) : (
                   <div className="space-y-2">
                     {improvableCourses.map((c) => {
-                      const chosen = simOverrides[c.id];
+                      const chosen = retakeOverrides[c.id];
                       return (
                         <div
                           key={c.id}
@@ -688,7 +1336,10 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
                           <select
                             value={chosen !== undefined ? String(chosen) : ''}
                             onChange={(e) =>
-                              setOverride(c.id, e.target.value === '' ? null : Number(e.target.value))
+                              setRetakeOverride(
+                                c.id,
+                                e.target.value === '' ? null : Number(e.target.value),
+                              )
                             }
                             className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                           >
@@ -707,6 +1358,7 @@ export function GradesPage({ grades, summaries, onOpenImport }: GradesPageProps)
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
 
