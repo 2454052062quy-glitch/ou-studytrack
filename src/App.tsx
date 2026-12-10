@@ -205,11 +205,16 @@ export function App() {
 
   const courseOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const s of sessions) {
-      if (!s.deletedAt && s.courseCode) set.add(s.courseCode);
+    const nonDeleted = sessions.filter((s) => !s.deletedAt);
+    const currentSem = settings.semesterKey
+      ? nonDeleted.filter((s) => s.semesterKey === settings.semesterKey)
+      : nonDeleted;
+    const pool = currentSem.length > 0 ? currentSem : nonDeleted;
+    for (const s of pool) {
+      if (s.courseCode) set.add(s.courseCode);
     }
     return Array.from(set).sort();
-  }, [sessions]);
+  }, [sessions, settings.semesterKey]);
 
   const handleSaveTask = async (
     payload: Omit<TaskItem, 'id' | 'updatedAt' | 'dirty'> & { id?: string },

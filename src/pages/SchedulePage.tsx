@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Calendar,
@@ -44,6 +44,20 @@ function getDefaultLmsUrl(semesterKey: string): string {
   return `https://lms.ou.edu.vn/${shortSem}/`;
 }
 
+function formatSemesterLabel(key: string): string {
+  if (/^\d{5}$/.test(key)) {
+    const startYear = Number(key.slice(0, 4));
+    const term = key.slice(4);
+    return `HK${term} (${startYear}–${startYear + 1})`;
+  }
+  return key ? `HK ${key}` : 'Học kỳ hiện tại';
+}
+
+function parseYmdToLocalDate(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function formatRoomDisplay(room: string, isOnline: boolean): string {
   if (isOnline) return room || 'Học trực tuyến (LMS)';
   if (room.startsWith('NB.')) return `${room} (CS Nhà Bè)`;
@@ -63,12 +77,60 @@ export function SchedulePage({
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
   const [showEvening, setShowEvening] = useState<boolean>(false);
+  const [manualSemester, setManualSemester] = useState<string | null>(null);
 
-  const defaultLmsUrl = useMemo(() => getDefaultLmsUrl(semesterKey), [semesterKey]);
-
-  const activeSessions = useMemo(
+  const allNonDeleted = useMemo(
     () => sessions.filter((s) => !s.deletedAt),
     [sessions],
+  );
+
+  const availableSemesters = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of allNonDeleted) {
+      if (s.semesterKey) set.add(s.semesterKey);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [allNonDeleted]);
+
+  const prevSemesterKeyRef = useRef(semesterKey);
+
+  useEffect(() => {
+    setManualSemester(null);
+    if (prevSemesterKeyRef.current !== semesterKey && semesterKey) {
+      prevSemesterKeyRef.current = semesterKey;
+      const newSemDates = allNonDeleted
+        .filter((s) => s.semesterKey === semesterKey && s.date)
+        .map((s) => s.date)
+        .sort();
+      if (newSemDates.length > 0) {
+        const todayKey = toLocalDateKey(new Date());
+        const upcoming = newSemDates.find((d) => d >= todayKey);
+        setAnchorDate(parseYmdToLocalDate(upcoming ?? newSemDates[0]));
+      }
+    }
+  }, [semesterKey, allNonDeleted]);
+
+  const effectiveSemester = useMemo(() => {
+    if (manualSemester && availableSemesters.includes(manualSemester)) {
+      return manualSemester;
+    }
+    if (semesterKey && availableSemesters.includes(semesterKey)) {
+      return semesterKey;
+    }
+    return availableSemesters[0] ?? semesterKey;
+  }, [manualSemester, availableSemesters, semesterKey]);
+
+  const defaultLmsUrl = useMemo(
+    () => getDefaultLmsUrl(effectiveSemester),
+    [effectiveSemester],
+  );
+
+  const activeSessions = useMemo(
+    () =>
+      effectiveSemester
+        ? allNonDeleted.filter((s) => s.semesterKey === effectiveSemester)
+        : allNonDeleted,
+    [allNonDeleted, effectiveSemester],
   );
 
   const filteredSessions = useMemo(
@@ -192,16 +254,44 @@ export function SchedulePage({
     });
   };
 
-  const jumpToNearestSessionWeek = () => {
-    if (activeSessions.length === 0) return;
-    const todayKey = toLocalDateKey(new Date());
-    const upcoming = activeSessions
+  const sortedSessionDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of filteredSessions) {
+      if (s.date) set.add(s.date);
+    }
+    return Array.from(set).sort();
+  }, [filteredSessions]);
+
+  const weekStartKey = weekInfo.days[0].dateKey;
+  const weekEndKey = weekInfo.days[6].dateKey;
+
+  const nextSessionDateAfterWeek = useMemo(
+    () => sortedSessionDates.find((d) => d > weekEndKey) ?? null,
+    [sortedSessionDates, weekEndKey],
+  );
+
+  const prevSessionDateBeforeWeek = useMemo(() => {
+    for (let i = sortedSessionDates.length - 1; i >= 0; i--) {
+      if (sortedSessionDates[i] < weekStartKey) return sortedSessionDates[i];
+    }
+    return null;
+  }, [sortedSessionDates, weekStartKey]);
+
+  const jumpToDateKey = (dateStr: string) => {
+    setAnchorDate(parseYmdToLocalDate(dateStr));
+  };
+
+  const handleSelectSemester = (nextSem: string) => {
+    setManualSemester(nextSem);
+    const semDates = allNonDeleted
+      .filter((s) => s.semesterKey === nextSem && s.date)
       .map((s) => s.date)
-      .sort()
-      .find((d) => d >= todayKey);
-    const targetDateStr = upcoming ?? activeSessions[0].date;
-    const [y, m, d] = targetDateStr.split('-').map(Number);
-    setAnchorDate(new Date(y, m - 1, d));
+      .sort();
+    if (semDates.length > 0) {
+      const todayKey = toLocalDateKey(new Date());
+      const upcoming = semDates.find((d) => d >= todayKey);
+      setAnchorDate(parseYmdToLocalDate(upcoming ?? semDates[0]));
+    }
   };
 
   const handleExportIcs = () => {
@@ -323,6 +413,21 @@ export function SchedulePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {availableSemesters.length > 0 && (
+            <select
+              value={effectiveSemester}
+              onChange={(e) => handleSelectSemester(e.target.value)}
+              aria-label="Chọn học kỳ"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer"
+            >
+              {availableSemesters.map((sem) => (
+                <option key={sem} value={sem}>
+                  {formatSemesterLabel(sem)}
+                </option>
+              ))}
+            </select>
+          )}
+
           {viewMode === 'grid' && (
             <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
               <input
@@ -404,19 +509,33 @@ export function SchedulePage({
               >
                 Hôm nay
               </button>
-              {weekSessionCount === 0 && (
+              {weekSessionCount === 0 && nextSessionDateAfterWeek && (
                 <button
                   type="button"
-                  onClick={jumpToNearestSessionWeek}
+                  onClick={() => jumpToDateKey(nextSessionDateAfterWeek)}
                   className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
                 >
-                  Tới tuần có lịch
+                  Tuần có lịch tiếp →
                 </button>
+              )}
+              {weekSessionCount === 0 && !nextSessionDateAfterWeek && prevSessionDateBeforeWeek && (
+                <>
+                  <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-medium text-slate-400">
+                    Hết lịch học kỳ này
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDateKey(prevSessionDateBeforeWeek)}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                  >
+                    ← Về tuần cuối có lịch
+                  </button>
+                </>
               )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400">
-              {courseGroups.slice(0, 6).map((c) => (
+              {courseGroups.map((c) => (
                 <span key={c.courseCode} className="inline-flex items-center gap-1.5">
                   <span
                     className={`w-3 h-3 rounded ou-course-${courseColorMap.get(c.courseCode) ?? 0} inline-block`}
@@ -669,15 +788,29 @@ export function SchedulePage({
                 >
                   Về tuần này
                 </button>
-                {weekSessionCount === 0 && (
+                {weekSessionCount === 0 && nextSessionDateAfterWeek && (
                   <>
                     <span className="text-slate-600">•</span>
                     <button
                       type="button"
-                      onClick={jumpToNearestSessionWeek}
+                      onClick={() => jumpToDateKey(nextSessionDateAfterWeek)}
                       className="text-[11px] font-medium text-emerald-400 hover:underline cursor-pointer"
                     >
-                      Tới tuần có lịch học
+                      Tuần có lịch tiếp →
+                    </button>
+                  </>
+                )}
+                {weekSessionCount === 0 && !nextSessionDateAfterWeek && prevSessionDateBeforeWeek && (
+                  <>
+                    <span className="text-slate-600">•</span>
+                    <span className="text-[11px] text-slate-400">Hết lịch kỳ này</span>
+                    <span className="text-slate-600">•</span>
+                    <button
+                      type="button"
+                      onClick={() => jumpToDateKey(prevSessionDateBeforeWeek)}
+                      className="text-[11px] font-medium text-sky-400 hover:underline cursor-pointer"
+                    >
+                      ← Về tuần cuối
                     </button>
                   </>
                 )}
