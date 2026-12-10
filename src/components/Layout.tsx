@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Award,
   CalendarDays,
@@ -12,6 +12,7 @@ import {
   Sun,
   Wifi,
 } from 'lucide-react';
+import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 
 export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'settings';
 
@@ -57,22 +58,43 @@ export function Layout({
   onSyncNow,
   children,
 }: LayoutProps) {
+  const [refreshingApp, setRefreshingApp] = useState(false);
+
+  const handleLogoRefresh = () => {
+    if (refreshingApp) return;
+    setRefreshingApp(true);
+    void forceRefreshPwaApp();
+  };
+
   return (
     <div className="min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Desktop Sidebar (Mac) */}
       <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 border-r border-slate-800/80 bg-slate-900/70 backdrop-blur-xl">
         <div className="p-5 flex items-center justify-between gap-2 border-b border-slate-800/70">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={handleLogoRefresh}
+            disabled={refreshingApp}
+            title="Bấm để tải lại & cập nhật bản mới nhất"
+            aria-label="Tải lại ứng dụng OU StudyTrack"
+            className="flex items-center gap-3 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-slate-800/50 active:scale-95 transition cursor-pointer"
+          >
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
-              <CheckSquare className="w-5 h-5 text-white" />
+              {refreshingApp ? (
+                <RefreshCw className="w-5 h-5 text-white animate-spin" />
+              ) : (
+                <CheckSquare className="w-5 h-5 text-white" />
+              )}
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base tracking-tight text-white truncate">
                 OU StudyTrack
               </h1>
-              <p className="text-xs text-slate-400 truncate">TKB • LMS • GPA • ĐRL</p>
+              <p className="text-xs text-slate-400 truncate">
+                {refreshingApp ? 'Đang làm mới...' : 'TKB • LMS • GPA • ĐRL'}
+              </p>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -147,23 +169,43 @@ export function Layout({
       {/* Mobile Header (iPhone) */}
       <header className="md:hidden sticky top-0 z-30 safe-top bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80">
         <div className="px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center">
-              <CheckSquare className="w-4 h-4 text-white" />
+          <button
+            type="button"
+            onClick={handleLogoRefresh}
+            disabled={refreshingApp}
+            aria-label="Tải lại & cập nhật bản mới OU StudyTrack"
+            className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer"
+          >
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0">
+              {refreshingApp ? (
+                <RefreshCw className="w-4 h-4 text-white animate-spin" />
+              ) : (
+                <CheckSquare className="w-4 h-4 text-white" />
+              )}
             </div>
             <div>
               <h1 className="font-bold text-sm text-white leading-tight">OU StudyTrack</h1>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-                  isOnline ? 'text-emerald-400' : 'text-amber-400'
+                  refreshingApp
+                    ? 'text-sky-400'
+                    : isOnline
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
                 }`}
               >
-                {isOnline ? <Wifi className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
-                {isOnline ? 'Online' : 'Offline • Dữ liệu cục bộ'}
-                {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+                {refreshingApp ? (
+                  'Đang làm mới...'
+                ) : (
+                  <>
+                    {isOnline ? <Wifi className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
+                    {isOnline ? 'Online' : 'Offline • Dữ liệu cục bộ'}
+                    {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+                  </>
+                )}
               </span>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-1.5">
             <button

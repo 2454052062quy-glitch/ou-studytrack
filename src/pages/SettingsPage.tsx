@@ -36,6 +36,7 @@ import {
   subscribeWebPush,
 } from '../lib/pushClient';
 import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
+import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 
@@ -84,22 +85,7 @@ export function SettingsPage({
     setAppUpdating(true);
     setAppUpdateMsg('Đang kiểm tra và làm mới bộ nhớ đệm ứng dụng...');
     try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(
-          regs.map(async (reg) => {
-            await reg.update();
-            if (reg.waiting) {
-              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-            }
-          }),
-        );
-      }
-      window.location.reload();
+      await forceRefreshPwaApp();
     } catch (err) {
       setAppUpdateMsg(
         err instanceof Error ? `Không thể cập nhật: ${err.message}` : 'Không thể kiểm tra bản mới.',
