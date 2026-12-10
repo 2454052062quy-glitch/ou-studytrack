@@ -170,6 +170,13 @@ function fromRemoteSession(row: RemoteSessionRow): ClassSession {
   };
 }
 
+function isRemoteNewerOrEqual(remoteIso: string, localIso: string): boolean {
+  const r = Date.parse(remoteIso);
+  const l = Date.parse(localIso);
+  if (Number.isNaN(r) || Number.isNaN(l)) return remoteIso >= localIso;
+  return r >= l;
+}
+
 /**
  * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
  */
@@ -254,7 +261,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
       for (const row of remoteTasks as RemoteTaskRow[]) {
         const local = await db.tasks.get(row.id);
         const remote = fromRemoteTask(row);
-        if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+        if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
           mergedTasks.push(remote);
         }
       }
@@ -276,7 +283,12 @@ export async function syncWithCloud(): Promise<SyncResult> {
       for (const row of remoteSessions as RemoteSessionRow[]) {
         const local = await db.classSessions.get(row.id);
         const remote = fromRemoteSession(row);
-        if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+        if (
+          !local ||
+          (!local.dirty &&
+            (isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt) ||
+              (local.gcalSyncStatus === 'pending' && remote.gcalSyncStatus === 'synced')))
+        ) {
           mergedSessions.push(remote);
         }
       }
@@ -401,7 +413,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
             deletedAt: (r.deleted_at as string | null) ?? null,
             dirty: false,
           };
-          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
             merged.push(remote);
           }
         }
@@ -456,7 +468,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
             updatedAt: r.updated_at as string,
             dirty: false,
           };
-          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
             merged.push(remote);
           }
         }
@@ -517,7 +529,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
             deletedAt: (r.deleted_at as string | null) ?? null,
             dirty: false,
           };
-          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
             merged.push(remote);
           }
         }

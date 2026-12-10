@@ -403,7 +403,7 @@ function syncPendingTkbToGcal_(cfg) {
     'GET',
     '/rest/v1/class_sessions?select=*&user_id=eq.' +
       encodeURIComponent(cfg.supabaseUserId) +
-      '&gcal_sync_status=in.(pending,deleted)&order=start_at.asc&limit=40'
+      '&gcal_sync_status=in.(pending,deleted)&order=start_at.asc&limit=80'
   );
 
   if (!rows || rows.length === 0) {
