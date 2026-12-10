@@ -493,8 +493,7 @@ function syncPendingTkbToGcal_(cfg) {
     return { synced: 0, deleted: 0 };
   }
 
-  // Dùng lịch "TKB OU" theo sắc độ Minimal Workspace (cấp lịch hỗ trợ mã Hex tùy chỉnh!)
-  var gcal = getOrCreateCalendar_(cfg.tkbCalendarName, '#4A4E52', 'Thời khóa biểu ĐH Mở TP.HCM (Minimal Workspace)');
+  // Dùng 4 lịch con Minimal Workspace theo mã Hex chính xác (cấp lịch hỗ trợ mã Hex tùy chỉnh!)
   var subCalCache = {};
   var getMinimalTkbCalendar_ = function (courseCode, room, isOnline) {
     var bucket = pickMinimalTkbBucket_(cfg.tkbCalendarName, courseCode, room, isOnline);
@@ -519,24 +518,41 @@ function syncPendingTkbToGcal_(cfg) {
     if (enMs > maxMs) maxMs = enMs + 86400000;
   }
 
-  var existingEvents = [];
   var allTkbCals = getAllMinimalTkbCalendars_(cfg.tkbCalendarName);
-  for (var cIdx = 0; cIdx < allTkbCals.length; cIdx++) {
-    existingEvents = existingEvents.concat(allTkbCals[cIdx].getEvents(new Date(minMs), new Date(maxMs)));
-  }
   var bySessionId = {};
   var bySlotKey = {};
-  for (var eIdx = 0; eIdx < existingEvents.length; eIdx++) {
-    var ex = existingEvents[eIdx];
-    var sidTag = ex.getTag('tkb_session_id');
-    if (sidTag && !bySessionId[sidTag]) {
-      bySessionId[sidTag] = ex;
-    }
-    var exKey = buildTkbSlotKey_(ex.getStartTime(), ex.getEndTime(), ex.getTitle());
-    if (!bySlotKey[exKey]) {
-      bySlotKey[exKey] = ex;
+  var eventCalName = {};
+  for (var cIdx = 0; cIdx < allTkbCals.length; cIdx++) {
+    var calObj = allTkbCals[cIdx];
+    var calObjName = calObj.getName();
+    var calEvs = calObj.getEvents(new Date(minMs), new Date(maxMs));
+    for (var eIdx = 0; eIdx < calEvs.length; eIdx++) {
+      var ex = calEvs[eIdx];
+      var sidTag = ex.getTag('tkb_session_id');
+      if (sidTag && !bySessionId[sidTag]) {
+        bySessionId[sidTag] = ex;
+        eventCalName['sid:' + sidTag] = calObjName;
+      }
+      var exKey = buildTkbSlotKey_(ex.getStartTime(), ex.getEndTime(), ex.getTitle());
+      if (!bySlotKey[exKey]) {
+        bySlotKey[exKey] = ex;
+        eventCalName['slot:' + exKey] = calObjName;
+      }
     }
   }
+
+  var findEventByIdAcrossTkbCals_ = function (eventId) {
+    if (!eventId) return null;
+    for (var idx = 0; idx < allTkbCals.length; idx++) {
+      try {
+        var found = allTkbCals[idx].getEventById(eventId);
+        if (found) return { ev: found, calName: allTkbCals[idx].getName() };
+      } catch (e) {
+        // ignore
+      }
+    }
+    return null;
+  };
 
   // Also index user's OTHER Google Calendars (e.g., manual gray schedule events) so we never create overlapping duplicates
   var otherCalEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, new Date(minMs), new Date(maxMs));
@@ -550,11 +566,8 @@ function syncPendingTkbToGcal_(cfg) {
     if (s.gcal_sync_status === 'deleted' || s.deleted_at) {
       var toRemove = bySessionId[s.id] || null;
       if (!toRemove && s.google_event_id) {
-        try {
-          toRemove = gcal.getEventById(s.google_event_id);
-        } catch (e) {
-          toRemove = null;
-        }
+        var foundDel = findEventByIdAcrossTkbCals_(s.google_event_id);
+        toRemove = foundDel ? foundDel.ev : null;
       }
       if (toRemove) {
         try {
@@ -609,16 +622,34 @@ function syncPendingTkbToGcal_(cfg) {
       continue;
     }
 
-    var gcalEv = bySessionId[s.id] || bySlotKey[slotKey] || null;
-    if (!gcalEv && s.google_event_id) {
-      try {
-        gcalEv = gcal.getEventById(s.google_event_id);
-      } catch (e) {
-        gcalEv = null;
+    var gcalEv = null;
+    var currentCalName = '';
+    if (bySessionId[s.id]) {
+      gcalEv = bySessionId[s.id];
+      currentCalName = eventCalName['sid:' + s.id] || '';
+    } else if (bySlotKey[slotKey]) {
+      gcalEv = bySlotKey[slotKey];
+      currentCalName = eventCalName['slot:' + slotKey] || '';
+    } else if (s.google_event_id) {
+      var foundEv = findEventByIdAcrossTkbCals_(s.google_event_id);
+      if (foundEv) {
+        gcalEv = foundEv.ev;
+        currentCalName = foundEv.calName;
       }
     }
 
     var targetCal = getMinimalTkbCalendar_(s.course_code, s.room, Boolean(s.is_online));
+
+    // Nếu sự kiện đang nằm ở lịch cũ (ví dụ "TKB OU") khác lịch Minimal Workspace mục tiêu -> chuyển sang lịch mới
+    if (gcalEv && currentCalName && currentCalName !== targetCal.getName()) {
+      try {
+        gcalEv.deleteEvent();
+        Utilities.sleep(300);
+      } catch (e) {
+        // ignore
+      }
+      gcalEv = null;
+    }
 
     if (gcalEv) {
       if (
@@ -914,6 +945,56 @@ function clearTkbCalendar() {
   Logger.log(
     'Đã xóa ' + deleted + ' buổi trong ' + cfg.tkbCalendarName +
       (remaining > 0 ? '. Còn ' + remaining + ' buổi — đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
+  );
+}
+
+/**
+ * CHẠY HÀM NÀY để ĐỒNG BỘ LẠI toàn bộ TKB từ Supabase lên 4 lịch Google Calendar Minimal Workspace
+ * (TKB OU • Lab / Lý thuyết / Đại cương / Online).
+ * An toàn với giới hạn Google Calendar: đẩy 25 buổi/lượt, các buổi còn lại tự động đẩy hết mỗi 10 phút
+ * (hoặc đợi 1 phút rồi bấm Chạy `runScheduledSync` để đẩy ngay lập tức).
+ */
+function resyncTkbToGoogleCalendar() {
+  PropertiesService.getScriptProperties().setProperty('ENABLE_TKB_GCAL_SYNC', 'true');
+  var cfg = loadConfig_();
+  var nowIso = new Date().toISOString();
+
+  // 1. Đặt lại toàn bộ buổi học chưa xóa về trạng thái pending trên Supabase
+  supabaseRequest_(
+    cfg,
+    'PATCH',
+    '/rest/v1/class_sessions?user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&deleted_at=is.null',
+    {
+      gcal_sync_status: 'pending',
+      google_event_id: null,
+      updated_at: nowIso,
+    }
+  );
+
+  // 2. Đồng bộ ngay lượt đầu tiên (tối đa 25 buổi, có nghỉ 350ms giữa mỗi buổi)
+  var res = syncPendingTkbToGcal_(cfg);
+
+  // 3. Kiểm tra còn bao nhiêu buổi đang chờ đẩy tiếp
+  var stillPending = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/class_sessions?select=id&user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&deleted_at=is.null&gcal_sync_status=eq.pending'
+  );
+  var remainCount = stillPending ? stillPending.length : 0;
+
+  Logger.log(
+    'Đã bật lại đồng bộ TKB & đẩy lượt đầu ' +
+      res.synced +
+      ' buổi lên 4 lịch Minimal Workspace (TKB OU • Lab / Lý thuyết / Đại cương / Online)!' +
+      (remainCount > 0
+        ? ' Còn ' +
+          remainCount +
+          ' buổi đang chờ: hệ thống sẽ tự đẩy nốt sau mỗi 10 phút (hoặc đợi 1 phút rồi chọn chạy hàm `runScheduledSync` để đẩy ngay).'
+        : ' Đã đồng bộ đủ 100% buổi học!')
   );
 }
 
