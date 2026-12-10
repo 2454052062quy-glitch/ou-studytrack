@@ -116,6 +116,57 @@ function testAlertChannels() {
   Logger.log('Đã gửi test Email & Push!');
 }
 
+/**
+ * Web App endpoint (Deploy -> Web app -> Execute as: Me, Who has access: Anyone)
+ * Cho phép nút "Quét LMS OU ngay lập tức" trên PWA gọi qua Vercel -> Apps Script
+ * (vượt tường lửa LMS OU chặn IP AWS của Vercel), bảo vệ bằng PUSH_WEBHOOK_SECRET.
+ */
+function doPost(e) {
+  try {
+    var cfg = loadConfig_();
+    var raw = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
+    var body = JSON.parse(raw);
+
+    if (!cfg.pushWebhookSecret || !body.secret || body.secret !== cfg.pushWebhookSecret) {
+      return jsonResponse_({ ok: false, error: 'Unauthorized secret' });
+    }
+
+    var lmsStats = syncLmsToGcalAndSupabase_(cfg);
+    var tkbStats = syncPendingTkbToGcal_(cfg);
+    var msg =
+      'Quét LMS thành công qua Apps Script: ' +
+      lmsStats.total +
+      ' sự kiện (+' +
+      lmsStats.created +
+      ' mới, ' +
+      lmsStats.updated +
+      ' cập nhật)' +
+      (tkbStats.synced > 0 ? ' • TKB GCal +' + tkbStats.synced : '') +
+      '.';
+
+    writeSyncLog_(cfg, 'ok', 'Quét thủ công (App): ' + msg, null);
+
+    return jsonResponse_({
+      ok: true,
+      message: msg,
+      total: lmsStats.total,
+      created: lmsStats.created,
+      updated: lmsStats.updated,
+    });
+  } catch (err) {
+    return jsonResponse_({
+      ok: false,
+      error: err && err.message ? err.message : String(err),
+    });
+  }
+}
+
+function jsonResponse_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
 // ============================================================================
 // 1. LMS OU (.ics) -> Google Calendar ("LMS & Deadlines OU") + Supabase + Alert
 // ============================================================================

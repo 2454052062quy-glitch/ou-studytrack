@@ -99,6 +99,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).json({ error: 'Chưa đăng nhập hợp lệ.' });
     }
 
+    // 0. Prefer routing through Google Apps Script Web App (GAS_WEBAPP_URL) because
+    //    lms.ou.edu.vn firewall blocks Vercel AWS datacenter IPs while Google network connects cleanly!
+    const gasWebAppUrl = process.env.GAS_WEBAPP_URL?.trim();
+    const webhookSecret = process.env.PUSH_WEBHOOK_SECRET?.trim();
+    if (gasWebAppUrl && webhookSecret) {
+      try {
+        const gasRes = await fetch(gasWebAppUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ secret: webhookSecret, action: 'sync_lms', userId: user.id }),
+          redirect: 'follow',
+          signal: AbortSignal.timeout(25000),
+        });
+        const gasText = await gasRes.text();
+        let gasData: { ok?: boolean; message?: string; error?: string } = {};
+        try {
+          gasData = JSON.parse(gasText) as typeof gasData;
+        } catch {
+          return res.status(502).json({
+            ok: false,
+            error: `Google Apps Script trả về không phải JSON (HTTP ${gasRes.status}). Hãy kiểm tra Web App đã chọn "Who has access: Anyone" chưa.`,
+          });
+        }
+        if (!gasData.ok) {
+          return res.status(502).json({
+            ok: false,
+            error: gasData.error || 'Apps Script báo lỗi khi quét LMS.',
+          });
+        }
+        return res.status(200).json(gasData);
+      } catch (gasErr) {
+        return res.status(502).json({
+          ok: false,
+          error: `Không gọi được Google Apps Script Web App: ${gasErr instanceof Error ? gasErr.message : String(gasErr)}`,
+        });
+      }
+    }
+
     const admin = getSupabaseAdmin();
 
     // 1. Prefer in-app saved LMS .ics URL from user_settings; fall back to Vercel env var
@@ -149,7 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const detail = cause?.code || cause?.message || (fetchErr instanceof Error ? fetchErr.message : String(fetchErr));
       return res.status(502).json({
         ok: false,
-        error: `Vercel không kết nối được tới ${parsedUrl.hostname} (${detail}). Có thể tường lửa LMS OU chặn IP server nước ngoài của Vercel — hãy thử chạy runScheduledSync() trên Google Apps Script hoặc đổi Function Region trên Vercel sang Singapore (sin1).`,
+        error: `Tường lửa ${parsedUrl.hostname} chặn IP server Vercel (${detail}). Hãy cấu hình GAS_WEBAPP_URL trên Vercel để nút này chạy xuyên qua Google Apps Script (hoặc đợi Apps Script tự quét mỗi 10 phút).`,
       });
     }
     if (!response.ok) {
