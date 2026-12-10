@@ -27,7 +27,7 @@ import type {
   ParsedTranscriptResult,
   TaskItem,
 } from './types/models';
-import { getCurrentUser } from './lib/supabaseClient';
+import { getCurrentUser, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import { Layout, type NavTab } from './components/Layout';
@@ -136,29 +136,50 @@ export function App() {
     }
   }, [showToast]);
 
-  // Initial settings seed, auth load, and online/offline listeners
+  // Initial settings seed, auth load, auth state subscription, and online/foreground auto-sync
   useEffect(() => {
+    let lastAutoSyncMs = 0;
+    const triggerAutoSync = () => {
+      if (!navigator.onLine) return;
+      const nowMs = Date.now();
+      if (nowMs - lastAutoSyncMs < 30_000) return;
+      lastAutoSyncMs = nowMs;
+      void syncWithCloud();
+    };
+
     void ensureDefaultSettings();
     void refreshAuth().then(() => {
-      if (navigator.onLine) {
-        void syncWithCloud();
-      }
+      triggerAutoSync();
+    });
+
+    const authSub = supabase?.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
     });
 
     const onOnline = () => {
       setIsOnline(true);
-      void syncWithCloud();
+      lastAutoSyncMs = 0;
+      triggerAutoSync();
     };
     const onOffline = () => setIsOnline(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshAuth();
+        triggerAutoSync();
+      }
+    };
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
 
     const ticker = window.setInterval(() => setNow(new Date()), 60_000);
 
     return () => {
+      authSub?.data.subscription.unsubscribe();
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(ticker);
     };
   }, [refreshAuth]);

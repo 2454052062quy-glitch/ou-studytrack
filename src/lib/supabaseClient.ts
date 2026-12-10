@@ -36,8 +36,12 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 export async function getCurrentUser(): Promise<User | null> {
   if (!supabase) return null;
   try {
-    const { data } = await supabase.auth.getUser();
-    return data.user ?? null;
+    // Use getSession() first so persisted sessions work offline and auto-refresh reliably on iPhone PWA wakeup
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user) return data.session.user;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+    const { data: userData } = await supabase.auth.getUser();
+    return userData.user ?? null;
   } catch {
     return null;
   }
