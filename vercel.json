@@ -1,7 +1,18 @@
 {
+  "headers": [
+    {
+      "source": "/(sw\\.js|registerSW\\.js|index\\.html|manifest\\.webmanifest)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!api/|icons/|assets/|sw\\.js|manifest\\.webmanifest).*)",
+      "source": "/((?!api/|icons/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]

@@ -73,6 +73,40 @@ export function SettingsPage({
   const [showLmsUrl, setShowLmsUrl] = useState(false);
   const [lmsUrlSaving, setLmsUrlSaving] = useState(false);
   const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [appUpdating, setAppUpdating] = useState(false);
+  const [appUpdateMsg, setAppUpdateMsg] = useState<string | null>(null);
+
+  const handleForceAppUpdate = async () => {
+    if (!navigator.onLine) {
+      setAppUpdateMsg('Thiết bị đang ngoại tuyến. Hãy kết nối mạng để tải phiên bản mới.');
+      return;
+    }
+    setAppUpdating(true);
+    setAppUpdateMsg('Đang kiểm tra và làm mới bộ nhớ đệm ứng dụng...');
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          regs.map(async (reg) => {
+            await reg.update();
+            if (reg.waiting) {
+              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+          }),
+        );
+      }
+      window.location.reload();
+    } catch (err) {
+      setAppUpdateMsg(
+        err instanceof Error ? `Không thể cập nhật: ${err.message}` : 'Không thể kiểm tra bản mới.',
+      );
+      setAppUpdating(false);
+    }
+  };
 
   useEffect(() => {
     setLmsUrlInput(settings.lmsIcsUrl ?? '');
@@ -620,6 +654,39 @@ export function SettingsPage({
               </div>
             ))}
           </div>
+        )}
+      </section>
+      {/* 5. PWA Update Helper (especially helpful for iPhone Home Screen standalone mode) */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-sky-400" />
+              Cập nhật ứng dụng (iPhone / Mac PWA)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Địa chỉ đang chạy:{' '}
+              <code className="text-sky-300">{window.location.origin}</code>
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={appUpdating}
+            onClick={handleForceAppUpdate}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? 'animate-spin' : ''}`} />
+            {appUpdating ? 'Đang tải bản mới...' : 'Kiểm tra & tải bản mới ngay'}
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          Nút này chỉ làm mới giao diện (không xóa TKB, Task hay đăng nhập). Từ giờ khi bạn mở lại app từ màn hình chính iPhone lúc có mạng, ứng dụng cũng sẽ tự động cập nhật giao diện mới.
+        </p>
+
+        {appUpdateMsg && (
+          <p className="text-xs text-sky-300">{appUpdateMsg}</p>
         )}
       </section>
     </div>
