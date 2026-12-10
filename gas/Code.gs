@@ -554,11 +554,14 @@ function syncPendingTkbToGcal_(cfg) {
     return null;
   };
 
-  // Also index user's OTHER Google Calendars (e.g., manual gray schedule events) so we never create overlapping duplicates
-  var otherCalEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, new Date(minMs), new Date(maxMs));
+  // Tùy chọn bỏ qua trùng với lịch tự tạo tay (mặc định TẮT để không vô tình bỏ sót khi bạn đã tắt tick lịch cũ!)
+  var otherCalEvents = cfg.skipManualOverlap
+    ? loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, new Date(minMs), new Date(maxMs))
+    : [];
 
   var synced = 0;
   var deleted = 0;
+  var usedCalendars = {};
 
   for (var i = 0; i < rows.length; i++) {
     var s = rows[i];
@@ -602,9 +605,11 @@ function syncPendingTkbToGcal_(cfg) {
 
     var slotKey = buildTkbSlotKey_(start, end, title);
 
-    // Check if user ALREADY manually created this class on another calendar (e.g., gray events)
-    if (hasManualDuplicateInOtherCalendars_(otherCalEvents, start, end, s.course_name, s.course_code)) {
-      // Remove any existing duplicate inside TKB OU if present
+    // Chỉ bỏ qua nếu người dùng CHỦ ĐỘNG bật SKIP_MANUAL_OVERLAP = true trong Script Properties
+    if (
+      cfg.skipManualOverlap &&
+      hasManualDuplicateInOtherCalendars_(otherCalEvents, start, end, s.course_name, s.course_code)
+    ) {
       var dupInTkb = bySessionId[s.id] || bySlotKey[slotKey];
       if (dupInTkb) {
         try { dupInTkb.deleteEvent(); } catch (e) {}
@@ -683,6 +688,7 @@ function syncPendingTkbToGcal_(cfg) {
       bySlotKey[slotKey] = gcalEv;
     }
 
+    usedCalendars[targetCal.getName()] = true;
     supabaseRequest_(
       cfg,
       'PATCH',
@@ -696,7 +702,7 @@ function syncPendingTkbToGcal_(cfg) {
     synced++;
   }
 
-  return { synced: synced, deleted: deleted };
+  return { synced: synced, deleted: deleted, calendars: Object.keys(usedCalendars) };
 }
 
 /**
@@ -808,6 +814,8 @@ function loadOtherCalendarEvents_(tkbCalName, lmsCalName, startDate, endDate) {
     var c = allCals[i];
     var cname = c.getName();
     if (cname === tkbCalName || cname.indexOf(tkbCalName + ' •') === 0 || cname === lmsCalName) continue;
+    // Bỏ qua các lịch đang bị ẩn hoặc tắt tick trên Google Calendar
+    if (c.isHidden() || !c.isSelected()) continue;
     try {
       var evs = c.getEvents(startDate, endDate);
       for (var j = 0; j < evs.length; j++) {
@@ -986,10 +994,22 @@ function resyncTkbToGoogleCalendar() {
   );
   var remainCount = stillPending ? stillPending.length : 0;
 
+  var accountEmail = '';
+  try {
+    accountEmail = Session.getActiveUser().getEmail() || '';
+  } catch (e) {
+    accountEmail = '';
+  }
+  var calList = res.calendars && res.calendars.length > 0 ? res.calendars.join(', ') : 'TKB OU • ...';
+
   Logger.log(
-    'Đã bật lại đồng bộ TKB & đẩy lượt đầu ' +
+    'Đã bật lại đồng bộ TKB' +
+      (accountEmail ? ' trên tài khoản ' + accountEmail : '') +
+      ' & đẩy lượt đầu ' +
       res.synced +
-      ' buổi lên 4 lịch Minimal Workspace (TKB OU • Lab / Lý thuyết / Đại cương / Online)!' +
+      ' buổi vào [' +
+      calList +
+      ']!' +
       (remainCount > 0
         ? ' Còn ' +
           remainCount +
@@ -1181,6 +1201,7 @@ function loadConfig_() {
     lmsCalendarName: (p.getProperty('LMS_CALENDAR_NAME') || DEFAULT_LMS_CALENDAR_NAME).trim(),
     tkbCalendarName: (p.getProperty('TKB_CALENDAR_NAME') || DEFAULT_TKB_CALENDAR_NAME).trim(),
     enableTkbGcalSync: (p.getProperty('ENABLE_TKB_GCAL_SYNC') || 'true').trim().toLowerCase() !== 'false',
+    skipManualOverlap: (p.getProperty('SKIP_MANUAL_OVERLAP') || 'false').trim().toLowerCase() === 'true',
   };
 
   if (!cfg.supabaseUrl || !cfg.supabaseKey || !cfg.supabaseUserId) {
@@ -1192,13 +1213,22 @@ function loadConfig_() {
 function getOrCreateCalendar_(name, color, summary) {
   var cals = CalendarApp.getCalendarsByName(name);
   if (cals && cals.length > 0) {
+    try {
+      cals[0].setHidden(false);
+      cals[0].setSelected(true);
+    } catch (e) {}
     return cals[0];
   }
-  return CalendarApp.createCalendar(name, {
+  var created = CalendarApp.createCalendar(name, {
     color: color,
     summary: summary,
     timeZone: TIMEZONE,
   });
+  try {
+    created.setHidden(false);
+    created.setSelected(true);
+  } catch (e) {}
+  return created;
 }
 
 function supabaseRequest_(cfg, method, path, payload) {
