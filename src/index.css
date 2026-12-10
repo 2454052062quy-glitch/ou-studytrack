@@ -10,7 +10,17 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    touch-action: manipulation;
     transition: background-color 0.18s ease, color 0.18s ease;
+  }
+
+  /* Prevent iOS Safari / iPhone PWA from auto-zooming viewport when tapping inputs or selects */
+  @media (max-width: 767px), (hover: none) and (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 }
 

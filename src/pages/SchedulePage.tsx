@@ -554,7 +554,7 @@ export function SchedulePage({
 
           {/* OU Timetable Grid Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
-            <table className="w-full min-w-[940px] border-collapse table-fixed text-xs">
+            <table className="w-full min-w-[1040px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
                   <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
@@ -649,7 +649,7 @@ export function SchedulePage({
                               return (
                                 <div
                                   key={s.id}
-                                  className={`flex-1 rounded-lg p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
+                                  className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
                                 >
                                   <div className="space-y-0.5 min-w-0">
                                     <div className="flex items-start justify-between gap-1">
@@ -681,9 +681,11 @@ export function SchedulePage({
                                         <span className="font-semibold">GV:</span> {s.lecturer}
                                       </div>
                                     )}
-                                    <div className="inline-flex items-center gap-1 font-mono font-semibold text-slate-200 pt-0.5 whitespace-nowrap">
-                                      <Clock className="w-3 h-3 shrink-0" />
-                                      {formatTimeHHMM(s.startAt)} → {formatTimeHHMM(s.endAt)}
+                                    <div className="inline-flex items-center gap-1 font-mono font-semibold text-[10px] tracking-tight text-slate-200 pt-0.5 whitespace-nowrap">
+                                      <Clock className="w-2.5 h-2.5 shrink-0" />
+                                      <span>
+                                        {formatTimeHHMM(s.startAt)}–{formatTimeHHMM(s.endAt)}
+                                      </span>
                                     </div>
                                   </div>
 
