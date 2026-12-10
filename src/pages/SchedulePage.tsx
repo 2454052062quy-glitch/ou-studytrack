@@ -13,12 +13,14 @@ import {
   Link2,
   List,
   Pencil,
+  Sparkles,
   Wifi,
 } from 'lucide-react';
 import type {
   CampusPresetId,
   ClassSession,
   CustomScheduleHours,
+  GradeRecord,
 } from '../types/models';
 import {
   formatDateShortVN,
@@ -28,9 +30,11 @@ import {
 } from '../lib/dateUtils';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import { downloadTextFile, exportScheduleToIcs } from '../lib/icsExporter';
+import { CoursePlannerPanel } from '../components/CoursePlannerPanel';
 
 interface SchedulePageProps {
   sessions: ClassSession[];
+  grades?: GradeRecord[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
   semesterKey: string;
@@ -66,6 +70,7 @@ function formatRoomDisplay(room: string, isOnline: boolean): string {
 
 export function SchedulePage({
   sessions,
+  grades = [],
   campusPreset,
   customHours,
   semesterKey,
@@ -73,6 +78,7 @@ export function SchedulePage({
   onOpenImport,
   onEditCourseLink,
 }: SchedulePageProps) {
+  const [sectionTab, setSectionTab] = useState<'official' | 'planner'>('official');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
@@ -337,42 +343,84 @@ export function SchedulePage({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
-            Thời khóa biểu dạng tuần (OU)
+            {sectionTab === 'official'
+              ? 'Thời khóa biểu dạng tuần (OU)'
+              : 'Xếp lịch Đăng ký môn học (ĐKMH)'}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            {activeSessions.length > 0
-              ? `${courseGroups.length} môn • ${activeSessions.length} buổi học${
-                  pendingGcalCount > 0
-                    ? ` • ${pendingGcalCount} buổi chờ Apps Script đồng bộ Google Calendar`
-                    : ' • Đã đồng bộ Google Calendar'
-                }`
-              : 'Nhập file Excel .xlsx từ tienichsv.ou.edu.vn để lưu offline & đồng bộ Google Calendar.'}
+            {sectionTab === 'planner'
+              ? 'Nạp file Excel TKB Khoa / Môn học từ tienichsv.ou.edu.vn để tự động ghép lịch tối ưu, tránh trùng giờ & lưu phương án dự phòng.'
+              : activeSessions.length > 0
+                ? `${courseGroups.length} môn • ${activeSessions.length} buổi học${
+                    pendingGcalCount > 0
+                      ? ` • ${pendingGcalCount} buổi chờ Apps Script đồng bộ Google Calendar`
+                      : ' • Đã đồng bộ Google Calendar'
+                  }`
+                : 'Nhập file Excel .xlsx từ tienichsv.ou.edu.vn để lưu offline & đồng bộ Google Calendar.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {activeSessions.length > 0 && (
+        {sectionTab === 'official' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeSessions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportIcs}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Xuất .ics
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleExportIcs}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+              onClick={onOpenImport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              Xuất .ics
+              <FileSpreadsheet className="w-4 h-4" />
+              Import TKB .xlsx
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Import TKB .xlsx
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Controls Bar */}
+      {/* Top-Level Mode Switcher: Official Timetable vs Course Registration Planner */}
+      <div className="flex gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+        <button
+          type="button"
+          onClick={() => setSectionTab('official')}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+            sectionTab === 'official'
+              ? 'bg-sky-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+          }`}
+        >
+          <Calendar className="w-4 h-4" />
+          TKB chính thức
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionTab('planner')}
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+            sectionTab === 'planner'
+              ? 'bg-sky-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          Xếp lịch ĐKMH
+        </button>
+      </div>
+
+      {sectionTab === 'planner' ? (
+        <CoursePlannerPanel
+          grades={grades}
+          campusPreset={campusPreset}
+          customHours={customHours}
+        />
+      ) : (
+        <>
+          {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/70 border border-slate-800">
         <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
@@ -1029,6 +1077,8 @@ export function SchedulePage({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

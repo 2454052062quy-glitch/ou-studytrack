@@ -397,6 +397,7 @@ export function App() {
         {activeTab === 'schedule' && (
           <SchedulePage
             sessions={sessions}
+            grades={gradeRecords}
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
             semesterKey={settings.semesterKey || '20261'}

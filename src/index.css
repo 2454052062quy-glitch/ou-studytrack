@@ -14,11 +14,17 @@
     transition: background-color 0.18s ease, color 0.18s ease;
   }
 
-  /* Prevent iOS Safari / iPhone PWA from auto-zooming viewport when tapping inputs or selects */
-  @media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+  }
+
+  /* Prevent iOS Safari / iPhone PWA from auto-zooming viewport when tapping text inputs (touch devices only; never affects MacBook narrow windows or compact dropdowns) */
+  @media (hover: none) and (pointer: coarse) {
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-    textarea,
-    select {
+    textarea {
       font-size: 16px !important;
     }
   }
