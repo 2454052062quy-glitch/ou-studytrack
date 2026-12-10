@@ -233,19 +233,48 @@ export async function syncWithCloud(): Promise<SyncResult> {
       await db.tasks.bulkPut(dirtyTasks.map((t) => ({ ...t, dirty: false })));
     }
 
-    // 2. Push dirty local class sessions
+    // 2. Fetch existing remote class sessions BEFORE pushing dirty ones so we never wipe google_event_id / 'synced' set by Apps Script!
+    const { data: existingRemoteSessions, error: preSessErr } = await supabase
+      .from('class_sessions')
+      .select('*')
+      .eq('user_id', user.id);
+    if (preSessErr) throw preSessErr;
+
+    const remoteSessMap = new Map(
+      ((existingRemoteSessions ?? []) as RemoteSessionRow[]).map((r) => [r.id, r]),
+    );
+
     const dirtySessions = await db.classSessions
       .filter((s) => Boolean(s.dirty))
       .toArray();
     if (dirtySessions.length > 0) {
-      const payload = dirtySessions.map((s) => toRemoteSession(s, user.id));
+      const preserved: ClassSession[] = dirtySessions.map((local) => {
+        const remote = remoteSessMap.get(local.id);
+        if (
+          remote &&
+          !local.deletedAt &&
+          remote.gcal_sync_status === 'synced' &&
+          Date.parse(remote.start_at) === Date.parse(local.startAt) &&
+          Date.parse(remote.end_at) === Date.parse(local.endAt) &&
+          (remote.room ?? '') === local.room
+        ) {
+          return {
+            ...local,
+            googleEventId: remote.google_event_id,
+            gcalSyncStatus: 'synced' as const,
+          };
+        }
+        return local;
+      });
+
+      const payload = preserved.map((s) => toRemoteSession(s, user.id));
       const { error } = await supabase
         .from('class_sessions')
         .upsert(payload, { onConflict: 'id' });
       if (error) throw error;
-      pushedSessions = dirtySessions.length;
+      pushedSessions = preserved.length;
       await db.classSessions.bulkPut(
-        dirtySessions.map((s) => ({ ...s, dirty: false })),
+        preserved.map((s) => ({ ...s, dirty: false })),
       );
     }
 

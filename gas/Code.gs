@@ -153,15 +153,21 @@ function syncLmsToGcalAndSupabase_(cfg) {
   var events = parseIcsEvents_(resp.getContentText('UTF-8'));
   var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#4285F4', 'Deadline bài tập & quiz tự động từ LMS OU');
 
-  // Index existing Google Calendar events by lms_uid tag to prevent duplicates
-  var windowStart = new Date(Date.now() - 30 * 86400000);
-  var windowEnd = new Date(Date.now() + 180 * 86400000);
+  // Index existing Google Calendar events by BOTH lms_uid tag AND (title + endTime) to prevent duplicates
+  var windowStart = new Date(Date.now() - 60 * 86400000);
+  var windowEnd = new Date(Date.now() + 240 * 86400000);
   var existingCalEvents = gcal.getEvents(windowStart, windowEnd);
   var gcalByUid = {};
+  var gcalBySig = {};
   for (var i = 0; i < existingCalEvents.length; i++) {
-    var uidTag = existingCalEvents[i].getTag('lms_uid');
+    var evItem = existingCalEvents[i];
+    var uidTag = evItem.getTag('lms_uid');
     if (uidTag) {
-      gcalByUid[uidTag] = existingCalEvents[i];
+      gcalByUid[uidTag] = evItem;
+    }
+    var sig = normalizeCalendarKey_(evItem.getTitle()) + '|' + Math.round(evItem.getEndTime().getTime() / 60000);
+    if (!gcalBySig[sig]) {
+      gcalBySig[sig] = evItem;
     }
   }
 
@@ -197,14 +203,20 @@ function syncLmsToGcalAndSupabase_(cfg) {
       formatDateTimeVN_(dueDate) +
       (ev.url ? '\nLink: ' + ev.url : '');
 
-    // 1A. Upsert into dedicated Google Calendar "LMS & Deadlines OU"
-    var calEvent = gcalByUid[ev.uid];
+    // 1A. Upsert into dedicated Google Calendar "LMS & Deadlines OU" (dedupe by tag OR title+endTime)
+    var lmsSig = normalizeCalendarKey_(calTitle) + '|' + Math.round(dueDate.getTime() / 60000);
+    var calEvent = gcalByUid[ev.uid] || gcalBySig[lmsSig];
     if (!calEvent) {
       calEvent = gcal.createEvent(calTitle, calStart, dueDate, { description: calDesc });
       calEvent.setTag('lms_uid', ev.uid);
       calEvent.addPopupReminder(60);
       calEvent.addPopupReminder(15);
+      gcalByUid[ev.uid] = calEvent;
+      gcalBySig[lmsSig] = calEvent;
     } else {
+      if (!calEvent.getTag('lms_uid')) {
+        calEvent.setTag('lms_uid', ev.uid);
+      }
       var timeDiff = Math.abs(calEvent.getEndTime().getTime() - dueDate.getTime());
       if (calEvent.getTitle() !== calTitle || timeDiff > 60000) {
         calEvent.setTitle(calTitle);
@@ -394,7 +406,7 @@ function checkDeadlineReminders_(cfg) {
 }
 
 // ============================================================================
-// 3. Đồng bộ TKB từ Supabase -> Google Calendar riêng ("TKB OU")
+// 3. Đồng bộ TKB từ Supabase -> Google Calendar riêng ("TKB OU") — CHỐNG TRÙNG TUYỆT ĐỐI
 // ============================================================================
 
 function syncPendingTkbToGcal_(cfg) {
@@ -411,6 +423,35 @@ function syncPendingTkbToGcal_(cfg) {
   }
 
   var gcal = getOrCreateCalendar_(cfg.tkbCalendarName, '#0B8043', 'Thời khóa biểu ĐH Mở TP.HCM (Import từ Excel OU)');
+
+  // Preload all existing TKB OU events across the range of pending sessions to prevent ANY duplicates
+  var minMs = Date.now() - 90 * 86400000;
+  var maxMs = Date.now() + 240 * 86400000;
+  for (var r = 0; r < rows.length; r++) {
+    var stMs = new Date(rows[r].start_at).getTime();
+    var enMs = new Date(rows[r].end_at).getTime();
+    if (stMs < minMs) minMs = stMs - 86400000;
+    if (enMs > maxMs) maxMs = enMs + 86400000;
+  }
+
+  var existingEvents = gcal.getEvents(new Date(minMs), new Date(maxMs));
+  var bySessionId = {};
+  var bySlotKey = {};
+  for (var eIdx = 0; eIdx < existingEvents.length; eIdx++) {
+    var ex = existingEvents[eIdx];
+    var sidTag = ex.getTag('tkb_session_id');
+    if (sidTag && !bySessionId[sidTag]) {
+      bySessionId[sidTag] = ex;
+    }
+    var exKey = buildTkbSlotKey_(ex.getStartTime(), ex.getEndTime(), ex.getTitle());
+    if (!bySlotKey[exKey]) {
+      bySlotKey[exKey] = ex;
+    }
+  }
+
+  // Also index user's OTHER Google Calendars (e.g., manual gray schedule events) so we never create overlapping duplicates
+  var otherCalEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, new Date(minMs), new Date(maxMs));
+
   var synced = 0;
   var deleted = 0;
 
@@ -418,12 +459,19 @@ function syncPendingTkbToGcal_(cfg) {
     var s = rows[i];
 
     if (s.gcal_sync_status === 'deleted' || s.deleted_at) {
-      if (s.google_event_id) {
+      var toRemove = bySessionId[s.id] || null;
+      if (!toRemove && s.google_event_id) {
         try {
-          var oldEv = gcal.getEventById(s.google_event_id);
-          if (oldEv) oldEv.deleteEvent();
+          toRemove = gcal.getEventById(s.google_event_id);
         } catch (e) {
-          // Event may already be deleted manually
+          toRemove = null;
+        }
+      }
+      if (toRemove) {
+        try {
+          toRemove.deleteEvent();
+        } catch (e) {
+          // ignore
         }
       }
       supabaseRequest_(
@@ -450,8 +498,30 @@ function syncPendingTkbToGcal_(cfg) {
       '\nGiảng viên: ' + (s.lecturer || 'Đang cập nhật') +
       '\nPhòng: ' + (s.room || '');
 
-    var gcalEv = null;
-    if (s.google_event_id) {
+    var slotKey = buildTkbSlotKey_(start, end, title);
+
+    // Check if user ALREADY manually created this class on another calendar (e.g., gray events)
+    if (hasManualDuplicateInOtherCalendars_(otherCalEvents, start, end, s.course_name, s.course_code)) {
+      // Remove any existing duplicate inside TKB OU if present
+      var dupInTkb = bySessionId[s.id] || bySlotKey[slotKey];
+      if (dupInTkb) {
+        try { dupInTkb.deleteEvent(); } catch (e) {}
+      }
+      supabaseRequest_(
+        cfg,
+        'PATCH',
+        '/rest/v1/class_sessions?id=eq.' + encodeURIComponent(s.id),
+        {
+          google_event_id: null,
+          gcal_sync_status: 'synced',
+          updated_at: new Date().toISOString(),
+        }
+      );
+      continue;
+    }
+
+    var gcalEv = bySessionId[s.id] || bySlotKey[slotKey] || null;
+    if (!gcalEv && s.google_event_id) {
       try {
         gcalEv = gcal.getEventById(s.google_event_id);
       } catch (e) {
@@ -464,6 +534,9 @@ function syncPendingTkbToGcal_(cfg) {
       gcalEv.setTime(start, end);
       gcalEv.setLocation(s.room || '');
       gcalEv.setDescription(desc);
+      if (!gcalEv.getTag('tkb_session_id')) {
+        gcalEv.setTag('tkb_session_id', s.id);
+      }
     } else {
       gcalEv = gcal.createEvent(title, start, end, {
         location: s.room || '',
@@ -471,6 +544,8 @@ function syncPendingTkbToGcal_(cfg) {
       });
       gcalEv.setTag('tkb_session_id', s.id);
       gcalEv.addPopupReminder(30);
+      bySessionId[s.id] = gcalEv;
+      bySlotKey[slotKey] = gcalEv;
     }
 
     supabaseRequest_(
@@ -487,6 +562,143 @@ function syncPendingTkbToGcal_(cfg) {
   }
 
   return { synced: synced, deleted: deleted };
+}
+
+/**
+ * CHẠY HÀM NÀY 1 LẦN để dọn sạch ngay các sự kiện bị trùng lặp trong "TKB OU" & "LMS & Deadlines OU",
+ * đồng thời xóa các buổi xanh lá trùng giờ với lịch màu xám bạn đã tự tạo tay trước đó!
+ */
+function cleanupDuplicateCalendarEvents() {
+  var cfg = loadConfig_();
+  var windowStart = new Date(Date.now() - 180 * 86400000);
+  var windowEnd = new Date(Date.now() + 365 * 86400000);
+  var removedTkb = 0;
+  var removedManualOverlap = 0;
+  var removedLms = 0;
+
+  // 1. Dọn trùng trong "TKB OU"
+  var tkbCals = CalendarApp.getCalendarsByName(cfg.tkbCalendarName);
+  if (tkbCals && tkbCals.length > 0) {
+    var tkbCal = tkbCals[0];
+    var otherEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, windowStart, windowEnd);
+    var tkbEvents = tkbCal.getEvents(windowStart, windowEnd);
+    var seenTkb = {};
+
+    for (var i = 0; i < tkbEvents.length; i++) {
+      var ev = tkbEvents[i];
+      var key = buildTkbSlotKey_(ev.getStartTime(), ev.getEndTime(), ev.getTitle());
+
+      // Xóa nếu bị nhân đôi ngay trong TKB OU
+      if (seenTkb[key]) {
+        ev.deleteEvent();
+        removedTkb++;
+        continue;
+      }
+
+      // Xóa nếu trùng giờ với lịch màu xám bạn đã tự tạo tay ở lịch khác
+      var cleanCourse = ev.getTitle().replace(/^\[ONLINE\]\s*/i, '').replace(/\s*\([A-Z]{3,5}\d{4}\)\s*$/i, '');
+      var codeMatch = ev.getTitle().match(/\(([A-Z]{3,5}\d{4})\)/i);
+      if (hasManualDuplicateInOtherCalendars_(otherEvents, ev.getStartTime(), ev.getEndTime(), cleanCourse, codeMatch ? codeMatch[1] : '')) {
+        ev.deleteEvent();
+        removedManualOverlap++;
+        continue;
+      }
+
+      seenTkb[key] = true;
+    }
+  }
+
+  // 2. Dọn trùng trong "LMS & Deadlines OU"
+  var lmsCals = CalendarApp.getCalendarsByName(cfg.lmsCalendarName);
+  if (lmsCals && lmsCals.length > 0) {
+    var lmsEvents = lmsCals[0].getEvents(windowStart, windowEnd);
+    var seenLms = {};
+    for (var j = 0; j < lmsEvents.length; j++) {
+      var lev = lmsEvents[j];
+      var lkey = normalizeCalendarKey_(lev.getTitle()) + '|' + Math.round(lev.getEndTime().getTime() / 60000);
+      if (seenLms[lkey]) {
+        lev.deleteEvent();
+        removedLms++;
+      } else {
+        seenLms[lkey] = true;
+      }
+    }
+  }
+
+  Logger.log(
+    'Đã dọn xong! Xóa ' +
+      removedTkb +
+      ' sự kiện trùng trong TKB OU, ' +
+      removedManualOverlap +
+      ' sự kiện trùng với lịch bạn đã tạo tay, và ' +
+      removedLms +
+      ' sự kiện trùng trong LMS OU.'
+  );
+}
+
+function loadOtherCalendarEvents_(tkbCalName, lmsCalName, startDate, endDate) {
+  var allCals = CalendarApp.getAllCalendars();
+  var list = [];
+  for (var i = 0; i < allCals.length; i++) {
+    var c = allCals[i];
+    var cname = c.getName();
+    if (cname === tkbCalName || cname === lmsCalName) continue;
+    try {
+      var evs = c.getEvents(startDate, endDate);
+      for (var j = 0; j < evs.length; j++) {
+        list.push({
+          startMs: evs[j].getStartTime().getTime(),
+          endMs: evs[j].getEndTime().getTime(),
+          normTitle: normalizeCalendarKey_(evs[j].getTitle()),
+        });
+      }
+    } catch (e) {
+      // Skip read-only holiday calendars if inaccessible
+    }
+  }
+  return list;
+}
+
+function hasManualDuplicateInOtherCalendars_(otherEvents, start, end, courseName, courseCode) {
+  var sMs = start.getTime();
+  var eMs = end.getTime();
+  var normCourse = normalizeCalendarKey_(courseName);
+  var normCode = normalizeCalendarKey_(courseCode || '');
+
+  for (var i = 0; i < otherEvents.length; i++) {
+    var o = otherEvents[i];
+    // Overlap >= 2 hours on the same class slot (handles slight start/end diff like 07:00 vs 07:30)
+    var overlapMs = Math.min(eMs, o.endMs) - Math.max(sMs, o.startMs);
+    if (overlapMs < 2 * 3600000) continue;
+
+    // Match if titles share course code, full name, or first 2 meaningful words (e.g. "quan tri", "phan tich", "phap luat")
+    if (normCode && o.normTitle.indexOf(normCode) !== -1) return true;
+    if (normCourse && (o.normTitle.indexOf(normCourse) !== -1 || normCourse.indexOf(o.normTitle) !== -1)) return true;
+
+    var words = normCourse.split(' ').filter(function (w) { return w.length >= 2; });
+    if (words.length >= 2) {
+      var firstTwo = words[0] + ' ' + words[1];
+      if (o.normTitle.indexOf(firstTwo) !== -1) return true;
+    }
+  }
+  return false;
+}
+
+function normalizeCalendarKey_(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function buildTkbSlotKey_(start, end, title) {
+  var cleanTitle = String(title || '').replace(/^\[ONLINE\]\s*/i, '');
+  var codeMatch = cleanTitle.match(/\(([A-Z]{3,5}\d{4})\)/i);
+  var idPart = codeMatch ? codeMatch[1].toLowerCase() : normalizeCalendarKey_(cleanTitle);
+  return Math.round(start.getTime() / 60000) + '|' + Math.round(end.getTime() / 60000) + '|' + idPart;
 }
 
 // ============================================================================
