@@ -202,7 +202,12 @@ function syncLmsToGcalAndSupabase_(cfg) {
   }
 
   var events = parseIcsEvents_(resp.getContentText('UTF-8'));
-  var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#4285F4', 'Deadline bài tập & quiz tự động từ LMS OU');
+  // Minimal Workspace Steel Slate (#262E36) — chỉ Quiz/Kiểm tra/Thi mới tô màu Đỏ!
+  var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#262E36', 'Deadline bài tập & quiz tự động từ LMS OU');
+  if (gcal.getColor() !== '#262E36') {
+    gcal.setColor('#262E36');
+    Utilities.sleep(300);
+  }
 
   // Index existing Google Calendar events by BOTH lms_uid tag AND (title + endTime) to prevent duplicates
   var windowStart = new Date(Date.now() - 60 * 86400000);
@@ -255,13 +260,14 @@ function syncLmsToGcalAndSupabase_(cfg) {
       (ev.url ? '\nLink: ' + ev.url : '');
 
     // 1A. Upsert into dedicated Google Calendar "LMS & Deadlines OU" (dedupe by tag OR title+endTime)
+    // Minimal Workspace rule: CHỈ bài kiểm tra / Quiz / Thi mới tô màu Đỏ (RED); bài thường giữ màu #262E36 của lịch!
     var lmsSig = normalizeCalendarKey_(calTitle) + '|' + Math.round(dueDate.getTime() / 60000);
-    var lmsColor = pickLmsEventColor_(ev.summary, ev.courseCode);
+    var lmsColor = pickLmsEventColor_(ev.summary);
     var calEvent = gcalByUid[ev.uid] || gcalBySig[lmsSig];
     if (!calEvent) {
       calEvent = gcal.createEvent(calTitle, calStart, dueDate, { description: calDesc });
       calEvent.setTag('lms_uid', ev.uid);
-      calEvent.setColor(lmsColor);
+      if (lmsColor) calEvent.setColor(lmsColor);
       calEvent.addPopupReminder(60);
       calEvent.addPopupReminder(15);
       Utilities.sleep(350);
@@ -271,7 +277,8 @@ function syncLmsToGcalAndSupabase_(cfg) {
       if (!calEvent.getTag('lms_uid')) {
         calEvent.setTag('lms_uid', ev.uid);
       }
-      if (calEvent.getColor() !== lmsColor) {
+      var curColor = calEvent.getColor() || '';
+      if (curColor !== lmsColor) {
         calEvent.setColor(lmsColor);
         Utilities.sleep(250);
       }
@@ -486,7 +493,21 @@ function syncPendingTkbToGcal_(cfg) {
     return { synced: 0, deleted: 0 };
   }
 
-  var gcal = getOrCreateCalendar_(cfg.tkbCalendarName, '#039BE5', 'Thời khóa biểu ĐH Mở TP.HCM (Import từ Excel OU)');
+  // Dùng lịch "TKB OU" theo sắc độ Minimal Workspace (cấp lịch hỗ trợ mã Hex tùy chỉnh!)
+  var gcal = getOrCreateCalendar_(cfg.tkbCalendarName, '#4A4E52', 'Thời khóa biểu ĐH Mở TP.HCM (Minimal Workspace)');
+  var subCalCache = {};
+  var getMinimalTkbCalendar_ = function (courseCode, room, isOnline) {
+    var bucket = pickMinimalTkbBucket_(cfg.tkbCalendarName, courseCode, room, isOnline);
+    if (!subCalCache[bucket.name]) {
+      var c = getOrCreateCalendar_(bucket.name, bucket.hex, 'OU StudyTrack — Minimal Workspace');
+      if (c.getColor().toLowerCase() !== bucket.hex.toLowerCase()) {
+        c.setColor(bucket.hex);
+        Utilities.sleep(250);
+      }
+      subCalCache[bucket.name] = c;
+    }
+    return subCalCache[bucket.name];
+  };
 
   // Preload all existing TKB OU events across the range of pending sessions to prevent ANY duplicates
   var minMs = Date.now() - 90 * 86400000;
@@ -498,7 +519,11 @@ function syncPendingTkbToGcal_(cfg) {
     if (enMs > maxMs) maxMs = enMs + 86400000;
   }
 
-  var existingEvents = gcal.getEvents(new Date(minMs), new Date(maxMs));
+  var existingEvents = [];
+  var allTkbCals = getAllMinimalTkbCalendars_(cfg.tkbCalendarName);
+  for (var cIdx = 0; cIdx < allTkbCals.length; cIdx++) {
+    existingEvents = existingEvents.concat(allTkbCals[cIdx].getEvents(new Date(minMs), new Date(maxMs)));
+  }
   var bySessionId = {};
   var bySlotKey = {};
   for (var eIdx = 0; eIdx < existingEvents.length; eIdx++) {
@@ -593,7 +618,7 @@ function syncPendingTkbToGcal_(cfg) {
       }
     }
 
-    var tkbColor = pickTkbEventColor_(s.course_code, s.room, Boolean(s.is_online));
+    var targetCal = getMinimalTkbCalendar_(s.course_code, s.room, Boolean(s.is_online));
 
     if (gcalEv) {
       if (
@@ -607,19 +632,19 @@ function syncPendingTkbToGcal_(cfg) {
         gcalEv.setDescription(desc);
         Utilities.sleep(350);
       }
-      if (gcalEv.getColor() !== tkbColor) {
-        gcalEv.setColor(tkbColor);
+      // Xóa override màu sặc sỡ để sự kiện tự nhận mã Hex Minimal Workspace của lịch chứa nó
+      if (gcalEv.getColor()) {
+        gcalEv.setColor('');
         Utilities.sleep(250);
       }
       if (!gcalEv.getTag('tkb_session_id')) {
         gcalEv.setTag('tkb_session_id', s.id);
       }
     } else {
-      gcalEv = gcal.createEvent(title, start, end, {
+      gcalEv = targetCal.createEvent(title, start, end, {
         location: s.room || '',
         description: desc,
       });
-      gcalEv.setColor(tkbColor);
       gcalEv.setTag('tkb_session_id', s.id);
       gcalEv.addPopupReminder(30);
       Utilities.sleep(350);
@@ -651,60 +676,86 @@ function cleanupDuplicateCalendarEvents() {
   var cfg = loadConfig_();
   var windowStart = new Date(Date.now() - 180 * 86400000);
   var windowEnd = new Date(Date.now() + 365 * 86400000);
+  var maxDel = 25;
+  var totalDel = 0;
+  var remaining = 0;
   var removedTkb = 0;
   var removedManualOverlap = 0;
   var removedLms = 0;
 
-  // 1. Dọn trùng trong "TKB OU"
-  var tkbCals = CalendarApp.getCalendarsByName(cfg.tkbCalendarName);
-  if (tkbCals && tkbCals.length > 0) {
-    var tkbCal = tkbCals[0];
-    var otherEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, windowStart, windowEnd);
-    var tkbEvents = tkbCal.getEvents(windowStart, windowEnd);
-    var seenTkb = {};
+  try {
+    // 1. Dọn trùng trong toàn bộ lịch "TKB OU" & các lịch con Minimal Workspace
+    var tkbCals = getAllMinimalTkbCalendars_(cfg.tkbCalendarName);
+    if (tkbCals.length > 0) {
+      var otherEvents = loadOtherCalendarEvents_(cfg.tkbCalendarName, cfg.lmsCalendarName, windowStart, windowEnd);
+      var seenTkb = {};
 
-    for (var i = 0; i < tkbEvents.length; i++) {
-      var ev = tkbEvents[i];
-      var key = buildTkbSlotKey_(ev.getStartTime(), ev.getEndTime(), ev.getTitle());
+      for (var c = 0; c < tkbCals.length; c++) {
+        var tkbEvents = tkbCals[c].getEvents(windowStart, windowEnd);
+        for (var i = 0; i < tkbEvents.length; i++) {
+          var ev = tkbEvents[i];
+          var key = buildTkbSlotKey_(ev.getStartTime(), ev.getEndTime(), ev.getTitle());
 
-      // Xóa nếu bị nhân đôi ngay trong TKB OU
-      if (seenTkb[key]) {
-        ev.deleteEvent();
-        removedTkb++;
-        Utilities.sleep(300);
-        continue;
-      }
+          // Xóa nếu bị nhân đôi ngay trong TKB OU
+          if (seenTkb[key]) {
+            if (totalDel >= maxDel) {
+              remaining++;
+              continue;
+            }
+            ev.deleteEvent();
+            removedTkb++;
+            totalDel++;
+            Utilities.sleep(350);
+            continue;
+          }
 
-      // Xóa nếu trùng giờ với lịch màu xám bạn đã tự tạo tay ở lịch khác
-      var cleanCourse = ev.getTitle().replace(/^\[ONLINE\]\s*/i, '').replace(/\s*\([A-Z]{3,5}\d{4}\)\s*$/i, '');
-      var codeMatch = ev.getTitle().match(/\(([A-Z]{3,5}\d{4})\)/i);
-      if (hasManualDuplicateInOtherCalendars_(otherEvents, ev.getStartTime(), ev.getEndTime(), cleanCourse, codeMatch ? codeMatch[1] : '')) {
-        ev.deleteEvent();
-        removedManualOverlap++;
-        Utilities.sleep(300);
-        continue;
-      }
+          // Xóa nếu trùng giờ với lịch màu xám bạn đã tự tạo tay ở lịch khác
+          var cleanCourse = ev.getTitle().replace(/^\[ONLINE\]\s*/i, '').replace(/\s*\([A-Z]{3,5}\d{4}\)\s*$/i, '');
+          var codeMatch = ev.getTitle().match(/\(([A-Z]{3,5}\d{4})\)/i);
+          if (hasManualDuplicateInOtherCalendars_(otherEvents, ev.getStartTime(), ev.getEndTime(), cleanCourse, codeMatch ? codeMatch[1] : '')) {
+            if (totalDel >= maxDel) {
+              remaining++;
+              continue;
+            }
+            ev.deleteEvent();
+            removedManualOverlap++;
+            totalDel++;
+            Utilities.sleep(350);
+            continue;
+          }
 
-      seenTkb[key] = true;
-    }
-  }
-
-  // 2. Dọn trùng trong "LMS & Deadlines OU"
-  var lmsCals = CalendarApp.getCalendarsByName(cfg.lmsCalendarName);
-  if (lmsCals && lmsCals.length > 0) {
-    var lmsEvents = lmsCals[0].getEvents(windowStart, windowEnd);
-    var seenLms = {};
-    for (var j = 0; j < lmsEvents.length; j++) {
-      var lev = lmsEvents[j];
-      var lkey = normalizeCalendarKey_(lev.getTitle()) + '|' + Math.round(lev.getEndTime().getTime() / 60000);
-      if (seenLms[lkey]) {
-        lev.deleteEvent();
-        removedLms++;
-        Utilities.sleep(300);
-      } else {
-        seenLms[lkey] = true;
+          seenTkb[key] = true;
+        }
       }
     }
+
+    // 2. Dọn trùng trong "LMS & Deadlines OU"
+    var lmsCals = CalendarApp.getCalendarsByName(cfg.lmsCalendarName);
+    if (lmsCals && lmsCals.length > 0) {
+      var lmsEvents = lmsCals[0].getEvents(windowStart, windowEnd);
+      var seenLms = {};
+      for (var j = 0; j < lmsEvents.length; j++) {
+        var lev = lmsEvents[j];
+        var lkey = normalizeCalendarKey_(lev.getTitle()) + '|' + Math.round(lev.getEndTime().getTime() / 60000);
+        if (seenLms[lkey]) {
+          if (totalDel >= maxDel) {
+            remaining++;
+            continue;
+          }
+          lev.deleteEvent();
+          removedLms++;
+          totalDel++;
+          Utilities.sleep(350);
+        } else {
+          seenLms[lkey] = true;
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log(
+      'Tạm dừng do giới hạn tốc độ Google Calendar (đã xóa ' + totalDel + ' sự kiện). Đợi 2–3 phút rồi chạy lại. Chi tiết: ' + err.message
+    );
+    return;
   }
 
   Logger.log(
@@ -714,7 +765,8 @@ function cleanupDuplicateCalendarEvents() {
       removedManualOverlap +
       ' sự kiện trùng với lịch bạn đã tạo tay, và ' +
       removedLms +
-      ' sự kiện trùng trong LMS OU.'
+      ' sự kiện trùng trong LMS OU.' +
+      (remaining > 0 ? ' Còn ' + remaining + ' sự kiện trùng — đợi 1 phút rồi chạy lại để xóa nốt.' : '')
   );
 }
 
@@ -724,7 +776,7 @@ function loadOtherCalendarEvents_(tkbCalName, lmsCalName, startDate, endDate) {
   for (var i = 0; i < allCals.length; i++) {
     var c = allCals[i];
     var cname = c.getName();
-    if (cname === tkbCalName || cname === lmsCalName) continue;
+    if (cname === tkbCalName || cname.indexOf(tkbCalName + ' •') === 0 || cname === lmsCalName) continue;
     try {
       var evs = c.getEvents(startDate, endDate);
       for (var j = 0; j < evs.length; j++) {
@@ -784,66 +836,50 @@ function buildTkbSlotKey_(start, end, title) {
 }
 
 /**
- * Chọn màu tự động đẹp & dễ phân biệt cho từng buổi học trong "TKB OU":
- * - Online: Xanh ngọc (CYAN)
- * - Phòng máy / Lab (PM*): Xám than (GRAY)
- * - Lý thuyết: Mỗi mã môn 1 màu riêng biệt hài hòa
+ * Phân nhóm lịch con Minimal Workspace (Hex chính xác từ bảng mã @mikelikedesign):
+ * - Phòng máy / Lab (PM*): #1F2328 (Đen than)
+ * - Môn lý thuyết chuyên ngành: #4A4E52 (Xám chì)
+ * - Môn đại cương (GLAW/POLI/MATH/GENG/ECON/SEAS): #6C6D74 (Xám đá)
+ * - Tiết học Online: #9DA3A7 (Xám bạc)
  */
-function pickTkbEventColor_(courseCode, room, isOnline) {
+function pickMinimalTkbBucket_(baseName, courseCode, room, isOnline) {
   var r = String(room || '').toUpperCase();
+  var c = String(courseCode || '').toUpperCase();
   if (isOnline || r.indexOf('ONLINE') !== -1) {
-    return CalendarApp.EventColor.CYAN;
+    return { name: baseName + ' • Online', hex: '#9DA3A7' };
   }
   if (/\.?PM[A-Z0-9]*/i.test(r) || r.indexOf('LAB') !== -1) {
-    return CalendarApp.EventColor.GRAY;
+    return { name: baseName + ' • Lab', hex: '#1F2328' };
   }
+  if (/^(GLAW|POLI|MATH|GENG|ECON|SEAS|PEDU|DEDU)/.test(c)) {
+    return { name: baseName + ' • Đại cương', hex: '#6C6D74' };
+  }
+  return { name: baseName + ' • Lý thuyết', hex: '#4A4E52' };
+}
 
-  var palette = [
-    CalendarApp.EventColor.PALE_BLUE,
-    CalendarApp.EventColor.MAUVE,
-    CalendarApp.EventColor.BLUE,       // Xanh Navy đậm (Blueberry — thay cho màu cam!)
-    CalendarApp.EventColor.PALE_GREEN,
-    CalendarApp.EventColor.GREEN,      // Xanh rêu đậm (Basil)
-  ];
-  var code = String(courseCode || '').toUpperCase().trim();
-  var hash = 0;
-  for (var i = 0; i < code.length; i++) {
-    hash = (hash * 31 + code.charCodeAt(i)) % 100000;
+function getAllMinimalTkbCalendars_(baseName) {
+  var all = CalendarApp.getAllCalendars();
+  var res = [];
+  for (var i = 0; i < all.length; i++) {
+    var name = all[i].getName();
+    if (name === baseName || name.indexOf(baseName + ' •') === 0) {
+      res.push(all[i]);
+    }
   }
-  return palette[Math.abs(hash) % palette.length];
+  return res;
 }
 
 /**
- * Chọn màu tự động cho "LMS & Deadlines OU":
- * - Quiz / Kiểm tra / Thi: Đỏ (RED)
- * - Nộp bài tập / Báo cáo / Đồ án: Cam (ORANGE)
- * - Điểm rèn luyện / Hội thảo / Workshop: Tím (MAUVE)
- * - Các hạn khác: Xanh lam (BLUE) / Hồng (PALE_RED) theo mã môn
+ * Quy tắc màu Minimal Workspace cho "LMS & Deadlines OU":
+ * - CHỈ bài kiểm tra / Quiz / Thi -> Đỏ (CalendarApp.EventColor.RED)
+ * - Tất cả bài tập / sự kiện còn lại -> '' (thừa hưởng màu #262E36 xám thép tối giản của lịch)
  */
-function pickLmsEventColor_(title, courseCode) {
+function pickLmsEventColor_(title) {
   var norm = normalizeCalendarKey_(title);
   if (/\b(quiz|kiem tra|thi|midterm|final|test|trac nghiem)\b/.test(norm)) {
     return CalendarApp.EventColor.RED;
   }
-  if (/\b(drl|ren luyen|hoi thao|workshop|toa dam|chuyen de|minigame)\b/.test(norm)) {
-    return CalendarApp.EventColor.MAUVE;
-  }
-  if (/\b(nop|bai tap|assignment|bao cao|do an|lab|thuc hanh|project)\b/.test(norm)) {
-    return CalendarApp.EventColor.BLUE; // Xanh Navy đậm (thay cho màu cam)
-  }
-
-  var fallback = [
-    CalendarApp.EventColor.BLUE,
-    CalendarApp.EventColor.PALE_RED,
-    CalendarApp.EventColor.CYAN,
-    CalendarApp.EventColor.PALE_GREEN,
-  ];
-  var code = String(courseCode || norm);
-  var hash = 0;
-  for (var i = 0; i < code.length; i++) {
-    hash = (hash * 31 + code.charCodeAt(i)) % 100000;
-  }
-  return fallback[Math.abs(hash) % fallback.length];
+  return '';
 }
 
 /**
@@ -852,33 +888,39 @@ function pickLmsEventColor_(title, courseCode) {
  */
 function clearTkbCalendar() {
   var cfg = loadConfig_();
-  var tkbCals = CalendarApp.getCalendarsByName(cfg.tkbCalendarName);
-  if (!tkbCals || tkbCals.length === 0) {
+  var cals = getAllMinimalTkbCalendars_(cfg.tkbCalendarName);
+  if (cals.length === 0) {
     Logger.log('Không tìm thấy lịch ' + cfg.tkbCalendarName);
     return;
   }
-  var events = tkbCals[0].getEvents(
-    new Date(Date.now() - 180 * 86400000),
-    new Date(Date.now() + 365 * 86400000)
-  );
   var maxDel = 30;
   var deleted = 0;
-  for (var i = 0; i < events.length && deleted < maxDel; i++) {
-    events[i].deleteEvent();
-    deleted++;
-    Utilities.sleep(350);
+  var remaining = 0;
+  for (var c = 0; c < cals.length; c++) {
+    var events = cals[c].getEvents(
+      new Date(Date.now() - 180 * 86400000),
+      new Date(Date.now() + 365 * 86400000)
+    );
+    for (var i = 0; i < events.length; i++) {
+      if (deleted >= maxDel) {
+        remaining++;
+        continue;
+      }
+      events[i].deleteEvent();
+      deleted++;
+      Utilities.sleep(350);
+    }
   }
-  var left = Math.max(0, events.length - deleted);
   Logger.log(
     'Đã xóa ' + deleted + ' buổi trong ' + cfg.tkbCalendarName +
-      (left > 0 ? '. Còn ' + left + ' buổi — đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
+      (remaining > 0 ? '. Còn ' + remaining + ' buổi — đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
   );
 }
 
 /**
- * CHẠY HÀM NÀY để tô màu lại các sự kiện đang có sẵn trên "TKB OU" & "LMS & Deadlines OU".
- * Có cơ chế tự bỏ qua sự kiện đã đúng màu + giới hạn 25 sự kiện/lượt kèm nghỉ 400ms
- * để KHÔNG BAO GIỜ chạm giới hạn tốc độ (rate limit) của Google Calendar!
+ * CHẠY HÀM NÀY để áp dụng bảng màu Minimal Workspace (#1F2328 / #262E36 / #4A4E52 / #6C6D74 / #9DA3A7)
+ * cho toàn bộ lịch hiện có — CHỈ giữ màu Đỏ cho bài kiểm tra / Quiz / Thi!
+ * Giới hạn 25 thao tác/lượt kèm nghỉ 400ms để không dính giới hạn tốc độ Google Calendar.
  */
 function recolorExistingCalendarEvents() {
   var cfg = loadConfig_();
@@ -891,43 +933,53 @@ function recolorExistingCalendarEvents() {
   var lmsCount = 0;
 
   try {
-    var tkbCals = CalendarApp.getCalendarsByName(cfg.tkbCalendarName);
-    if (tkbCals && tkbCals.length > 0) {
-      if (tkbCals[0].getColor() !== '#039BE5') {
-        tkbCals[0].setColor('#039BE5');
+    // 1. Áp dụng tông xám chì Minimal Workspace (#4A4E52) cho lịch TKB OU & gỡ màu sặc sỡ cũ của từng buổi
+    var tkbCals = getAllMinimalTkbCalendars_(cfg.tkbCalendarName);
+    for (var c = 0; c < tkbCals.length; c++) {
+      var cal = tkbCals[c];
+      var cname = cal.getName();
+      var desiredCalHex =
+        cname.indexOf('Lab') !== -1
+          ? '#1F2328'
+          : cname.indexOf('Đại cương') !== -1
+            ? '#6C6D74'
+            : cname.indexOf('Online') !== -1
+              ? '#9DA3A7'
+              : '#4A4E52';
+      if (cal.getColor().toLowerCase() !== desiredCalHex.toLowerCase()) {
+        cal.setColor(desiredCalHex);
         Utilities.sleep(400);
       }
-      var tkbEvents = tkbCals[0].getEvents(windowStart, windowEnd);
+
+      var tkbEvents = cal.getEvents(windowStart, windowEnd);
       for (var i = 0; i < tkbEvents.length; i++) {
         var ev = tkbEvents[i];
-        var title = ev.getTitle();
-        var loc = ev.getLocation() || '';
-        var codeMatch = title.match(/\(([A-Z]{3,5}\d{4})\)/i);
-        var isOnline = /^\[ONLINE\]/i.test(title) || /ONLINE/i.test(loc);
-        var targetColor = pickTkbEventColor_(codeMatch ? codeMatch[1] : title, loc, isOnline);
-
-        if (ev.getColor() === targetColor) continue;
+        var cur = ev.getColor() || '';
+        if (cur === '') continue; // Đã dùng đúng màu Hex Minimal Workspace của lịch
         if (writes >= maxWritesPerRun) {
           remaining++;
           continue;
         }
-        ev.setColor(targetColor);
+        ev.setColor('');
         writes++;
         tkbCount++;
         Utilities.sleep(400);
       }
     }
 
+    // 2. LMS & Deadlines OU: nền #262E36, CHỈ bài kiểm tra / Quiz / Thi giữ màu Đỏ (RED)
     var lmsCals = CalendarApp.getCalendarsByName(cfg.lmsCalendarName);
     if (lmsCals && lmsCals.length > 0) {
+      if (lmsCals[0].getColor().toLowerCase() !== '#262e36') {
+        lmsCals[0].setColor('#262E36');
+        Utilities.sleep(400);
+      }
       var lmsEvents = lmsCals[0].getEvents(windowStart, windowEnd);
       for (var j = 0; j < lmsEvents.length; j++) {
         var lev = lmsEvents[j];
-        var ltitle = lev.getTitle();
-        var lcode = ltitle.match(/\[([A-Z]{3,5}\d{4})\]/i);
-        var lTarget = pickLmsEventColor_(ltitle, lcode ? lcode[1] : '');
-
-        if (lev.getColor() === lTarget) continue;
+        var lTarget = pickLmsEventColor_(lev.getTitle());
+        var lCur = lev.getColor() || '';
+        if (lCur === lTarget) continue;
         if (writes >= maxWritesPerRun) {
           remaining++;
           continue;
@@ -940,24 +992,24 @@ function recolorExistingCalendarEvents() {
     }
   } catch (err) {
     Logger.log(
-      'Tạm dừng do giới hạn tốc độ Google Calendar (đã tô xong ' +
+      'Tạm dừng do giới hạn tốc độ Google Calendar (đã cập nhật ' +
         tkbCount +
         ' TKB + ' +
         lmsCount +
-        ' LMS). Hãy đợi 2–5 phút rồi chạy lại hàm này để tô tiếp phần còn lại. Chi tiết: ' +
+        ' LMS). Đợi 2–3 phút rồi chạy lại để xong nốt. Chi tiết: ' +
         err.message
     );
     return;
   }
 
   Logger.log(
-    'Đã tô màu ' +
+    'Đã chuyển sang Minimal Workspace: ' +
       tkbCount +
       ' buổi TKB OU và ' +
       lmsCount +
-      ' deadline LMS OU!' +
+      ' sự kiện LMS OU!' +
       (remaining > 0
-        ? ' Còn ' + remaining + ' sự kiện chưa tô — đợi 1 phút rồi bấm Chạy lại để tô nốt.'
+        ? ' Còn ' + remaining + ' sự kiện — đợi 1 phút rồi bấm Chạy lại để hoàn tất.'
         : ' Đã hoàn tất 100%!')
   );
 }

@@ -48,6 +48,9 @@ export function TaskCard({
   onDelete,
 }: TaskCardProps) {
   const isDone = task.status === 'done';
+  const isExamOrQuiz = /\b(quiz|kiểm tra|kiem tra|thi|midterm|final|test|trắc nghiệm)\b/i.test(
+    task.title,
+  );
   const countdown = formatCountdown(task.dueAt, now);
   const src = SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
 
@@ -90,6 +93,11 @@ export function TaskCard({
         <div className="flex-1 min-w-0">
           {/* Top badges */}
           <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+            {isExamOrQuiz && (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
+                Kiểm tra / Quiz
+              </span>
+            )}
             <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${src.cls}`}>
               {src.label}
             </span>

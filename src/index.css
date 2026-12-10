@@ -115,63 +115,147 @@ html[data-theme="light"] .bg-slate-950\/80 {
   background-color: rgba(15, 23, 42, 0.48);
 }
 
-/* OU Weekly Grid Per-Course & Mode Color Palette (distinct & accessible in Dark & Light modes) */
-.ou-course-0 {
-  background-color: rgba(56, 189, 248, 0.15);
-  border: 1.5px solid rgba(56, 189, 248, 0.48);
+/* ============================================================================
+   Minimal Workspace Monochrome Timetable Palette (@mikelikedesign hex codes)
+   #090F15 • #1F2328 • #262E36 • #4A4E52 • #6C6D74 • #9DA3A7 • #B3B7BA • #D3D1CE • #E8E9EA
+   ============================================================================ */
+.ou-period-cell {
+  background-color: #1F2328 !important;
+  color: #E8E9EA !important;
 }
-.ou-course-1 {
-  background-color: rgba(244, 63, 94, 0.15);
-  border: 1.5px solid rgba(251, 113, 133, 0.48);
-}
-.ou-course-2 {
-  background-color: rgba(167, 139, 250, 0.16);
-  border: 1.5px solid rgba(167, 139, 250, 0.5);
-}
-.ou-course-3 {
-  background-color: rgba(30, 58, 138, 0.34);
-  border: 1.5px solid rgba(59, 130, 246, 0.58);
-}
-.ou-course-4 {
-  background-color: rgba(16, 185, 129, 0.15);
-  border: 1.5px solid rgba(52, 211, 153, 0.48);
-}
-.ou-course-5 {
-  background-color: rgba(129, 140, 248, 0.16);
-  border: 1.5px solid rgba(129, 140, 248, 0.5);
-}
-.ou-slot-online {
-  background-color: rgba(6, 182, 212, 0.16);
-  border: 1.5px solid rgba(34, 211, 238, 0.55);
+html[data-theme="light"] .ou-period-cell {
+  background-color: #262E36 !important;
+  color: #FFFFFF !important;
 }
 
+/* Dark Mode Minimal Workspace Course Cards */
+.ou-course-0 {
+  background-color: #262E36;
+  border: 1.5px solid #4A4E52;
+  color: #E8E9EA;
+}
+.ou-course-1 {
+  background-color: #4A4E52;
+  border: 1.5px solid #6C6D74;
+  color: #FFFFFF;
+}
+.ou-course-2 {
+  background-color: #6C6D74;
+  border: 1.5px solid #9DA3A7;
+  color: #FFFFFF;
+}
+.ou-course-3 {
+  background-color: #9DA3A7;
+  border: 1.5px solid #D3D1CE;
+  color: #090F15;
+}
+.ou-course-4 {
+  background-color: #B3B7BA;
+  border: 1.5px solid #E8E9EA;
+  color: #090F15;
+}
+.ou-course-5 {
+  background-color: #D3D1CE;
+  border: 1.5px solid #E8E9EA;
+  color: #090F15;
+}
+.ou-slot-lab {
+  background-color: #090F15;
+  border: 1.5px solid #4A4E52;
+  color: #E8E9EA;
+}
+.ou-slot-online {
+  background-color: #E8E9EA;
+  border: 1.5px solid #9DA3A7;
+  color: #090F15;
+}
+
+/* Force crisp ink contrast inside monochrome cards in Dark Mode */
+.ou-course-0 *,
+.ou-course-1 *,
+.ou-course-2 *,
+.ou-slot-lab * {
+  color: inherit;
+}
+.ou-course-3 *,
+.ou-course-4 *,
+.ou-course-5 *,
+.ou-slot-online * {
+  color: #090F15;
+}
+.ou-slot-online a.ou-online-btn {
+  background-color: #1F2328 !important;
+  color: #FFFFFF !important;
+}
+.ou-slot-online a.ou-online-btn * {
+  color: #FFFFFF !important;
+}
+.ou-slot-online button.ou-online-edit {
+  background-color: #D3D1CE !important;
+  border-color: #9DA3A7 !important;
+  color: #090F15 !important;
+}
+
+/* Light Mode Minimal Workspace Course Cards */
 html[data-theme="light"] .ou-course-0 {
-  background-color: #dbeafe;
-  border: 1.5px solid #60a5fa;
+  background-color: #E8E9EA;
+  border: 1.5px solid #B3B7BA;
+  color: #090F15;
 }
 html[data-theme="light"] .ou-course-1 {
-  background-color: #fce7f3;
-  border: 1.5px solid #f472b6;
+  background-color: #D3D1CE;
+  border: 1.5px solid #9DA3A7;
+  color: #090F15;
 }
 html[data-theme="light"] .ou-course-2 {
-  background-color: #ede9fe;
-  border: 1.5px solid #a78bfa;
+  background-color: #B3B7BA;
+  border: 1.5px solid #6C6D74;
+  color: #090F15;
 }
 html[data-theme="light"] .ou-course-3 {
-  background-color: #dbeafe;
-  border: 1.5px solid #1d4ed8;
+  background-color: #6C6D74;
+  border: 1.5px solid #4A4E52;
+  color: #FFFFFF;
 }
 html[data-theme="light"] .ou-course-4 {
-  background-color: #d1fae5;
-  border: 1.5px solid #34d399;
+  background-color: #4A4E52;
+  border: 1.5px solid #262E36;
+  color: #FFFFFF;
 }
 html[data-theme="light"] .ou-course-5 {
-  background-color: #e0e7ff;
-  border: 1.5px solid #818cf8;
+  background-color: #262E36;
+  border: 1.5px solid #090F15;
+  color: #FFFFFF;
+}
+html[data-theme="light"] .ou-slot-lab {
+  background-color: #1F2328;
+  border: 1.5px solid #090F15;
+  color: #FFFFFF;
 }
 html[data-theme="light"] .ou-slot-online {
-  background-color: #cffafe;
-  border: 1.5px solid #06b6d4;
+  background-color: #D3D1CE;
+  border: 1.5px solid #6C6D74;
+  color: #090F15;
+}
+
+html[data-theme="light"] .ou-course-0 *,
+html[data-theme="light"] .ou-course-1 *,
+html[data-theme="light"] .ou-course-2 *,
+html[data-theme="light"] .ou-slot-online * {
+  color: #090F15;
+}
+html[data-theme="light"] .ou-course-3 *,
+html[data-theme="light"] .ou-course-4 *,
+html[data-theme="light"] .ou-course-5 *,
+html[data-theme="light"] .ou-slot-lab * {
+  color: #FFFFFF;
+}
+html[data-theme="light"] .ou-slot-online a.ou-online-btn {
+  background-color: #090F15 !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="light"] .ou-slot-online a.ou-online-btn * {
+  color: #FFFFFF !important;
 }
 
 .safe-top {

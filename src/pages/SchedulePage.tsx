@@ -221,6 +221,7 @@ export function SchedulePage({
 
   const getSlotColorClass = (s: ClassSession): string => {
     if (s.isOnline) return 'ou-slot-online';
+    if (/\.?PM[A-Z0-9]*/i.test(s.room)) return 'ou-slot-lab';
     const idx = courseColorMap.get(s.courseCode) ?? 0;
     return `ou-course-${idx}`;
   };
@@ -424,6 +425,9 @@ export function SchedulePage({
                 </span>
               ))}
               <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded ou-slot-lab inline-block" /> Lab
+              </span>
+              <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded ou-slot-online inline-block" /> Online
               </span>
             </div>
@@ -431,7 +435,7 @@ export function SchedulePage({
 
           {/* OU Timetable Grid Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
-            <table className="w-full min-w-[1060px] border-collapse table-fixed text-xs">
+            <table className="w-full min-w-[940px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
                   <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
@@ -549,8 +553,8 @@ export function SchedulePage({
                                     )}
                                     <div className="text-slate-200 break-words">
                                       <span className="font-semibold">Phòng:</span>{' '}
-                                      <span className="font-semibold break-all">
-                                        {s.isOnline ? s.room : formatRoomDisplay(s.room, false)}
+                                      <span className="font-semibold">
+                                        {s.room}
                                       </span>
                                     </div>
                                     {s.lecturer && (
@@ -565,12 +569,12 @@ export function SchedulePage({
                                   </div>
 
                                   {s.isOnline && (
-                                    <div className="flex items-center gap-1 pt-1.5 mt-0.5 border-t border-cyan-500/25">
+                                    <div className="flex items-center gap-1 pt-1.5 mt-0.5 border-t border-slate-500/30">
                                       <a
                                         href={onlineUrl}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap transition"
+                                        className="ou-online-btn flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-slate-900 hover:opacity-90 text-white whitespace-nowrap transition"
                                       >
                                         <span>{customSet ? 'Vào lớp' : 'Mở LMS'}</span>
                                         <ExternalLink className="w-2.5 h-2.5 shrink-0" />
@@ -581,7 +585,7 @@ export function SchedulePage({
                                           onEditCourseLink(s.courseCode, s.courseName)
                                         }
                                         title="Gắn / sửa link Meet, Zoom, Teams"
-                                        className="p-1 rounded-md bg-slate-900/70 hover:bg-slate-800 text-slate-200 border border-slate-700/60 cursor-pointer shrink-0"
+                                        className="ou-online-edit p-1 rounded-md bg-slate-900/70 hover:opacity-80 text-slate-200 border border-slate-700/60 cursor-pointer shrink-0"
                                       >
                                         <Pencil className="w-3 h-3" />
                                       </button>
