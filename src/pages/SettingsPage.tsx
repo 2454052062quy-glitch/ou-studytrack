@@ -1,0 +1,501 @@
+import { useState, type FormEvent } from 'react';
+import {
+  Bell,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  LogOut,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react';
+import type { User } from '@supabase/supabase-js';
+import type {
+  AppSettings,
+  CustomScheduleHours,
+  SyncLogItem,
+} from '../types/models';
+import { CAMPUS_PRESETS } from '../lib/campusPresets';
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+import {
+  isIosNeedsInstallForPush,
+  sendTestPushNotification,
+  subscribeWebPush,
+} from '../lib/pushClient';
+import { triggerImmediateLmsSync } from '../lib/syncEngine';
+import { formatDateTimeVN } from '../lib/dateUtils';
+import { formatReminderLabel } from '../lib/reminderLogic';
+
+interface SettingsPageProps {
+  settings: AppSettings;
+  user: User | null;
+  syncLogs: SyncLogItem[];
+  onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onSyncNow: () => Promise<void>;
+  onAuthChanged: () => Promise<void>;
+}
+
+const REMINDER_OPTIONS = [2880, 1440, 360, 120, 30, 15];
+
+export function SettingsPage({
+  settings,
+  user,
+  syncLogs,
+  onUpdateSettings,
+  onSyncNow,
+  onAuthChanged,
+}: SettingsPageProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authStatus, setAuthStatus] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [pushStatus, setPushStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  const [lmsStatus, setLmsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [lmsBusy, setLmsBusy] = useState(false);
+
+  const [customHours, setCustomHours] = useState<CustomScheduleHours>(
+    settings.customHours,
+  );
+
+  const iosNeedsInstall = isIosNeedsInstallForPush();
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAuthLoading(true);
+    setAuthStatus(null);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        setAuthStatus(`Đăng nhập thất bại: ${error.message}`);
+      } else {
+        setAuthStatus('Đăng nhập thành công! Đang đồng bộ dữ liệu...');
+        setPassword('');
+        await onAuthChanged();
+        await onSyncNow();
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    await onAuthChanged();
+  };
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      const res = await subscribeWebPush();
+      setPushStatus({ ok: res.ok, msg: res.message });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      const res = await sendTestPushNotification();
+      setPushStatus({ ok: res.ok, msg: res.message });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleManualLmsSync = async () => {
+    setLmsBusy(true);
+    setLmsStatus(null);
+    try {
+      const res = await triggerImmediateLmsSync();
+      setLmsStatus({ ok: res.ok, msg: res.message });
+    } finally {
+      setLmsBusy(false);
+    }
+  };
+
+  const toggleDefaultReminder = (mins: number) => {
+    const current = settings.defaultReminderOffsets;
+    const next = current.includes(mins)
+      ? current.filter((m) => m !== mins)
+      : [...current, mins].sort((a, b) => b - a);
+    void onUpdateSettings({ defaultReminderOffsets: next });
+  };
+
+  const handleSaveCustomHours = () => {
+    void onUpdateSettings({
+      campusPreset: 'custom',
+      customHours,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold text-white tracking-tight">
+          Cài đặt &amp; Đồng bộ
+        </h2>
+        <p className="text-xs text-slate-400 mt-1">
+          Quản lý khung giờ cơ sở OU, bật Push Notification cho Mac &amp; iPhone, và kết nối Cloud Sync 24/7.
+        </p>
+      </div>
+
+      {/* 1. Campus Time Preset */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+        <div className="flex items-center gap-2">
+          <Clock className="w-5 h-5 text-sky-400" />
+          <h3 className="text-base font-bold text-white">
+            Khung giờ tiết học mặc định (OU)
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {(['nha_be', 'ly_thuong_kiet'] as const).map((id) => {
+            const p = CAMPUS_PRESETS[id];
+            const active = settings.campusPreset === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => void onUpdateSettings({ campusPreset: id })}
+                className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                  active
+                    ? 'bg-sky-500/15 border-sky-500/50 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                <div className="text-sm font-semibold">{p.name}</div>
+                <div className="text-xs text-slate-400 mt-1">
+                  Sáng (T1–5): <strong className="text-slate-200">{p.morningSummary}</strong>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Chiều (T7–11): <strong className="text-slate-200">{p.afternoonSummary}</strong>
+                </div>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => void onUpdateSettings({ campusPreset: 'custom' })}
+            className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+              settings.campusPreset === 'custom'
+                ? 'bg-sky-500/15 border-sky-500/50 text-white'
+                : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+            }`}
+          >
+            <div className="text-sm font-semibold">Khung giờ tùy chỉnh</div>
+            <div className="text-xs text-slate-400 mt-1">
+              Sáng: {customHours.morningStart} – {customHours.morningEnd}
+            </div>
+            <div className="text-xs text-slate-400">
+              Chiều: {customHours.afternoonStart} – {customHours.afternoonEnd}
+            </div>
+          </button>
+        </div>
+
+        {settings.campusPreset === 'custom' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Sáng bắt đầu</label>
+              <input
+                type="time"
+                value={customHours.morningStart}
+                onChange={(e) =>
+                  setCustomHours({ ...customHours, morningStart: e.target.value })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Sáng kết thúc</label>
+              <input
+                type="time"
+                value={customHours.morningEnd}
+                onChange={(e) =>
+                  setCustomHours({ ...customHours, morningEnd: e.target.value })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Chiều bắt đầu</label>
+              <input
+                type="time"
+                value={customHours.afternoonStart}
+                onChange={(e) =>
+                  setCustomHours({ ...customHours, afternoonStart: e.target.value })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Chiều kết thúc</label>
+              <input
+                type="time"
+                value={customHours.afternoonEnd}
+                onChange={(e) =>
+                  setCustomHours({ ...customHours, afternoonEnd: e.target.value })
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+            </div>
+            <div className="col-span-2 sm:col-span-4 flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveCustomHours}
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              >
+                Lưu khung giờ tùy chỉnh
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 2. Web Push Notification (Mac & iPhone) */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell className="w-5 h-5 text-amber-400" />
+            <h3 className="text-base font-bold text-white">
+              Push Notification (Mac &amp; iPhone)
+            </h3>
+          </div>
+          {settings.pushEnabled && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Đã bật trên máy này
+            </span>
+          )}
+        </div>
+
+        {iosNeedsInstall && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2.5">
+            <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <div>
+              <strong>Hướng dẫn riêng cho iPhone:</strong> Apple yêu cầu thêm app ra màn hình chính trước khi nhận Push. Hãy bấm nút <strong>Chia sẻ (Share)</strong> ở thanh dưới Safari -&gt; chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong> -&gt; mở app từ biểu tượng mới rồi bấm nút bật Push bên dưới.
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={pushBusy}
+            onClick={handleEnablePush}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white cursor-pointer"
+          >
+            <Bell className="w-4 h-4" />
+            {pushBusy ? 'Đang xử lý...' : 'Bật Push trên thiết bị này'}
+          </button>
+
+          <button
+            type="button"
+            disabled={pushBusy || !user}
+            onClick={handleTestPush}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            Gửi Push thử nghiệm
+          </button>
+        </div>
+
+        {pushStatus && (
+          <p
+            className={`text-xs p-3 rounded-xl border ${
+              pushStatus.ok
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+            }`}
+          >
+            {pushStatus.msg}
+          </p>
+        )}
+
+        <div className="pt-3 border-t border-slate-800 space-y-2">
+          <div className="text-xs font-medium text-slate-300">
+            Các mốc nhắc mặc định trước deadline (Email cá nhân + Push)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {REMINDER_OPTIONS.map((mins) => {
+              const active = settings.defaultReminderOffsets.includes(mins);
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => toggleDefaultReminder(mins)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
+                      : 'bg-slate-950 text-slate-400 border border-slate-800'
+                  }`}
+                >
+                  Trước {formatReminderLabel(mins)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Supabase Cloud Sync & Manual LMS Sync */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+        <div className="flex items-center gap-2">
+          <Cloud className="w-5 h-5 text-sky-400" />
+          <h3 className="text-base font-bold text-white">
+            Cloud Sync (Mac ↔ iPhone) &amp; Quét LMS OU
+          </h3>
+        </div>
+
+        {!isSupabaseConfigured ? (
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1.5">
+            <div className="font-semibold text-sky-400">
+              Đang chạy chế độ Offline cục bộ (chưa gắn khóa Supabase)
+            </div>
+            <p className="text-slate-400 leading-relaxed">
+              Mọi TKB và Task hiện được lưu an toàn trong IndexedDB trên thiết bị này. Khi bạn muốn đồng bộ giữa Mac &amp; iPhone, nhận Push Notification và chạy Google Apps Script 24/7, hãy làm theo hướng dẫn từng bước trong file <code className="text-sky-300">SETUP.md</code> (~10 phút, 0đ).
+            </p>
+          </div>
+        ) : user ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+              <div className="flex items-center gap-2.5 text-xs">
+                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                <div>
+                  <div className="font-semibold text-emerald-200">
+                    Đã kết nối Cloud Sync
+                  </div>
+                  <div className="text-emerald-300/80">{user.email}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-rose-300 border border-slate-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Đăng xuất
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => void onSyncNow()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Đồng bộ ngay
+              </button>
+              <button
+                type="button"
+                disabled={lmsBusy}
+                onClick={handleManualLmsSync}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {lmsBusy ? 'Đang kéo LMS .ics...' : 'Quét LMS OU ngay lập tức'}
+              </button>
+            </div>
+
+            {lmsStatus && (
+              <p
+                className={`text-xs p-3 rounded-xl border ${
+                  lmsStatus.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                }`}
+              >
+                {lmsStatus.msg}
+              </p>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={handleLogin} className="space-y-3 max-w-md">
+            <p className="text-xs text-slate-400">
+              Đăng nhập bằng tài khoản cá nhân bạn đã tạo trong Supabase (1 lần duy nhất cho mỗi thiết bị).
+            </p>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email đăng nhập Supabase"
+              className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+            />
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Mật khẩu"
+              className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+            />
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer"
+            >
+              {authLoading ? 'Đang đăng nhập...' : 'Đăng nhập Cloud Sync'}
+            </button>
+            {authStatus && <p className="text-xs text-amber-300">{authStatus}</p>}
+          </form>
+        )}
+      </section>
+
+      {/* 4. Apps Script 24/7 Run Logs */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+        <h3 className="text-base font-bold text-white">
+          Nhật ký tự động hóa 24/7 (Google Apps Script)
+        </h3>
+        {syncLogs.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            Chưa có nhật ký đồng bộ nào. Sau khi cài <code className="text-sky-300">gas/Code.gs</code> trên <code className="text-sky-300">script.google.com</code>, lịch sử quét LMS &amp; gửi Email/Push mỗi 10 phút sẽ hiện tại đây.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            {syncLogs.map((log) => (
+              <div
+                key={log.id}
+                className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-start justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        log.status === 'ok'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {log.source}
+                    </span>
+                    <span className="font-medium text-slate-200">{log.summary}</span>
+                  </div>
+                  {log.details && (
+                    <p className="text-slate-400 mt-1 whitespace-pre-line">{log.details}</p>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-500 shrink-0">
+                  {formatDateTimeVN(log.createdAt)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

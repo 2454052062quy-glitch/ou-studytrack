@@ -1,0 +1,362 @@
+import { db, updateSettings } from '../db/localDb';
+import type { ClassSession, SyncLogItem, TaskItem } from '../types/models';
+import { getAccessToken, getCurrentUser, supabase } from './supabaseClient';
+
+export interface SyncResult {
+  ok: boolean;
+  message: string;
+  pushedTasks: number;
+  pulledTasks: number;
+  pushedSessions: number;
+  pulledSessions: number;
+}
+
+interface RemoteTaskRow {
+  id: string;
+  user_id: string;
+  external_id: string | null;
+  title: string;
+  description: string | null;
+  course_code: string | null;
+  source: TaskItem['source'];
+  status: TaskItem['status'];
+  progress: number;
+  priority: TaskItem['priority'];
+  due_at: string;
+  source_url: string | null;
+  reminder_offsets: number[] | null;
+  sent_reminders: number[] | null;
+  google_event_id: string | null;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface RemoteSessionRow {
+  id: string;
+  user_id: string;
+  semester_key: string;
+  course_code: string;
+  course_name: string;
+  group_code: string | null;
+  credits: number;
+  class_name: string | null;
+  day_of_week: number;
+  start_period: number;
+  period_count: number;
+  date: string;
+  start_at: string;
+  end_at: string;
+  room: string | null;
+  is_online: boolean;
+  lecturer: string | null;
+  campus_preset: ClassSession['campusPreset'];
+  google_event_id: string | null;
+  gcal_sync_status: ClassSession['gcalSyncStatus'];
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface RemoteSyncLogRow {
+  id: string;
+  source: string;
+  status: 'ok' | 'error';
+  summary: string;
+  details: string | null;
+  created_at: string;
+}
+
+function toRemoteTask(task: TaskItem, userId: string): RemoteTaskRow {
+  return {
+    id: task.id,
+    user_id: userId,
+    external_id: task.externalId ?? null,
+    title: task.title,
+    description: task.description ?? null,
+    course_code: task.courseCode ?? null,
+    source: task.source,
+    status: task.status,
+    progress: task.progress,
+    priority: task.priority,
+    due_at: task.dueAt,
+    source_url: task.sourceUrl ?? null,
+    reminder_offsets: task.reminderOffsets,
+    sent_reminders: task.sentReminders,
+    google_event_id: task.googleEventId ?? null,
+    updated_at: task.updatedAt,
+    deleted_at: task.deletedAt ?? null,
+  };
+}
+
+function fromRemoteTask(row: RemoteTaskRow): TaskItem {
+  return {
+    id: row.id,
+    externalId: row.external_id,
+    title: row.title,
+    description: row.description ?? '',
+    courseCode: row.course_code ?? '',
+    source: row.source,
+    status: row.status,
+    progress: row.progress ?? 0,
+    priority: row.priority ?? 'medium',
+    dueAt: row.due_at,
+    sourceUrl: row.source_url ?? undefined,
+    reminderOffsets: row.reminder_offsets ?? [1440, 360, 120, 30],
+    sentReminders: row.sent_reminders ?? [],
+    googleEventId: row.google_event_id,
+    updatedAt: row.updated_at,
+    deletedAt: row.deleted_at,
+    dirty: false,
+  };
+}
+
+function toRemoteSession(session: ClassSession, userId: string): RemoteSessionRow {
+  return {
+    id: session.id,
+    user_id: userId,
+    semester_key: session.semesterKey,
+    course_code: session.courseCode,
+    course_name: session.courseName,
+    group_code: session.groupCode || null,
+    credits: session.credits,
+    class_name: session.className || null,
+    day_of_week: session.dayOfWeek,
+    start_period: session.startPeriod,
+    period_count: session.periodCount,
+    date: session.date,
+    start_at: session.startAt,
+    end_at: session.endAt,
+    room: session.room || null,
+    is_online: session.isOnline,
+    lecturer: session.lecturer || null,
+    campus_preset: session.campusPreset,
+    google_event_id: session.googleEventId ?? null,
+    gcal_sync_status: session.gcalSyncStatus,
+    updated_at: session.updatedAt,
+    deleted_at: session.deletedAt ?? null,
+  };
+}
+
+function fromRemoteSession(row: RemoteSessionRow): ClassSession {
+  return {
+    id: row.id,
+    semesterKey: row.semester_key,
+    courseCode: row.course_code,
+    courseName: row.course_name,
+    groupCode: row.group_code ?? '',
+    credits: row.credits ?? 0,
+    className: row.class_name ?? '',
+    dayOfWeek: row.day_of_week,
+    startPeriod: row.start_period,
+    periodCount: row.period_count,
+    date: row.date,
+    startAt: row.start_at,
+    endAt: row.end_at,
+    room: row.room ?? '',
+    isOnline: Boolean(row.is_online),
+    lecturer: row.lecturer ?? '',
+    campusPreset: row.campus_preset ?? 'nha_be',
+    googleEventId: row.google_event_id,
+    gcalSyncStatus: row.gcal_sync_status ?? 'pending',
+    updatedAt: row.updated_at,
+    deletedAt: row.deleted_at,
+    dirty: false,
+  };
+}
+
+/**
+ * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
+ */
+export async function syncWithCloud(): Promise<SyncResult> {
+  if (!supabase) {
+    return {
+      ok: false,
+      message: 'Đang chạy ở chế độ Offline cục bộ (chưa cấu hình Supabase).',
+      pushedTasks: 0,
+      pulledTasks: 0,
+      pushedSessions: 0,
+      pulledSessions: 0,
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      ok: false,
+      message: 'Đang mất mạng — mọi thay đổi đã lưu an toàn trên máy.',
+      pushedTasks: 0,
+      pulledTasks: 0,
+      pushedSessions: 0,
+      pulledSessions: 0,
+    };
+  }
+
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      message: 'Chưa đăng nhập Cloud Sync. Vào Cài đặt để đăng nhập.',
+      pushedTasks: 0,
+      pulledTasks: 0,
+      pushedSessions: 0,
+      pulledSessions: 0,
+    };
+  }
+
+  let pushedTasks = 0;
+  let pulledTasks = 0;
+  let pushedSessions = 0;
+  let pulledSessions = 0;
+
+  try {
+    // 1. Push dirty local tasks
+    const dirtyTasks = await db.tasks.filter((t) => Boolean(t.dirty)).toArray();
+    if (dirtyTasks.length > 0) {
+      const payload = dirtyTasks.map((t) => toRemoteTask(t, user.id));
+      const { error } = await supabase
+        .from('tasks')
+        .upsert(payload, { onConflict: 'id' });
+      if (error) throw error;
+      pushedTasks = dirtyTasks.length;
+      await db.tasks.bulkPut(dirtyTasks.map((t) => ({ ...t, dirty: false })));
+    }
+
+    // 2. Push dirty local class sessions
+    const dirtySessions = await db.classSessions
+      .filter((s) => Boolean(s.dirty))
+      .toArray();
+    if (dirtySessions.length > 0) {
+      const payload = dirtySessions.map((s) => toRemoteSession(s, user.id));
+      const { error } = await supabase
+        .from('class_sessions')
+        .upsert(payload, { onConflict: 'id' });
+      if (error) throw error;
+      pushedSessions = dirtySessions.length;
+      await db.classSessions.bulkPut(
+        dirtySessions.map((s) => ({ ...s, dirty: false })),
+      );
+    }
+
+    // 3. Pull remote tasks
+    const { data: remoteTasks, error: taskErr } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('user_id', user.id);
+    if (taskErr) throw taskErr;
+
+    if (remoteTasks) {
+      const mergedTasks: TaskItem[] = [];
+      for (const row of remoteTasks as RemoteTaskRow[]) {
+        const local = await db.tasks.get(row.id);
+        const remote = fromRemoteTask(row);
+        if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+          mergedTasks.push(remote);
+        }
+      }
+      if (mergedTasks.length > 0) {
+        await db.tasks.bulkPut(mergedTasks);
+        pulledTasks = mergedTasks.length;
+      }
+    }
+
+    // 4. Pull remote class sessions (picks up google_event_id & gcal_sync_status from Apps Script)
+    const { data: remoteSessions, error: sessErr } = await supabase
+      .from('class_sessions')
+      .select('*')
+      .eq('user_id', user.id);
+    if (sessErr) throw sessErr;
+
+    if (remoteSessions) {
+      const mergedSessions: ClassSession[] = [];
+      for (const row of remoteSessions as RemoteSessionRow[]) {
+        const local = await db.classSessions.get(row.id);
+        const remote = fromRemoteSession(row);
+        if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+          mergedSessions.push(remote);
+        }
+      }
+      if (mergedSessions.length > 0) {
+        await db.classSessions.bulkPut(mergedSessions);
+        pulledSessions = mergedSessions.length;
+      }
+    }
+
+    // 5. Pull recent Apps Script sync logs
+    const { data: remoteLogs } = await supabase
+      .from('sync_logs')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (remoteLogs) {
+      const mappedLogs: SyncLogItem[] = (remoteLogs as RemoteSyncLogRow[]).map((l) => ({
+        id: l.id,
+        source: l.source,
+        status: l.status,
+        summary: l.summary,
+        details: l.details ?? undefined,
+        createdAt: l.created_at,
+      }));
+      await db.syncLogs.clear();
+      await db.syncLogs.bulkPut(mappedLogs);
+    }
+
+    await updateSettings({ lastSyncedAt: new Date().toISOString() });
+
+    return {
+      ok: true,
+      message: `Đồng bộ xong (Đẩy ${pushedTasks} task, ${pushedSessions} buổi học • Kéo ${pulledTasks} task).`,
+      pushedTasks,
+      pulledTasks,
+      pushedSessions,
+      pulledSessions,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Lỗi không xác định khi đồng bộ Cloud.';
+    return {
+      ok: false,
+      message: msg,
+      pushedTasks,
+      pulledTasks,
+      pushedSessions,
+      pulledSessions,
+    };
+  }
+}
+
+/**
+ * Triggers immediate server-side LMS .ics sync via Vercel API (/api/lms-sync)
+ * and pulls the freshly synced deadlines into IndexedDB.
+ */
+export async function triggerImmediateLmsSync(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const token = await getAccessToken();
+  if (!token) {
+    return {
+      ok: false,
+      message: 'Cần đăng nhập Cloud Sync trước khi quét LMS từ server.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/lms-sync', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+    if (!res.ok) {
+      return { ok: false, message: data.error || data.message || `HTTP ${res.status}` };
+    }
+    await syncWithCloud();
+    return { ok: true, message: data.message || 'Đã quét xong LMS OU!' };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Không thể gọi /api/lms-sync (kiểm tra triển khai Vercel).',
+    };
+  }
+}

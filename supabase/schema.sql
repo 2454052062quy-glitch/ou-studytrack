@@ -1,0 +1,129 @@
+-- ============================================================================
+-- OU StudyTrack — Supabase Postgres Schema (Phase 1)
+-- Chạy 1 lần trong Supabase Dashboard -> SQL Editor -> New Query -> Run
+-- ============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- 1. Tasks & Deadlines (LMS, Thủ công, ĐRL, Mail)
+create table if not exists public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  external_id text,
+  title text not null,
+  description text default '',
+  course_code text default '',
+  source text not null default 'manual' check (source in ('lms', 'manual', 'drl', 'mail')),
+  status text not null default 'todo' check (status in ('todo', 'in_progress', 'done')),
+  progress integer not null default 0 check (progress >= 0 and progress <= 100),
+  priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
+  due_at timestamptz not null,
+  source_url text,
+  reminder_offsets integer[] not null default '{1440,360,120,30}',
+  sent_reminders integer[] not null default '{}',
+  google_event_id text,
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+
+create unique index if not exists idx_tasks_user_external_id
+  on public.tasks (user_id, external_id)
+  where external_id is not null;
+
+create index if not exists idx_tasks_user_due
+  on public.tasks (user_id, status, due_at)
+  where deleted_at is null;
+
+-- 2. Class Sessions (TKB mở rộng từ file Excel OU)
+create table if not exists public.class_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  semester_key text not null,
+  course_code text not null,
+  course_name text not null,
+  group_code text default '',
+  credits integer not null default 0,
+  class_name text default '',
+  day_of_week integer not null check (day_of_week >= 2 and day_of_week <= 8),
+  start_period integer not null,
+  period_count integer not null,
+  date date not null,
+  start_at timestamptz not null,
+  end_at timestamptz not null,
+  room text default '',
+  is_online boolean not null default false,
+  lecturer text default '',
+  campus_preset text not null default 'nha_be',
+  google_event_id text,
+  gcal_sync_status text not null default 'pending' check (gcal_sync_status in ('pending', 'synced', 'deleted')),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+
+create index if not exists idx_class_sessions_user_date
+  on public.class_sessions (user_id, date)
+  where deleted_at is null;
+
+create index if not exists idx_class_sessions_gcal_pending
+  on public.class_sessions (user_id, gcal_sync_status)
+  where gcal_sync_status in ('pending', 'deleted');
+
+-- 3. Web Push Subscriptions (Mac & iPhone PWA)
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  device_label text default 'Device',
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz not null default now()
+);
+
+create index if not exists idx_push_subs_user
+  on public.push_subscriptions (user_id);
+
+-- 4. Sync Logs (Nhật ký chạy nền từ Google Apps Script & API)
+create table if not exists public.sync_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  source text not null default 'gas',
+  status text not null default 'ok' check (status in ('ok', 'error')),
+  summary text not null,
+  details text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_sync_logs_user_created
+  on public.sync_logs (user_id, created_at desc);
+
+-- ============================================================================
+-- Row Level Security (RLS) — Bảo vệ tuyệt đối dữ liệu cá nhân
+-- ============================================================================
+alter table public.tasks enable row level security;
+alter table public.class_sessions enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.sync_logs enable row level security;
+
+drop policy if exists "Owner full access on tasks" on public.tasks;
+create policy "Owner full access on tasks"
+  on public.tasks for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Owner full access on class_sessions" on public.class_sessions;
+create policy "Owner full access on class_sessions"
+  on public.class_sessions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Owner full access on push_subscriptions" on public.push_subscriptions;
+create policy "Owner full access on push_subscriptions"
+  on public.push_subscriptions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Owner read sync_logs" on public.sync_logs;
+create policy "Owner read sync_logs"
+  on public.sync_logs for select
+  using (auth.uid() = user_id);

@@ -1,0 +1,182 @@
+import type { ReactNode } from 'react';
+import {
+  CalendarDays,
+  CheckSquare,
+  CloudOff,
+  LayoutDashboard,
+  RefreshCw,
+  Settings,
+  Wifi,
+} from 'lucide-react';
+
+export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'settings';
+
+interface LayoutProps {
+  activeTab: NavTab;
+  onChangeTab: (tab: NavTab) => void;
+  isOnline: boolean;
+  isSyncing: boolean;
+  dirtyCount: number;
+  urgentCount: number;
+  onSyncNow: () => void;
+  children: ReactNode;
+}
+
+const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'dashboard', label: 'Hôm nay', shortLabel: 'Hôm nay', icon: LayoutDashboard },
+  { id: 'schedule', label: 'Lịch học (TKB)', shortLabel: 'Lịch học', icon: CalendarDays },
+  { id: 'tasks', label: 'Deadlines & Tasks', shortLabel: 'Tasks', icon: CheckSquare },
+  { id: 'settings', label: 'Cài đặt & Sync', shortLabel: 'Cài đặt', icon: Settings },
+];
+
+export function Layout({
+  activeTab,
+  onChangeTab,
+  isOnline,
+  isSyncing,
+  dirtyCount,
+  urgentCount,
+  onSyncNow,
+  children,
+}: LayoutProps) {
+  return (
+    <div className="min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+      {/* Desktop Sidebar (Mac) */}
+      <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 border-r border-slate-800/80 bg-slate-900/70 backdrop-blur-xl">
+        <div className="p-5 flex items-center gap-3 border-b border-slate-800/70">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
+            <CheckSquare className="w-5 h-5 text-white" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="font-bold text-base tracking-tight text-white truncate">
+              OU StudyTrack
+            </h1>
+            <p className="text-xs text-slate-400 truncate">TKB • LMS • Deadlines</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onChangeTab(item.id)}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </span>
+                {item.id === 'tasks' && urgentCount > 0 && (
+                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40">
+                    {urgentCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-slate-800/70 space-y-3">
+          <div className="flex items-center justify-between text-xs">
+            <span
+              className={`inline-flex items-center gap-1.5 font-medium ${
+                isOnline ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
+              {isOnline ? 'Trực tuyến' : 'Chế độ Offline'}
+            </span>
+            {dirtyCount > 0 && (
+              <span className="text-slate-400">{dirtyCount} chờ sync</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onSyncNow}
+            disabled={isSyncing || !isOnline}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ Cloud ngay'}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Header (iPhone) */}
+      <header className="md:hidden sticky top-0 z-30 safe-top bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80">
+        <div className="px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center">
+              <CheckSquare className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h1 className="font-bold text-sm text-white leading-tight">OU StudyTrack</h1>
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                  isOnline ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                {isOnline ? <Wifi className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
+                {isOnline ? 'Online' : 'Offline • Dữ liệu cục bộ'}
+                {dirtyCount > 0 ? ` (${dirtyCount} chờ sync)` : ''}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSyncNow}
+            disabled={isSyncing || !isOnline}
+            aria-label="Đồng bộ Cloud"
+            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 md:pl-64 pb-24 md:pb-8">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
+      </main>
+
+      {/* Mobile Bottom Nav Bar (iPhone PWA) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 safe-bottom bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/90">
+        <div className="grid grid-cols-4 px-2 py-1.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onChangeTab(item.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-medium transition ${
+                  active ? 'text-sky-400' : 'text-slate-400'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-5 h-5" />
+                  {item.id === 'tasks' && urgentCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                      {urgentCount}
+                    </span>
+                  )}
+                </div>
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

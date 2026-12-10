@@ -1,0 +1,713 @@
+/**
+ * ============================================================================
+ * OU StudyTrack — Google Apps Script 24/7 Sync & Alert Engine (Phase 1)
+ * ============================================================================
+ * Chạy trực tiếp trên tài khoản Google trường (2454052062quy@ou.edu.vn)
+ * tại https://script.google.com — Miễn phí 0đ, không bị hết hạn OAuth 7 ngày.
+ *
+ * CHỨC NĂNG:
+ * 1. Quét LMS OU (.ics URL) mỗi 10 phút -> đồng bộ vào lịch riêng "LMS & Deadlines OU"
+ *    trên Google Calendar + lưu vào Supabase + báo NGAY qua Gmail cá nhân & Push (Mac/iPhone).
+ * 2. Kiểm tra các mốc nhắc (24h, 6h, 2h, 30p) cho mọi task chưa "done" ->
+ *    báo qua Gmail cá nhân & Push Notification.
+ * 3. Đồng bộ TKB (từ file Excel đã import trong PWA) vào lịch riêng "TKB OU" trên Google Calendar.
+ *
+ * CẤU HÌNH SCRIPT PROPERTIES (Project Settings -> Script Properties):
+ * - LMS_ICS_URL               : Link .ics từ lms.ou.edu.vn (GIỮ BÍ MẬT!)
+ * - ALERT_EMAIL               : Địa chỉ Gmail cá nhân nhận thông báo (có thể nhiều mail cách nhau dấu phẩy)
+ * - SUPABASE_URL              : https://<project-ref>.supabase.co
+ * - SUPABASE_SERVICE_ROLE_KEY : Service Role Key trong Supabase Settings -> API
+ * - SUPABASE_USER_ID          : UUID của tài khoản bạn tạo trong Supabase Auth -> Users
+ * - PUSH_API_URL              : https://<app-cua-ban>.vercel.app/api/push-send
+ * - PUSH_WEBHOOK_SECRET       : Chuỗi bí mật khớp với biến PUSH_WEBHOOK_SECRET trên Vercel
+ * - APP_URL                   : https://<app-cua-ban>.vercel.app
+ * - LMS_CALENDAR_NAME         : (Tùy chọn) mặc định "LMS & Deadlines OU"
+ * - TKB_CALENDAR_NAME         : (Tùy chọn) mặc định "TKB OU"
+ */
+
+var DEFAULT_LMS_CALENDAR_NAME = 'LMS & Deadlines OU';
+var DEFAULT_TKB_CALENDAR_NAME = 'TKB OU';
+var DEFAULT_REMINDER_OFFSETS = [1440, 360, 120, 30]; // 24h, 6h, 2h, 30p
+var TIMEZONE = 'Asia/Ho_Chi_Minh';
+
+/**
+ * Chạy HÀM NÀY 1 LẦN DUY NHẤT sau khi điền Script Properties để bật tự động hóa mỗi 10 phút.
+ */
+function setupTriggers() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'runScheduledSync') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('runScheduledSync')
+    .timeBased()
+    .everyMinutes(10)
+    .create();
+
+  Logger.log('Đã tạo trigger tự động chạy runScheduledSync() mỗi 10 phút!');
+}
+
+/**
+ * Hàm chạy định kỳ mỗi 10 phút (cũng có thể bấm Run thủ công để test ngay).
+ */
+function runScheduledSync() {
+  var cfg = loadConfig_();
+  var summaryParts = [];
+  var detailLines = [];
+  var hasError = false;
+
+  try {
+    var lmsStats = syncLmsToGcalAndSupabase_(cfg);
+    summaryParts.push(
+      'LMS: ' + lmsStats.total + ' sk (+' + lmsStats.created + ' mới, ' + lmsStats.updated + ' đổi hạn)'
+    );
+    if (lmsStats.alerts > 0) {
+      detailLines.push('Đã gửi ' + lmsStats.alerts + ' cảnh báo LMS mới/đổi hạn.');
+    }
+  } catch (err) {
+    hasError = true;
+    detailLines.push('Lỗi LMS sync: ' + err.message);
+    Logger.log('LMS sync error: ' + err.stack);
+  }
+
+  try {
+    var remStats = checkDeadlineReminders_(cfg);
+    if (remStats.notified > 0) {
+      summaryParts.push('Nhắc hạn: ' + remStats.notified);
+      detailLines.push('Đã nhắc ' + remStats.notified + ' mốc deadline sắp đến hạn.');
+    }
+  } catch (err) {
+    hasError = true;
+    detailLines.push('Lỗi Reminder: ' + err.message);
+    Logger.log('Reminder error: ' + err.stack);
+  }
+
+  try {
+    var tkbStats = syncPendingTkbToGcal_(cfg);
+    if (tkbStats.synced > 0 || tkbStats.deleted > 0) {
+      summaryParts.push('TKB GCal: +' + tkbStats.synced + '/-' + tkbStats.deleted);
+      detailLines.push('Đã cập nhật TKB OU trên Google Calendar (+' + tkbStats.synced + ', xóa ' + tkbStats.deleted + ').');
+    }
+  } catch (err) {
+    hasError = true;
+    detailLines.push('Lỗi TKB GCal: ' + err.message);
+    Logger.log('TKB GCal error: ' + err.stack);
+  }
+
+  var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
+  writeSyncLog_(cfg, hasError ? 'error' : 'ok', summary, detailLines.join('\n'));
+  Logger.log(summary + (detailLines.length ? '\n' + detailLines.join('\n') : ''));
+}
+
+/**
+ * Test nhanh Email cá nhân + Web Push Notification (chạy thủ công để kiểm tra).
+ */
+function testAlertChannels() {
+  var cfg = loadConfig_();
+  notifyAllChannels_(cfg, {
+    title: 'OU StudyTrack — Kiểm tra cảnh báo thành công!',
+    body: 'Google Apps Script đã kết nối mượt với Gmail cá nhân và Push Notification Mac/iPhone.',
+    htmlBody:
+      '<p>Xin chào,</p><p>Hệ thống tự động hóa <strong>OU StudyTrack (24/7)</strong> đã hoạt động ổn định. Mọi deadline mới từ LMS OU và lịch ĐRL sẽ được báo ngay tới Gmail này và thiết bị của bạn.</p>',
+    url: cfg.appUrl,
+    tag: 'gas-test-alert',
+  });
+  Logger.log('Đã gửi test Email & Push!');
+}
+
+// ============================================================================
+// 1. LMS OU (.ics) -> Google Calendar ("LMS & Deadlines OU") + Supabase + Alert
+// ============================================================================
+
+function syncLmsToGcalAndSupabase_(cfg) {
+  if (!cfg.lmsIcsUrl) {
+    throw new Error('Thiếu Script Property: LMS_ICS_URL');
+  }
+
+  var resp = UrlFetchApp.fetch(cfg.lmsIcsUrl, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) {
+    throw new Error('Không tải được LMS .ics (HTTP ' + resp.getResponseCode() + ')');
+  }
+
+  var events = parseIcsEvents_(resp.getContentText('UTF-8'));
+  var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#4285F4', 'Deadline bài tập & quiz tự động từ LMS OU');
+
+  // Index existing Google Calendar events by lms_uid tag to prevent duplicates
+  var windowStart = new Date(Date.now() - 30 * 86400000);
+  var windowEnd = new Date(Date.now() + 180 * 86400000);
+  var existingCalEvents = gcal.getEvents(windowStart, windowEnd);
+  var gcalByUid = {};
+  for (var i = 0; i < existingCalEvents.length; i++) {
+    var uidTag = existingCalEvents[i].getTag('lms_uid');
+    if (uidTag) {
+      gcalByUid[uidTag] = existingCalEvents[i];
+    }
+  }
+
+  // Load existing LMS tasks from Supabase
+  var supaRows = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/tasks?select=id,external_id,title,due_at,status,progress,google_event_id&user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&source=eq.lms'
+  );
+  var supaByExtId = {};
+  for (var j = 0; j < supaRows.length; j++) {
+    if (supaRows[j].external_id) {
+      supaByExtId[supaRows[j].external_id] = supaRows[j];
+    }
+  }
+
+  var created = 0;
+  var updated = 0;
+  var alerts = 0;
+  var nowIso = new Date().toISOString();
+
+  for (var k = 0; k < events.length; k++) {
+    var ev = events[k];
+    var externalId = 'lms:' + ev.uid;
+    var dueDate = new Date(ev.dueAt);
+    var calStart = new Date(dueDate.getTime() - 30 * 60000); // Hiển thị block 30p kết thúc đúng hạn nộp
+    var calTitle = (ev.courseCode ? '[' + ev.courseCode + '] ' : '[LMS] ') + ev.summary;
+    var calDesc =
+      (ev.description ? ev.description + '\n\n' : '') +
+      'Nguồn: LMS OU\nHạn chót: ' +
+      formatDateTimeVN_(dueDate) +
+      (ev.url ? '\nLink: ' + ev.url : '');
+
+    // 1A. Upsert into dedicated Google Calendar "LMS & Deadlines OU"
+    var calEvent = gcalByUid[ev.uid];
+    if (!calEvent) {
+      calEvent = gcal.createEvent(calTitle, calStart, dueDate, { description: calDesc });
+      calEvent.setTag('lms_uid', ev.uid);
+      calEvent.addPopupReminder(60);
+      calEvent.addPopupReminder(15);
+    } else {
+      var timeDiff = Math.abs(calEvent.getEndTime().getTime() - dueDate.getTime());
+      if (calEvent.getTitle() !== calTitle || timeDiff > 60000) {
+        calEvent.setTitle(calTitle);
+        calEvent.setTime(calStart, dueDate);
+        calEvent.setDescription(calDesc);
+      }
+    }
+
+    var gcalEventId = calEvent.getId();
+
+    // 1B. Upsert into Supabase (preserving user's status & progress!)
+    var existingTask = supaByExtId[externalId];
+    if (!existingTask) {
+      supabaseRequest_(cfg, 'POST', '/rest/v1/tasks', {
+        user_id: cfg.supabaseUserId,
+        external_id: externalId,
+        title: ev.summary,
+        description: ev.description,
+        course_code: ev.courseCode,
+        source: 'lms',
+        status: 'todo',
+        progress: 0,
+        priority: 'high',
+        due_at: ev.dueAt,
+        source_url: ev.url || null,
+        reminder_offsets: DEFAULT_REMINDER_OFFSETS,
+        sent_reminders: [],
+        google_event_id: gcalEventId,
+        updated_at: nowIso,
+      });
+      created++;
+
+      // Chỉ bắn cảnh báo ngay cho deadline chưa quá hạn
+      if (dueDate.getTime() > Date.now() - 3600000) {
+        alerts++;
+        notifyAllChannels_(cfg, {
+          title: '📌 Deadline LMS mới' + (ev.courseCode ? ' (' + ev.courseCode + ')' : ''),
+          body: ev.summary + ' — Hạn: ' + formatDateTimeVN_(dueDate),
+          htmlBody: buildAlertEmailHtml_(
+            'Deadline mới trên LMS OU',
+            ev.summary,
+            ev.courseCode,
+            dueDate,
+            0,
+            ev.description,
+            ev.url || cfg.appUrl,
+            cfg.appUrl
+          ),
+          url: ev.url || cfg.appUrl,
+          tag: 'lms-new-' + ev.uid,
+          requireInteraction: true,
+        });
+      }
+    } else {
+      var prevDueMs = new Date(existingTask.due_at).getTime();
+      var dueChanged = Math.abs(prevDueMs - dueDate.getTime()) > 60000;
+      var titleChanged = existingTask.title !== ev.summary;
+
+      if (dueChanged || titleChanged || existingTask.google_event_id !== gcalEventId) {
+        supabaseRequest_(
+          cfg,
+          'PATCH',
+          '/rest/v1/tasks?id=eq.' + encodeURIComponent(existingTask.id),
+          {
+            title: ev.summary,
+            description: ev.description,
+            course_code: ev.courseCode,
+            due_at: ev.dueAt,
+            source_url: ev.url || null,
+            google_event_id: gcalEventId,
+            updated_at: nowIso,
+          }
+        );
+
+        if (dueChanged) {
+          updated++;
+          if (existingTask.status !== 'done' && dueDate.getTime() > Date.now()) {
+            alerts++;
+            notifyAllChannels_(cfg, {
+              title: '⚠️ LMS OU đổi hạn nộp' + (ev.courseCode ? ' (' + ev.courseCode + ')' : ''),
+              body: ev.summary + ' — Hạn mới: ' + formatDateTimeVN_(dueDate),
+              htmlBody: buildAlertEmailHtml_(
+                'Giảng viên vừa cập nhật hạn nộp trên LMS',
+                ev.summary,
+                ev.courseCode,
+                dueDate,
+                existingTask.progress || 0,
+                'Hạn cũ: ' + formatDateTimeVN_(new Date(prevDueMs)) + '\n' + (ev.description || ''),
+                ev.url || cfg.appUrl,
+                cfg.appUrl
+              ),
+              url: ev.url || cfg.appUrl,
+              tag: 'lms-changed-' + ev.uid,
+              requireInteraction: true,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return { total: events.length, created: created, updated: updated, alerts: alerts };
+}
+
+// ============================================================================
+// 2. Kiểm tra mốc nhắc deadline (24h, 6h, 2h, 30p) -> Email cá nhân + Push
+// ============================================================================
+
+function checkDeadlineReminders_(cfg) {
+  var now = new Date();
+  var windowStartIso = new Date(now.getTime() - 60 * 60000).toISOString();
+  var windowEndIso = new Date(now.getTime() + 49 * 3600000).toISOString();
+
+  var tasks = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/tasks?select=*&user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&status=neq.done&deleted_at=is.null&due_at=gte.' +
+      encodeURIComponent(windowStartIso) +
+      '&due_at=lte.' +
+      encodeURIComponent(windowEndIso)
+  );
+
+  var notified = 0;
+
+  for (var i = 0; i < tasks.length; i++) {
+    var task = tasks[i];
+    var dueDate = new Date(task.due_at);
+    var minutesLeft = (dueDate.getTime() - now.getTime()) / 60000;
+    if (minutesLeft < -60) continue;
+
+    var offsets = (task.reminder_offsets && task.reminder_offsets.length)
+      ? task.reminder_offsets
+      : DEFAULT_REMINDER_OFFSETS;
+    var sent = task.sent_reminders || [];
+
+    var newlyTriggered = [];
+    for (var j = 0; j < offsets.length; j++) {
+      var offset = Number(offsets[j]);
+      if (minutesLeft <= offset && sent.indexOf(offset) === -1) {
+        newlyTriggered.push(offset);
+      }
+    }
+
+    if (newlyTriggered.length === 0) continue;
+
+    // Pick the most urgent newly crossed threshold for the notification text
+    newlyTriggered.sort(function (a, b) { return a - b; });
+    var urgentThreshold = newlyTriggered[0];
+    var countdownText = formatCountdownVN_(minutesLeft);
+
+    notifyAllChannels_(cfg, {
+      title: '⏰ Sắp hết hạn (' + countdownText + ')' + (task.course_code ? ' • ' + task.course_code : ''),
+      body: task.title + ' (Tiến độ: ' + (task.progress || 0) + '% • Hạn: ' + formatDateTimeVN_(dueDate) + ')',
+      htmlBody: buildAlertEmailHtml_(
+        'Nhắc deadline (' + countdownText + ')',
+        task.title,
+        task.course_code || '',
+        dueDate,
+        task.progress || 0,
+        task.description || '',
+        task.source_url || cfg.appUrl,
+        cfg.appUrl
+      ),
+      url: task.source_url || cfg.appUrl,
+      tag: 'rem-' + task.id + '-' + urgentThreshold,
+      requireInteraction: urgentThreshold <= 120,
+    });
+
+    var updatedSent = sent.concat(newlyTriggered);
+    supabaseRequest_(
+      cfg,
+      'PATCH',
+      '/rest/v1/tasks?id=eq.' + encodeURIComponent(task.id),
+      {
+        sent_reminders: updatedSent,
+        updated_at: new Date().toISOString(),
+      }
+    );
+    notified++;
+  }
+
+  return { notified: notified };
+}
+
+// ============================================================================
+// 3. Đồng bộ TKB từ Supabase -> Google Calendar riêng ("TKB OU")
+// ============================================================================
+
+function syncPendingTkbToGcal_(cfg) {
+  var rows = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/class_sessions?select=*&user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&gcal_sync_status=in.(pending,deleted)&order=start_at.asc&limit=40'
+  );
+
+  if (!rows || rows.length === 0) {
+    return { synced: 0, deleted: 0 };
+  }
+
+  var gcal = getOrCreateCalendar_(cfg.tkbCalendarName, '#0B8043', 'Thời khóa biểu ĐH Mở TP.HCM (Import từ Excel OU)');
+  var synced = 0;
+  var deleted = 0;
+
+  for (var i = 0; i < rows.length; i++) {
+    var s = rows[i];
+
+    if (s.gcal_sync_status === 'deleted' || s.deleted_at) {
+      if (s.google_event_id) {
+        try {
+          var oldEv = gcal.getEventById(s.google_event_id);
+          if (oldEv) oldEv.deleteEvent();
+        } catch (e) {
+          // Event may already be deleted manually
+        }
+      }
+      supabaseRequest_(
+        cfg,
+        'PATCH',
+        '/rest/v1/class_sessions?id=eq.' + encodeURIComponent(s.id),
+        {
+          google_event_id: null,
+          gcal_sync_status: 'synced',
+          updated_at: new Date().toISOString(),
+        }
+      );
+      deleted++;
+      continue;
+    }
+
+    var start = new Date(s.start_at);
+    var end = new Date(s.end_at);
+    var title = (s.is_online ? '[ONLINE] ' : '') + s.course_name + ' (' + s.course_code + ')';
+    var desc =
+      'Mã môn: ' + s.course_code + (s.group_code ? ' • Nhóm: ' + s.group_code : '') +
+      '\nLớp: ' + (s.class_name || '') + ' (' + (s.credits || 0) + ' TC)' +
+      '\nTiết: ' + s.start_period + ' – ' + (s.start_period + s.period_count - 1) +
+      '\nGiảng viên: ' + (s.lecturer || 'Đang cập nhật') +
+      '\nPhòng: ' + (s.room || '');
+
+    var gcalEv = null;
+    if (s.google_event_id) {
+      try {
+        gcalEv = gcal.getEventById(s.google_event_id);
+      } catch (e) {
+        gcalEv = null;
+      }
+    }
+
+    if (gcalEv) {
+      gcalEv.setTitle(title);
+      gcalEv.setTime(start, end);
+      gcalEv.setLocation(s.room || '');
+      gcalEv.setDescription(desc);
+    } else {
+      gcalEv = gcal.createEvent(title, start, end, {
+        location: s.room || '',
+        description: desc,
+      });
+      gcalEv.setTag('tkb_session_id', s.id);
+      gcalEv.addPopupReminder(30);
+    }
+
+    supabaseRequest_(
+      cfg,
+      'PATCH',
+      '/rest/v1/class_sessions?id=eq.' + encodeURIComponent(s.id),
+      {
+        google_event_id: gcalEv.getId(),
+        gcal_sync_status: 'synced',
+        updated_at: new Date().toISOString(),
+      }
+    );
+    synced++;
+  }
+
+  return { synced: synced, deleted: deleted };
+}
+
+// ============================================================================
+// Notification Dispatch: Gmail cá nhân + Web Push (Mac & iPhone qua Vercel API)
+// ============================================================================
+
+function notifyAllChannels_(cfg, msg) {
+  // 1. Gửi Email tới Gmail cá nhân
+  if (cfg.alertEmail) {
+    try {
+      MailApp.sendEmail({
+        to: cfg.alertEmail,
+        subject: msg.title,
+        body: msg.body + (msg.url ? '\n\nMở nhanh: ' + msg.url : ''),
+        htmlBody: msg.htmlBody || '<p>' + msg.body + '</p>',
+        name: 'OU StudyTrack',
+      });
+    } catch (err) {
+      Logger.log('MailApp error: ' + err.message);
+    }
+  }
+
+  // 2. Gửi Push Notification tới Mac & iPhone qua Vercel /api/push-send
+  if (cfg.pushApiUrl && cfg.pushWebhookSecret) {
+    try {
+      UrlFetchApp.fetch(cfg.pushApiUrl, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: {
+          Authorization: 'Bearer ' + cfg.pushWebhookSecret,
+        },
+        payload: JSON.stringify({
+          userId: cfg.supabaseUserId,
+          title: msg.title,
+          body: msg.body,
+          url: msg.url || cfg.appUrl,
+          tag: msg.tag,
+          requireInteraction: Boolean(msg.requireInteraction),
+        }),
+        muteHttpExceptions: true,
+      });
+    } catch (err) {
+      Logger.log('Push webhook error: ' + err.message);
+    }
+  }
+}
+
+function buildAlertEmailHtml_(heading, title, courseCode, dueDate, progress, notes, actionUrl, appUrl) {
+  var safeNotes = notes ? '<p style="color:#475569;font-size:13px;white-space:pre-line;">' + escapeHtml_(notes) + '</p>' : '';
+  return (
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;letter-spacing:0.05em;">OU StudyTrack • ' + escapeHtml_(heading) + '</div>' +
+    '<h2 style="margin:8px 0 6px;color:#0f172a;font-size:18px;">' + escapeHtml_(title) + '</h2>' +
+    (courseCode ? '<div style="display:inline-block;padding:2px 8px;background:#e0f2fe;color:#0369a1;border-radius:6px;font-size:12px;font-weight:600;margin-bottom:10px;">' + escapeHtml_(courseCode) + '</div>' : '') +
+    '<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;margin:10px 0;">' +
+    '<div style="font-size:14px;color:#0f172a;"><strong>⏰ Hạn chót:</strong> ' + formatDateTimeVN_(dueDate) + '</div>' +
+    '<div style="font-size:13px;color:#334155;margin-top:6px;"><strong>📊 Tiến độ hiện tại:</strong> ' + progress + '%</div>' +
+    '</div>' +
+    safeNotes +
+    '<div style="margin-top:16px;">' +
+    '<a href="' + escapeHtml_(actionUrl || appUrl) + '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở Deadline ngay</a> ' +
+    (appUrl && actionUrl !== appUrl
+      ? '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 14px;background:#e2e8f0;color:#0f172a;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;margin-left:6px;">Mở App OU Track</a>'
+      : '') +
+    '</div>' +
+    '<p style="margin-top:16px;font-size:11px;color:#94a3b8;">Khi bạn đánh dấu Hoàn thành (Done) trong OU StudyTrack, hệ thống sẽ ngừng nhắc deadline này.</p>' +
+    '</div>'
+  );
+}
+
+// ============================================================================
+// Helpers: Config, Calendar, Supabase REST, ICS Parser
+// ============================================================================
+
+function loadConfig_() {
+  var p = PropertiesService.getScriptProperties();
+  var cfg = {
+    lmsIcsUrl: (p.getProperty('LMS_ICS_URL') || '').trim(),
+    alertEmail: (p.getProperty('ALERT_EMAIL') || '').trim(),
+    supabaseUrl: (p.getProperty('SUPABASE_URL') || '').replace(/\/+$/, ''),
+    supabaseKey: (p.getProperty('SUPABASE_SERVICE_ROLE_KEY') || '').trim(),
+    supabaseUserId: (p.getProperty('SUPABASE_USER_ID') || '').trim(),
+    pushApiUrl: (p.getProperty('PUSH_API_URL') || '').trim(),
+    pushWebhookSecret: (p.getProperty('PUSH_WEBHOOK_SECRET') || '').trim(),
+    appUrl: (p.getProperty('APP_URL') || '').trim(),
+    lmsCalendarName: (p.getProperty('LMS_CALENDAR_NAME') || DEFAULT_LMS_CALENDAR_NAME).trim(),
+    tkbCalendarName: (p.getProperty('TKB_CALENDAR_NAME') || DEFAULT_TKB_CALENDAR_NAME).trim(),
+  };
+
+  if (!cfg.supabaseUrl || !cfg.supabaseKey || !cfg.supabaseUserId) {
+    throw new Error('Thiếu SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY hoặc SUPABASE_USER_ID trong Script Properties.');
+  }
+  return cfg;
+}
+
+function getOrCreateCalendar_(name, color, summary) {
+  var cals = CalendarApp.getCalendarsByName(name);
+  if (cals && cals.length > 0) {
+    return cals[0];
+  }
+  return CalendarApp.createCalendar(name, {
+    color: color,
+    summary: summary,
+    timeZone: TIMEZONE,
+  });
+}
+
+function supabaseRequest_(cfg, method, path, payload) {
+  var headers = {
+    apikey: cfg.supabaseKey,
+    Prefer: 'return=representation',
+  };
+  // Legacy JWT service_role keys need Authorization Bearer; new sb_secret_* keys must only use apikey
+  if (cfg.supabaseKey.indexOf('sb_secret_') !== 0) {
+    headers.Authorization = 'Bearer ' + cfg.supabaseKey;
+  }
+
+  var options = {
+    method: method.toLowerCase(),
+    contentType: 'application/json',
+    headers: headers,
+    muteHttpExceptions: true,
+  };
+
+  if (payload !== undefined) {
+    options.payload = JSON.stringify(payload);
+  }
+
+  var resp = UrlFetchApp.fetch(cfg.supabaseUrl + path, options);
+  var code = resp.getResponseCode();
+  var text = resp.getContentText();
+  if (code < 200 || code >= 300) {
+    throw new Error('Supabase ' + method + ' ' + path + ' failed (' + code + '): ' + text);
+  }
+  return text ? JSON.parse(text) : [];
+}
+
+function writeSyncLog_(cfg, status, summary, details) {
+  try {
+    supabaseRequest_(cfg, 'POST', '/rest/v1/sync_logs', {
+      user_id: cfg.supabaseUserId,
+      source: 'gas',
+      status: status,
+      summary: summary,
+      details: details || null,
+    });
+  } catch (err) {
+    Logger.log('writeSyncLog error: ' + err.message);
+  }
+}
+
+function parseIcsEvents_(icsText) {
+  var lines = icsText
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\n[ \t]/g, '')
+    .split('\n');
+
+  var events = [];
+  var inEvent = false;
+  var fields = {};
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (line === 'BEGIN:VEVENT') {
+      inEvent = true;
+      fields = {};
+      continue;
+    }
+    if (line === 'END:VEVENT') {
+      inEvent = false;
+      var uid = (fields.UID || '').trim();
+      var summary = unescapeIcs_(fields.SUMMARY || '');
+      var startAt = fields.DTSTART ? parseIcsDate_(fields.DTSTART) : null;
+      var endAt = fields.DTEND ? parseIcsDate_(fields.DTEND) : startAt;
+
+      if (uid && summary && (endAt || startAt)) {
+        var categories = unescapeIcs_(fields.CATEGORIES || '');
+        var codeMatch = (categories + ' ' + summary).match(/(?:^|[^A-Z0-9])([A-Z]{3,5}\d{4})(?:$|[^A-Z0-9])/);
+        events.push({
+          uid: uid,
+          summary: summary,
+          description: unescapeIcs_(fields.DESCRIPTION || ''),
+          courseCode: codeMatch ? codeMatch[1] : (categories.split(',')[0] || '').trim(),
+          dueAt: endAt || startAt,
+          url: fields.URL ? unescapeIcs_(fields.URL) : '',
+        });
+      }
+      continue;
+    }
+    if (!inEvent) continue;
+    var idx = line.indexOf(':');
+    if (idx === -1) continue;
+    var prop = line.slice(0, idx).split(';')[0].toUpperCase();
+    fields[prop] = line.slice(idx + 1);
+  }
+  return events;
+}
+
+function parseIcsDate_(raw) {
+  var v = raw.trim();
+  var utc = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  if (utc) {
+    return new Date(utc[1] + '-' + utc[2] + '-' + utc[3] + 'T' + utc[4] + ':' + utc[5] + ':' + utc[6] + 'Z').toISOString();
+  }
+  var local = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/);
+  if (local) {
+    return new Date(local[1] + '-' + local[2] + '-' + local[3] + 'T' + local[4] + ':' + local[5] + ':' + local[6] + '+07:00').toISOString();
+  }
+  var dateOnly = v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (dateOnly) {
+    return new Date(dateOnly[1] + '-' + dateOnly[2] + '-' + dateOnly[3] + 'T23:59:00+07:00').toISOString();
+  }
+  return null;
+}
+
+function unescapeIcs_(v) {
+  return v
+    .replace(/\\n/gi, '\n')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+function formatDateTimeVN_(date) {
+  return Utilities.formatDate(date, TIMEZONE, 'HH:mm dd/MM/yyyy');
+}
+
+function formatCountdownVN_(minutesLeft) {
+  if (minutesLeft <= 0) return 'Đã quá hạn';
+  if (minutesLeft < 60) return 'Còn ' + Math.round(minutesLeft) + ' phút';
+  var hours = Math.floor(minutesLeft / 60);
+  var mins = Math.round(minutesLeft % 60);
+  if (hours < 24) return mins > 0 ? 'Còn ' + hours + 'g ' + mins + 'p' : 'Còn ' + hours + ' giờ';
+  var days = Math.floor(hours / 24);
+  return 'Còn ' + days + ' ngày';
+}
+
+function escapeHtml_(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}

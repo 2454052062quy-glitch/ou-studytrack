@@ -1,0 +1,203 @@
+import {
+  Bell,
+  CheckCircle2,
+  Circle,
+  Clock,
+  ExternalLink,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import type { TaskItem } from '../types/models';
+import { formatDateTimeVN } from '../lib/dateUtils';
+import { formatCountdown, formatReminderLabel } from '../lib/reminderLogic';
+
+interface TaskCardProps {
+  task: TaskItem;
+  now: Date;
+  onToggleDone: (task: TaskItem) => void;
+  onProgressChange: (id: string, progress: number) => void;
+  onEdit: (task: TaskItem) => void;
+  onDelete: (id: string) => void;
+}
+
+const SOURCE_BADGE: Record<TaskItem['source'], { label: string; cls: string }> = {
+  lms: {
+    label: 'LMS OU',
+    cls: 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30',
+  },
+  drl: {
+    label: 'Điểm RL',
+    cls: 'bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30',
+  },
+  mail: {
+    label: 'Mail trường',
+    cls: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30',
+  },
+  manual: {
+    label: 'Cá nhân',
+    cls: 'bg-slate-700/60 text-slate-300 ring-1 ring-slate-600/50',
+  },
+};
+
+export function TaskCard({
+  task,
+  now,
+  onToggleDone,
+  onProgressChange,
+  onEdit,
+  onDelete,
+}: TaskCardProps) {
+  const isDone = task.status === 'done';
+  const countdown = formatCountdown(task.dueAt, now);
+  const src = SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
+
+  const urgencyBadgeCls = isDone
+    ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+    : countdown.urgency === 'overdue'
+      ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
+      : countdown.urgency === 'critical'
+        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+        : countdown.urgency === 'soon'
+          ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'
+          : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700';
+
+  return (
+    <div
+      className={`rounded-2xl border p-4 transition-all ${
+        isDone
+          ? 'bg-slate-900/40 border-slate-800/70 opacity-75'
+          : countdown.urgency === 'overdue'
+            ? 'bg-rose-950/20 border-rose-500/30'
+            : countdown.urgency === 'critical'
+              ? 'bg-amber-950/15 border-amber-500/30'
+              : 'bg-slate-900/80 border-slate-800/90 hover:border-slate-700'
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={() => onToggleDone(task)}
+          aria-label={isDone ? 'Đánh dấu chưa hoàn thành' : 'Đánh dấu hoàn thành'}
+          className="mt-0.5 text-slate-400 hover:text-emerald-400 transition shrink-0 cursor-pointer"
+        >
+          {isDone ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          ) : (
+            <Circle className="w-5 h-5" />
+          )}
+        </button>
+
+        <div className="flex-1 min-w-0">
+          {/* Top badges */}
+          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${src.cls}`}>
+              {src.label}
+            </span>
+            {task.courseCode && (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-slate-800 text-slate-300">
+                {task.courseCode}
+              </span>
+            )}
+            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${urgencyBadgeCls}`}>
+              {isDone ? 'Đã xong' : countdown.label}
+            </span>
+          </div>
+
+          {/* Title & Description */}
+          <h3
+            className={`text-sm sm:text-base font-semibold leading-snug ${
+              isDone ? 'line-through text-slate-400' : 'text-slate-100'
+            }`}
+          >
+            {task.title}
+          </h3>
+          {task.description && (
+            <p className="mt-1 text-xs text-slate-400 line-clamp-2 whitespace-pre-line">
+              {task.description}
+            </p>
+          )}
+
+          {/* Meta row */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-slate-500" />
+              Hạn: <strong className="text-slate-200 font-medium">{formatDateTimeVN(task.dueAt)}</strong>
+            </span>
+            {task.reminderOffsets.length > 0 && !isDone && (
+              <span className="inline-flex items-center gap-1 text-slate-400">
+                <Bell className="w-3.5 h-3.5 text-slate-500" />
+                Nhắc: {task.reminderOffsets.map(formatReminderLabel).join(', ')}
+              </span>
+            )}
+          </div>
+
+          {/* Progress bar + quick step controls */}
+          <div className="mt-3 pt-3 border-t border-slate-800/70">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs text-slate-400">
+                Tiến độ: <strong className="text-sky-300">{task.progress}%</strong>
+              </span>
+              <div className="flex items-center gap-1">
+                {[0, 50, 100].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => onProgressChange(task.id, val)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                      task.progress === val
+                        ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/40'
+                        : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {val}%
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={10}
+              value={task.progress}
+              onChange={(e) => onProgressChange(task.id, Number(e.target.value))}
+              aria-label={`Tiến độ ${task.title}`}
+              className="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer progress-slider"
+            />
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="flex flex-col sm:flex-row items-center gap-1 shrink-0">
+          {task.sourceUrl && (
+            <a
+              href={task.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Mở nguồn"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-slate-800 transition"
+            >
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => onEdit(task)}
+            title="Sửa task"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition cursor-pointer"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(task.id)}
+            title="Xóa task"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
