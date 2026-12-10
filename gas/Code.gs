@@ -469,6 +469,11 @@ function checkDeadlineReminders_(cfg) {
 // ============================================================================
 
 function syncPendingTkbToGcal_(cfg) {
+  // Kiểm tra công tắc bật/tắt đồng bộ TKB lên Google Calendar (mặc định bật; đặt ENABLE_TKB_GCAL_SYNC = false nếu kỳ này bạn đã tự nhập tay lịch xám)
+  if (cfg.enableTkbGcalSync === false) {
+    return { synced: 0, deleted: 0 };
+  }
+
   var rows = supabaseRequest_(
     cfg,
     'GET',
@@ -796,11 +801,9 @@ function pickTkbEventColor_(courseCode, room, isOnline) {
   var palette = [
     CalendarApp.EventColor.PALE_BLUE,
     CalendarApp.EventColor.MAUVE,
-    CalendarApp.EventColor.ORANGE,
-    CalendarApp.EventColor.PALE_RED,
+    CalendarApp.EventColor.BLUE,       // Xanh Navy đậm (Blueberry — thay cho màu cam!)
     CalendarApp.EventColor.PALE_GREEN,
-    CalendarApp.EventColor.YELLOW,
-    CalendarApp.EventColor.BLUE,
+    CalendarApp.EventColor.GREEN,      // Xanh rêu đậm (Basil)
   ];
   var code = String(courseCode || '').toUpperCase().trim();
   var hash = 0;
@@ -826,7 +829,7 @@ function pickLmsEventColor_(title, courseCode) {
     return CalendarApp.EventColor.MAUVE;
   }
   if (/\b(nop|bai tap|assignment|bao cao|do an|lab|thuc hanh|project)\b/.test(norm)) {
-    return CalendarApp.EventColor.ORANGE;
+    return CalendarApp.EventColor.BLUE; // Xanh Navy đậm (thay cho màu cam)
   }
 
   var fallback = [
@@ -841,6 +844,35 @@ function pickLmsEventColor_(title, courseCode) {
     hash = (hash * 31 + code.charCodeAt(i)) % 100000;
   }
   return fallback[Math.abs(hash) % fallback.length];
+}
+
+/**
+ * CHẠY HÀM NÀY nếu kỳ này bạn đã có sẵn lịch màu xám tự tạo và muốn xóa sạch tạm lịch "TKB OU"
+ * (chỉ xóa tối đa 30 sự kiện/lượt kèm nghỉ 350ms để không dính rate limit Google Calendar).
+ */
+function clearTkbCalendar() {
+  var cfg = loadConfig_();
+  var tkbCals = CalendarApp.getCalendarsByName(cfg.tkbCalendarName);
+  if (!tkbCals || tkbCals.length === 0) {
+    Logger.log('Không tìm thấy lịch ' + cfg.tkbCalendarName);
+    return;
+  }
+  var events = tkbCals[0].getEvents(
+    new Date(Date.now() - 180 * 86400000),
+    new Date(Date.now() + 365 * 86400000)
+  );
+  var maxDel = 30;
+  var deleted = 0;
+  for (var i = 0; i < events.length && deleted < maxDel; i++) {
+    events[i].deleteEvent();
+    deleted++;
+    Utilities.sleep(350);
+  }
+  var left = Math.max(0, events.length - deleted);
+  Logger.log(
+    'Đã xóa ' + deleted + ' buổi trong ' + cfg.tkbCalendarName +
+      (left > 0 ? '. Còn ' + left + ' buổi — đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
+  );
 }
 
 /**
@@ -1015,6 +1047,7 @@ function loadConfig_() {
     appUrl: (p.getProperty('APP_URL') || '').trim(),
     lmsCalendarName: (p.getProperty('LMS_CALENDAR_NAME') || DEFAULT_LMS_CALENDAR_NAME).trim(),
     tkbCalendarName: (p.getProperty('TKB_CALENDAR_NAME') || DEFAULT_TKB_CALENDAR_NAME).trim(),
+    enableTkbGcalSync: (p.getProperty('ENABLE_TKB_GCAL_SYNC') || 'true').trim().toLowerCase() !== 'false',
   };
 
   if (!cfg.supabaseUrl || !cfg.supabaseKey || !cfg.supabaseUserId) {
