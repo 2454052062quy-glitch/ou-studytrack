@@ -414,10 +414,10 @@ export function SchedulePage({
 
           {/* OU Timetable Grid Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
-            <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
+            <table className="w-full min-w-[1060px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
-                  <th className="w-16 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
+                  <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
                     <button
                       type="button"
                       onClick={() => shiftWeek(-1)}
@@ -434,7 +434,7 @@ export function SchedulePage({
                         day.isToday ? 'bg-sky-500/15 text-sky-300' : 'text-slate-200'
                       }`}
                     >
-                      <div className="font-bold">
+                      <div className="font-bold whitespace-nowrap">
                         {day.dayOfWeek === 8 ? 'Chủ Nhật' : `Thứ ${day.dayOfWeek}`}
                       </div>
                       <div className="text-[11px] font-normal text-slate-400">
@@ -442,7 +442,7 @@ export function SchedulePage({
                       </div>
                     </th>
                   ))}
-                  <th className="w-16 py-2.5 px-1 text-center font-bold text-slate-400">
+                  <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400">
                     <button
                       type="button"
                       onClick={() => shiftWeek(1)}
@@ -464,7 +464,7 @@ export function SchedulePage({
                     }`}
                   >
                     {/* Left Period Label (OU Blue style) */}
-                    <td className="ou-period-cell bg-sky-600 text-white font-semibold text-center py-2 px-1 border-r border-slate-800/60 select-none text-[11px]">
+                    <td className="ou-period-cell h-11 bg-sky-600 text-white font-semibold text-center px-1 border-r border-slate-800/60 select-none text-[11px] whitespace-nowrap">
                       Tiết {period}
                     </td>
 
@@ -481,7 +481,7 @@ export function SchedulePage({
                         return (
                           <td
                             key={key}
-                            className={`h-9 border-r border-slate-800/50 ${
+                            className={`h-11 border-r border-slate-800/50 ${
                               day.isToday ? 'bg-sky-500/[0.04]' : ''
                             }`}
                           />
@@ -496,7 +496,10 @@ export function SchedulePage({
                             day.isToday ? 'bg-sky-500/[0.04]' : ''
                           }`}
                         >
-                          <div className="h-full flex flex-col gap-1">
+                          <div
+                            style={{ minHeight: `${cell.rowSpan * 44 - 10}px` }}
+                            className="flex flex-col gap-1"
+                          >
                             {cell.sessions.map((s) => {
                               const slotClass = s.isOnline
                                 ? 'ou-slot-online'
@@ -509,48 +512,47 @@ export function SchedulePage({
                               return (
                                 <div
                                   key={s.id}
-                                  className={`flex-1 rounded-lg p-2 flex flex-col justify-between gap-1.5 text-[11px] leading-snug ${slotClass}`}
+                                  className={`flex-1 rounded-lg p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
                                 >
-                                  <div className="space-y-0.5">
-                                    <div className="font-bold text-slate-100">
+                                  <div className="space-y-0.5 min-w-0">
+                                    <div className="font-bold text-slate-100 line-clamp-2">
                                       {s.courseName}{' '}
                                       <span className="font-mono font-semibold opacity-80">
                                         ({s.courseCode})
                                       </span>
                                     </div>
                                     {s.groupCode && (
-                                      <div className="text-slate-300">
+                                      <div className="text-slate-300 truncate">
                                         <span className="font-semibold">Nhóm:</span> {s.groupCode}
                                       </div>
                                     )}
-                                    <div className="text-slate-200">
+                                    <div className="text-slate-200 break-words">
                                       <span className="font-semibold">Phòng:</span>{' '}
-                                      <span className="font-semibold">
-                                        {formatRoomDisplay(s.room, s.isOnline)}
+                                      <span className="font-semibold break-all">
+                                        {s.isOnline ? s.room : formatRoomDisplay(s.room, false)}
                                       </span>
                                     </div>
                                     {s.lecturer && (
-                                      <div className="text-slate-300">
+                                      <div className="text-slate-300 truncate">
                                         <span className="font-semibold">GV:</span> {s.lecturer}
                                       </div>
                                     )}
-                                    <div className="inline-flex items-center gap-1 font-mono font-semibold text-slate-200 pt-0.5">
+                                    <div className="inline-flex items-center gap-1 font-mono font-semibold text-slate-200 pt-0.5 whitespace-nowrap">
                                       <Clock className="w-3 h-3 shrink-0" />
                                       {formatTimeHHMM(s.startAt)} → {formatTimeHHMM(s.endAt)}
                                     </div>
                                   </div>
 
                                   {s.isOnline && (
-                                    <div className="flex items-center gap-1 pt-1 border-t border-cyan-500/25">
+                                    <div className="flex items-center gap-1 pt-1.5 mt-0.5 border-t border-cyan-500/25">
                                       <a
                                         href={onlineUrl}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition"
+                                        className="flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap transition"
                                       >
-                                        <Wifi className="w-3 h-3" />
-                                        {customSet ? 'Vào lớp Online' : 'Mở LMS Online'}
-                                        <ExternalLink className="w-2.5 h-2.5" />
+                                        <span>{customSet ? 'Vào lớp' : 'Mở LMS'}</span>
+                                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                                       </a>
                                       <button
                                         type="button"
@@ -558,7 +560,7 @@ export function SchedulePage({
                                           onEditCourseLink(s.courseCode, s.courseName)
                                         }
                                         title="Gắn / sửa link Meet, Zoom, Teams"
-                                        className="p-1 rounded-md bg-slate-900/70 hover:bg-slate-800 text-slate-200 border border-slate-700/60 cursor-pointer"
+                                        className="p-1 rounded-md bg-slate-900/70 hover:bg-slate-800 text-slate-200 border border-slate-700/60 cursor-pointer shrink-0"
                                       >
                                         <Pencil className="w-3 h-3" />
                                       </button>
@@ -573,7 +575,7 @@ export function SchedulePage({
                     })}
 
                     {/* Right Time Column (OU Blue style, matches selected Campus Preset!) */}
-                    <td className="ou-period-cell bg-sky-600 text-white font-mono font-semibold text-center py-2 px-1 select-none text-[11px]">
+                    <td className="ou-period-cell h-11 bg-sky-600 text-white font-mono font-semibold text-center px-1 select-none text-[11px] whitespace-nowrap">
                       {periodStartLabels[period]}
                     </td>
                   </tr>
@@ -713,7 +715,7 @@ export function SchedulePage({
                           key={s.id}
                           className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                                 s.isOnline
@@ -722,14 +724,14 @@ export function SchedulePage({
                               }`}
                             >
                               {s.isOnline ? (
-                                <Wifi className="w-3 h-3" />
+                                <Wifi className="w-3 h-3 shrink-0" />
                               ) : (
-                                <Building2 className="w-3 h-3" />
+                                <Building2 className="w-3 h-3 shrink-0" />
                               )}
-                              {formatRoomDisplay(s.room, s.isOnline)}
+                              {s.isOnline ? `ONLINE • ${s.room}` : formatRoomDisplay(s.room, false)}
                             </span>
 
-                            <span className="font-mono text-xs font-semibold text-sky-300">
+                            <span className="font-mono text-xs font-semibold text-sky-300 whitespace-nowrap">
                               {formatTimeHHMM(s.startAt)} – {formatTimeHHMM(s.endAt)}
                             </span>
                           </div>
