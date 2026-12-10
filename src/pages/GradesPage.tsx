@@ -682,98 +682,238 @@ export function GradesPage({
                       So sánh GPA học kỳ (xanh dương) và GPA tích lũy (xanh ngọc)
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px]">
-                    <span className="inline-flex items-center gap-1.5 text-sky-300">
-                      <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> GPA học kỳ
+                  <div className="flex items-center gap-4 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 text-sky-300 font-medium">
+                      <span className="w-4 h-0.5 rounded-full bg-sky-400 inline-block" /> GPA học kỳ
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> GPA tích lũy
+                    <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                      <span className="w-4 border-t-2 border-dashed border-emerald-400 inline-block" /> GPA tích lũy
                     </span>
                   </div>
                 </div>
 
                 {trendPoints.length >= 2 ? (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto pb-1">
                     {(() => {
-                      const width = Math.max(480, trendPoints.length * 95);
-                      const height = 220;
-                      const padL = 36;
-                      const padR = 24;
-                      const padT = 26;
-                      const padB = 38;
+                      const width = Math.max(560, trendPoints.length * 108);
+                      const height = 272;
+                      const padL = 46;
+                      const padR = 38;
+                      const padT = 40;
+                      const padB = 46;
+
+                      const rawMin = Math.min(
+                        ...trendPoints.map((p) => p.termGpa4 ?? 4),
+                        ...trendPoints.map((p) => p.cumGpa4 ?? 4),
+                      );
                       const minVal = Math.max(
                         0,
-                        Math.floor(
-                          Math.min(
-                            ...trendPoints.map((p) => p.termGpa4 ?? 4),
-                            ...trendPoints.map((p) => p.cumGpa4 ?? 4),
-                          ) * 2 - 0.5,
-                        ) / 2,
+                        Math.floor((rawMin - 0.18) * 5) / 5,
                       );
                       const maxVal = 4.0;
+                      const span = Math.max(0.4, maxVal - minVal);
                       const yScale = (v: number) =>
-                        padT + ((maxVal - v) / Math.max(0.2, maxVal - minVal)) * (height - padT - padB);
+                        padT + ((maxVal - v) / span) * (height - padT - padB);
                       const xScale = (idx: number) =>
                         padL +
                         (idx / Math.max(1, trendPoints.length - 1)) * (width - padL - padR);
 
-                      const termPath = trendPoints
-                        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xScale(i)} ${yScale(p.termGpa4 ?? 0)}`)
+                      // Build 4 clean evenly spaced Y ticks
+                      const ticks = [0, 1, 2, 3].map(
+                        (k) => Math.round((minVal + (span * k) / 3) * 100) / 100,
+                      );
+
+                      const termCoords = trendPoints.map((p, i) => ({
+                        x: xScale(i),
+                        y: yScale(p.termGpa4 ?? 0),
+                        val: p.termGpa4 ?? 0,
+                      }));
+                      const cumCoords = trendPoints.map((p, i) => ({
+                        x: xScale(i),
+                        y: yScale(p.cumGpa4 ?? p.termGpa4 ?? 0),
+                        val: p.cumGpa4 ?? p.termGpa4 ?? 0,
+                      }));
+
+                      const termPath = termCoords
+                        .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
                         .join(' ');
-                      const cumPath = trendPoints
-                        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xScale(i)} ${yScale(p.cumGpa4 ?? p.termGpa4 ?? 0)}`)
+                      const cumPath = cumCoords
+                        .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
                         .join(' ');
+                      const baseLineY = height - padB;
+                      const termAreaPath = `${termPath} L ${termCoords[termCoords.length - 1].x} ${baseLineY} L ${termCoords[0].x} ${baseLineY} Z`;
 
                       return (
-                        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-56 min-w-[440px]">
-                          {[minVal, (minVal + maxVal) / 2, maxVal].map((tick) => (
-                            <g key={tick}>
-                              <line
-                                x1={padL}
-                                x2={width - padR}
-                                y1={yScale(tick)}
-                                y2={yScale(tick)}
-                                stroke="rgba(148,163,184,0.15)"
-                                strokeDasharray="4 4"
-                              />
-                              <text
-                                x={padL - 8}
-                                y={yScale(tick) + 4}
-                                textAnchor="end"
-                                className="fill-slate-500 text-[10px]"
-                              >
-                                {tick.toFixed(1)}
-                              </text>
-                            </g>
-                          ))}
+                        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-64 min-w-[500px]">
+                          <defs>
+                            <linearGradient id="ouGpaTermFill" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.22" />
+                              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.01" />
+                            </linearGradient>
+                          </defs>
 
-                          <path d={cumPath} fill="none" stroke="#34d399" strokeWidth="2.5" strokeDasharray="5 3" />
-                          <path d={termPath} fill="none" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                          {/* Layer 1: Horizontal gridlines & Y ticks */}
+                          {ticks.map((tick) => {
+                            const ty = yScale(tick);
+                            return (
+                              <g key={tick}>
+                                <line
+                                  x1={padL}
+                                  x2={width - padR}
+                                  y1={ty}
+                                  y2={ty}
+                                  stroke="rgba(148,163,184,0.18)"
+                                  strokeDasharray="4 4"
+                                />
+                                <text
+                                  x={padL - 10}
+                                  y={ty + 4}
+                                  textAnchor="end"
+                                  className="fill-slate-400 text-[10px] font-mono"
+                                >
+                                  {tick.toFixed(2)}
+                                </text>
+                              </g>
+                            );
+                          })}
 
+                          {/* Subtle vertical guides per semester */}
                           {trendPoints.map((p, i) => {
                             const cx = xScale(i);
-                            const ty = yScale(p.termGpa4 ?? 0);
-                            const cy = yScale(p.cumGpa4 ?? p.termGpa4 ?? 0);
                             return (
-                              <g key={p.semesterOrder}>
-                                <circle cx={cx} cy={cy} r="4" className="fill-emerald-400" />
-                                <circle cx={cx} cy={ty} r="5" className="fill-sky-400 stroke-slate-950 stroke-2" />
+                              <g key={`guide-${p.semesterOrder}`}>
+                                <line
+                                  x1={cx}
+                                  x2={cx}
+                                  y1={padT - 4}
+                                  y2={baseLineY}
+                                  stroke="rgba(148,163,184,0.08)"
+                                />
                                 <text
                                   x={cx}
-                                  y={ty - 10}
+                                  y={height - 14}
                                   textAnchor="middle"
-                                  className="fill-sky-200 text-[11px] font-bold"
-                                >
-                                  {(p.termGpa4 ?? 0).toFixed(2)}
-                                </text>
-                                <text
-                                  x={cx}
-                                  y={height - 10}
-                                  textAnchor="middle"
-                                  className="fill-slate-400 text-[10px]"
+                                  className="fill-slate-400 text-[10.5px] font-medium"
                                 >
                                   {p.shortLabel}
                                 </text>
+                              </g>
+                            );
+                          })}
+
+                          {/* Layer 2: Soft area fill + lines */}
+                          <path d={termAreaPath} fill="url(#ouGpaTermFill)" />
+                          <path
+                            d={cumPath}
+                            fill="none"
+                            stroke="#10b981"
+                            strokeWidth="2.2"
+                            strokeDasharray="6 4"
+                            strokeLinecap="round"
+                            opacity="0.9"
+                          />
+                          <path
+                            d={termPath}
+                            fill="none"
+                            stroke="#0ea5e9"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+
+                          {/* Layer 3: Dots */}
+                          {trendPoints.map((p, i) => {
+                            const cx = termCoords[i].x;
+                            const ty = termCoords[i].y;
+                            const cy = cumCoords[i].y;
+                            return (
+                              <g key={`dots-${p.semesterOrder}`}>
+                                <circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r="4.2"
+                                  className="fill-emerald-400 stroke-slate-900 stroke-[1.5]"
+                                />
+                                <circle
+                                  cx={cx}
+                                  cy={ty}
+                                  r="5.2"
+                                  className="fill-sky-400 stroke-slate-900 stroke-2"
+                                />
+                              </g>
+                            );
+                          })}
+
+                          {/* Layer 4: Collision-free pill value badges painted ON TOP of all lines */}
+                          {trendPoints.map((p, i) => {
+                            const cx = termCoords[i].x;
+                            const ty = termCoords[i].y;
+                            const cy = cumCoords[i].y;
+                            const termVal = termCoords[i].val;
+                            const cumVal = cumCoords[i].val;
+                            const diffY = Math.abs(ty - cy);
+
+                            // Put Term GPA pill ABOVE when term >= cum, BELOW when term < cum so it never touches the dashed cumulative line!
+                            const termAbove = termVal >= cumVal;
+                            const termPillY = termAbove
+                              ? Math.max(12, ty - 22)
+                              : Math.min(baseLineY - 12, ty + 22);
+
+                            // Show cumulative GPA pill on the opposite side when points are separated enough (or on the final semester)
+                            const showCumLabel = diffY >= 14 || i === trendPoints.length - 1;
+                            const cumAbove = !termAbove;
+                            let cumPillY = cumAbove
+                              ? Math.max(12, cy - 20)
+                              : Math.min(baseLineY - 12, cy + 20);
+                            if (Math.abs(cumPillY - termPillY) < 22) {
+                              cumPillY = cumAbove
+                                ? Math.max(12, termPillY - 22)
+                                : Math.min(baseLineY - 12, termPillY + 22);
+                            }
+
+                            return (
+                              <g key={`labels-${p.semesterOrder}`}>
+                                {showCumLabel && Math.abs(termVal - cumVal) >= 0.01 && (
+                                  <g transform={`translate(${cx}, ${cumPillY})`}>
+                                    <rect
+                                      x="-18"
+                                      y="-9"
+                                      width="36"
+                                      height="18"
+                                      rx="6"
+                                      className="fill-slate-950 stroke-emerald-500/45"
+                                      strokeWidth="1"
+                                    />
+                                    <text
+                                      x="0"
+                                      y="3.5"
+                                      textAnchor="middle"
+                                      className="fill-emerald-300 text-[10px] font-mono font-bold"
+                                    >
+                                      {cumVal.toFixed(2)}
+                                    </text>
+                                  </g>
+                                )}
+
+                                <g transform={`translate(${cx}, ${termPillY})`}>
+                                  <rect
+                                    x="-20"
+                                    y="-10"
+                                    width="40"
+                                    height="20"
+                                    rx="6"
+                                    className="fill-slate-900 stroke-sky-500/60"
+                                    strokeWidth="1.2"
+                                  />
+                                  <text
+                                    x="0"
+                                    y="3.5"
+                                    textAnchor="middle"
+                                    className="fill-sky-300 text-[11px] font-mono font-bold"
+                                  >
+                                    {termVal.toFixed(2)}
+                                  </text>
+                                </g>
                               </g>
                             );
                           })}
