@@ -1314,7 +1314,7 @@ export function GradesPage({
                                       customWeightOpen: true,
                                     });
                                   }}
-                                  className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-center font-mono text-white"
+                                  className="w-16 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-center font-mono text-white"
                                 />
                                 <span className="font-mono text-slate-400">
                                   % • Thi {finalWeight}%

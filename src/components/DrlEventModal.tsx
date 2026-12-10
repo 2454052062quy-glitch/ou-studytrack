@@ -139,7 +139,7 @@ export function DrlEventModal({
               <select
                 value={article}
                 onChange={(e) => setArticle(Number(e.target.value))}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
               >
                 {OU_DRL_ARTICLES.map((a) => (
                   <option key={a.article} value={a.article}>
@@ -156,7 +156,7 @@ export function DrlEventModal({
               <select
                 value={eventType}
                 onChange={(e) => setEventType(e.target.value as DrlEventType)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
               >
                 {OU_DRL_EVENT_TYPES.map((t) => (
                   <option key={t} value={t}>
@@ -198,7 +198,7 @@ export function DrlEventModal({
                   if (f === 'online') setCampus('Online');
                   else if (campus === 'Online') setCampus('Nhà Bè');
                 }}
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
               >
                 <option value="online">Online</option>
                 <option value="offline">Offline</option>
@@ -212,7 +212,7 @@ export function DrlEventModal({
                 value={campus}
                 disabled={format === 'online'}
                 onChange={(e) => setCampus(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white disabled:opacity-50"
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white disabled:opacity-50"
               >
                 {OU_DRL_CAMPUSES.map((c) => (
                   <option key={c} value={c}>

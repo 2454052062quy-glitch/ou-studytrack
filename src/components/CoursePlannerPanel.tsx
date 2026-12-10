@@ -956,14 +956,14 @@ export function CoursePlannerPanel({
                     <label className="block text-[11px] font-semibold text-slate-400">
                       1. Chọn môn học ({filteredAutoCourseChoices.length} môn)
                     </label>
-                    <div className="relative">
+                    <div className="relative mb-1.5">
                       <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         value={courseSearch}
                         onChange={(e) => setCourseSearch(e.target.value)}
                         placeholder="Lọc nhanh mã hoặc tên môn..."
-                        className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 mb-1.5"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500"
                       />
                     </div>
                     <select

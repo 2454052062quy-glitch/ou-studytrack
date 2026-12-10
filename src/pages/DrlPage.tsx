@@ -393,23 +393,23 @@ export function DrlPage({
         <div className="space-y-4">
           <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm sự kiện ĐRL (Workshop, Cuộc thi, Minigame, Chuyên đề...)"
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder:text-slate-500"
+                className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500"
               />
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <select
                 value={articleFilter === 'all' ? 'all' : String(articleFilter)}
                 onChange={(e) =>
                   setArticleFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
                 }
-                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
               >
                 <option value="all">Tất cả Điều (1–6)</option>
                 {OU_DRL_ARTICLES.map((a) => (
@@ -422,7 +422,7 @@ export function DrlPage({
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as DrlEventType | 'all')}
-                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
               >
                 <option value="all">Mọi loại sự kiện</option>
                 {OU_DRL_EVENT_TYPES.map((t) => (
@@ -435,7 +435,7 @@ export function DrlPage({
               <select
                 value={formatFilter}
                 onChange={(e) => setFormatFilter(e.target.value as DrlFormat | 'all')}
-                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
               >
                 <option value="all">Online &amp; Offline</option>
                 <option value="online">Online</option>
@@ -445,7 +445,7 @@ export function DrlPage({
               <select
                 value={campusFilter}
                 onChange={(e) => setCampusFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-200"
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
               >
                 <option value="all">Mọi cơ sở</option>
                 {OU_DRL_CAMPUSES.map((c) => (
