@@ -1,5 +1,12 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
-import type { ClassSession, SyncLogItem, TaskItem } from '../types/models';
+import type {
+  ClassSession,
+  DrlActivity,
+  GradeRecord,
+  SemesterSummary,
+  SyncLogItem,
+  TaskItem,
+} from '../types/models';
 import { getAccessToken, getCurrentUser, supabase } from './supabaseClient';
 
 export interface SyncResult {
@@ -316,7 +323,193 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 6. Pull recent Apps Script sync logs
+    // 6. Sync grade_records, semester_summaries & drl_activities (graceful if tables not yet created in Supabase)
+    try {
+      const dirtyGrades = await db.gradeRecords.filter((g) => Boolean(g.dirty)).toArray();
+      if (dirtyGrades.length > 0) {
+        const { error: gPushErr } = await supabase.from('grade_records').upsert(
+          dirtyGrades.map((g) => ({
+            id: g.id,
+            user_id: user.id,
+            semester_name: g.semesterName,
+            semester_order: g.semesterOrder,
+            course_code: g.courseCode,
+            group_code: g.groupCode,
+            course_name: g.courseName,
+            credits: g.credits,
+            process_score: g.processScore,
+            exam_score: g.examScore,
+            score_10: g.score10,
+            score_4: g.score4,
+            letter_grade: g.letterGrade,
+            is_exempt: g.isExempt,
+            is_excluded_from_gpa: g.isExcludedFromGpa,
+            in_progress: g.inProgress,
+            updated_at: g.updatedAt,
+            deleted_at: g.deletedAt ?? null,
+          })),
+          { onConflict: 'id' },
+        );
+        if (!gPushErr) {
+          await db.gradeRecords.bulkPut(dirtyGrades.map((g) => ({ ...g, dirty: false })));
+        }
+      }
+
+      const { data: remoteGrades, error: gPullErr } = await supabase
+        .from('grade_records')
+        .select('*')
+        .eq('user_id', user.id);
+      if (!gPullErr && remoteGrades) {
+        const merged: GradeRecord[] = [];
+        for (const r of remoteGrades) {
+          const local = await db.gradeRecords.get(r.id as string);
+          const remote: GradeRecord = {
+            id: r.id as string,
+            semesterName: r.semester_name as string,
+            semesterOrder: Number(r.semester_order),
+            courseCode: r.course_code as string,
+            groupCode: (r.group_code as string) ?? '',
+            courseName: r.course_name as string,
+            credits: Number(r.credits),
+            processScore: r.process_score !== null ? Number(r.process_score) : null,
+            examScore: r.exam_score !== null ? Number(r.exam_score) : null,
+            score10: r.score_10 !== null ? Number(r.score_10) : null,
+            score4: r.score_4 !== null ? Number(r.score_4) : null,
+            letterGrade: (r.letter_grade as GradeRecord['letterGrade']) ?? '',
+            isExempt: Boolean(r.is_exempt),
+            isExcludedFromGpa: Boolean(r.is_excluded_from_gpa),
+            inProgress: Boolean(r.in_progress),
+            updatedAt: r.updated_at as string,
+            deletedAt: (r.deleted_at as string | null) ?? null,
+            dirty: false,
+          };
+          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+            merged.push(remote);
+          }
+        }
+        if (merged.length > 0) await db.gradeRecords.bulkPut(merged);
+      }
+
+      const dirtySummaries = await db.semesterSummaries.filter((s) => Boolean(s.dirty)).toArray();
+      if (dirtySummaries.length > 0) {
+        const { error: sPushErr } = await supabase.from('semester_summaries').upsert(
+          dirtySummaries.map((s) => ({
+            id: s.id,
+            user_id: user.id,
+            semester_name: s.semesterName,
+            semester_order: s.semesterOrder,
+            term_gpa_4: s.termGpa4,
+            term_credits: s.termCredits,
+            cum_gpa_4: s.cumGpa4,
+            cum_credits: s.cumCredits,
+            drl_score: s.drlScore,
+            drl_rank: s.drlRank,
+            cum_drl_score: s.cumDrlScore,
+            academic_rank: s.academicRank,
+            updated_at: s.updatedAt,
+          })),
+          { onConflict: 'id' },
+        );
+        if (!sPushErr) {
+          await db.semesterSummaries.bulkPut(dirtySummaries.map((s) => ({ ...s, dirty: false })));
+        }
+      }
+
+      const { data: remoteSummaries, error: sPullErr } = await supabase
+        .from('semester_summaries')
+        .select('*')
+        .eq('user_id', user.id);
+      if (!sPullErr && remoteSummaries) {
+        const merged: SemesterSummary[] = [];
+        for (const r of remoteSummaries) {
+          const local = await db.semesterSummaries.get(r.id as string);
+          const remote: SemesterSummary = {
+            id: r.id as string,
+            semesterName: r.semester_name as string,
+            semesterOrder: Number(r.semester_order),
+            termGpa4: r.term_gpa_4 !== null ? Number(r.term_gpa_4) : null,
+            termCredits: r.term_credits !== null ? Number(r.term_credits) : null,
+            cumGpa4: r.cum_gpa_4 !== null ? Number(r.cum_gpa_4) : null,
+            cumCredits: r.cum_credits !== null ? Number(r.cum_credits) : null,
+            drlScore: r.drl_score !== null ? Number(r.drl_score) : null,
+            drlRank: (r.drl_rank as string) ?? '',
+            cumDrlScore: r.cum_drl_score !== null ? Number(r.cum_drl_score) : null,
+            academicRank: (r.academic_rank as string) ?? '',
+            updatedAt: r.updated_at as string,
+            dirty: false,
+          };
+          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+            merged.push(remote);
+          }
+        }
+        if (merged.length > 0) await db.semesterSummaries.bulkPut(merged);
+      }
+
+      const dirtyDrl = await db.drlActivities.filter((d) => Boolean(d.dirty)).toArray();
+      if (dirtyDrl.length > 0) {
+        const { error: dPushErr } = await supabase.from('drl_activities').upsert(
+          dirtyDrl.map((d) => ({
+            id: d.id,
+            user_id: user.id,
+            semester_key: d.semesterKey,
+            article: d.article,
+            event_name: d.eventName,
+            evidence_detail: d.evidenceDetail,
+            score: d.score,
+            max_score: d.maxScore,
+            status: d.status,
+            event_type: d.eventType,
+            format: d.format,
+            campus: d.campus,
+            register_deadline: d.registerDeadline ?? null,
+            source_url: d.sourceUrl ?? null,
+            updated_at: d.updatedAt,
+            deleted_at: d.deletedAt ?? null,
+          })),
+          { onConflict: 'id' },
+        );
+        if (!dPushErr) {
+          await db.drlActivities.bulkPut(dirtyDrl.map((d) => ({ ...d, dirty: false })));
+        }
+      }
+
+      const { data: remoteDrl, error: dPullErr } = await supabase
+        .from('drl_activities')
+        .select('*')
+        .eq('user_id', user.id);
+      if (!dPullErr && remoteDrl) {
+        const merged: DrlActivity[] = [];
+        for (const r of remoteDrl) {
+          const local = await db.drlActivities.get(r.id as string);
+          const remote: DrlActivity = {
+            id: r.id as string,
+            semesterKey: r.semester_key as string,
+            article: Number(r.article),
+            eventName: r.event_name as string,
+            evidenceDetail: (r.evidence_detail as string) ?? '',
+            score: Number(r.score),
+            maxScore: Number(r.max_score),
+            status: r.status as DrlActivity['status'],
+            eventType: (r.event_type as DrlActivity['eventType']) ?? 'Khác',
+            format: (r.format as DrlActivity['format']) ?? 'online',
+            campus: (r.campus as string) ?? 'Online',
+            registerDeadline: (r.register_deadline as string | null) ?? null,
+            sourceUrl: (r.source_url as string | null) ?? undefined,
+            updatedAt: r.updated_at as string,
+            deletedAt: (r.deleted_at as string | null) ?? null,
+            dirty: false,
+          };
+          if (!local || (!local.dirty && remote.updatedAt >= local.updatedAt)) {
+            merged.push(remote);
+          }
+        }
+        if (merged.length > 0) await db.drlActivities.bulkPut(merged);
+      }
+    } catch {
+      // Non-fatal: keep tasks/sessions synced even if new grade/drl tables aren't migrated yet
+    }
+
+    // 7. Pull recent Apps Script sync logs
     const { data: remoteLogs } = await supabase
       .from('sync_logs')
       .select('*')

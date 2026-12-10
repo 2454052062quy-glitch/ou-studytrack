@@ -145,6 +145,95 @@ create policy "Owner full access on user_settings"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+-- 6. Grade Records (Bảng điểm chi tiết từ tienichsv.ou.edu.vn)
+create table if not exists public.grade_records (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  semester_name text not null,
+  semester_order integer not null,
+  course_code text not null,
+  group_code text default '',
+  course_name text not null,
+  credits numeric(4,1) not null default 0,
+  process_score numeric(4,2),
+  exam_score numeric(4,2),
+  score_10 numeric(4,2),
+  score_4 numeric(4,2),
+  letter_grade text default '',
+  is_exempt boolean not null default false,
+  is_excluded_from_gpa boolean not null default false,
+  in_progress boolean not null default false,
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+
+create index if not exists idx_grade_records_user_sem
+  on public.grade_records (user_id, semester_order)
+  where deleted_at is null;
+
+-- 7. Semester Summaries (GPA & Điểm rèn luyện tổng kết từng kỳ từ file bảng điểm)
+create table if not exists public.semester_summaries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  semester_name text not null,
+  semester_order integer not null,
+  term_gpa_4 numeric(4,2),
+  term_credits numeric(5,1),
+  cum_gpa_4 numeric(4,2),
+  cum_credits numeric(5,1),
+  drl_score numeric(5,1),
+  drl_rank text default '',
+  cum_drl_score numeric(5,1),
+  academic_rank text default '',
+  updated_at timestamptz not null default now()
+);
+
+-- 8. DRL Activities (Minh chứng ĐRL từ renluyensv.ou.edu.vn & Sự kiện sắp mở)
+create table if not exists public.drl_activities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  semester_key text not null,
+  article integer not null check (article >= 1 and article <= 6),
+  event_name text not null,
+  evidence_detail text default '',
+  score numeric(5,1) not null default 0,
+  max_score numeric(5,1) not null default 0,
+  status text not null default 'earned' check (status in ('earned', 'upcoming')),
+  event_type text not null default 'Khác',
+  format text not null default 'online' check (format in ('online', 'offline')),
+  campus text default 'Online',
+  register_deadline timestamptz,
+  source_url text,
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+
+create index if not exists idx_drl_activities_user_sem
+  on public.drl_activities (user_id, semester_key, article)
+  where deleted_at is null;
+
+alter table public.grade_records enable row level security;
+alter table public.semester_summaries enable row level security;
+alter table public.drl_activities enable row level security;
+
+drop policy if exists "Owner full access on grade_records" on public.grade_records;
+create policy "Owner full access on grade_records"
+  on public.grade_records for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Owner full access on semester_summaries" on public.semester_summaries;
+create policy "Owner full access on semester_summaries"
+  on public.semester_summaries for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Owner full access on drl_activities" on public.drl_activities;
+create policy "Owner full access on drl_activities"
+  on public.drl_activities for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 -- ============================================================================
 -- Explicit Grants (đảm bảo service_role & authenticated luôn đủ quyền trên Supabase mới)
 -- ============================================================================
@@ -154,12 +243,18 @@ grant all on table
   public.class_sessions,
   public.push_subscriptions,
   public.sync_logs,
-  public.user_settings
+  public.user_settings,
+  public.grade_records,
+  public.semester_summaries,
+  public.drl_activities
 to service_role;
 grant select, insert, update, delete on table
   public.tasks,
   public.class_sessions,
   public.push_subscriptions,
-  public.user_settings
+  public.user_settings,
+  public.grade_records,
+  public.semester_summaries,
+  public.drl_activities
 to authenticated;
 grant select on table public.sync_logs to authenticated;

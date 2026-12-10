@@ -115,3 +115,94 @@ export interface ParsedIcsEvent {
   url?: string;
   lastModified?: string;
 }
+
+export type LetterGrade = 'A+' | 'A' | 'B+' | 'B' | 'C+' | 'C' | 'D+' | 'D' | 'F' | 'M' | '';
+
+export interface GradeRecord {
+  id: string;
+  semesterName: string; // e.g., "Học kỳ 3 - Năm học 2025 - 2026" or "Bảo lưu"
+  semesterOrder: number; // chronological sort index (e.g., 20241, 20242, 20243, 20251...)
+  courseCode: string;
+  groupCode: string;
+  courseName: string;
+  credits: number;
+  processScore: number | null; // Quá trình
+  examScore: number | null; // Điểm thi
+  score10: number | null; // Điểm TK (10)
+  score4: number | null; // Điểm TK (4)
+  letterGrade: LetterGrade;
+  isExempt: boolean; // M (Miễn học / Bảo lưu)
+  isExcludedFromGpa: boolean; // DEDU*, PEDU*, _BHYT*, TEST*, credits<=0
+  inProgress: boolean; // Hiện đang học kỳ này (chưa có điểm)
+  updatedAt: string;
+  deletedAt?: string | null;
+  dirty?: boolean;
+}
+
+export interface SemesterSummary {
+  id: string; // deterministic from semesterOrder/name
+  semesterName: string;
+  semesterOrder: number;
+  termGpa4: number | null;
+  termCredits: number | null;
+  cumGpa4: number | null;
+  cumCredits: number | null;
+  drlScore: number | null;
+  drlRank: string;
+  cumDrlScore: number | null;
+  academicRank: string;
+  updatedAt: string;
+  dirty?: boolean;
+}
+
+export type DrlEventType =
+  | 'Cuộc thi'
+  | 'Chuyên đề'
+  | 'Workshop'
+  | 'Tọa đàm'
+  | 'Minigame'
+  | 'Khác';
+
+export type DrlFormat = 'online' | 'offline';
+export type DrlActivityStatus = 'earned' | 'upcoming';
+
+export interface DrlActivity {
+  id: string;
+  semesterKey: string; // e.g., "20261"
+  article: number; // 1..6 (Điều 1 .. Điều 6)
+  eventName: string;
+  evidenceDetail: string; // e.g., "Tham gia ngày 11/10/2026", "Đúng từ 30/40 câu trở lên"
+  score: number; // Điểm SV đạt (hoặc điểm dự kiến nếu upcoming)
+  maxScore: number; // Điểm tối đa của hoạt động
+  status: DrlActivityStatus;
+  eventType: DrlEventType;
+  format: DrlFormat;
+  campus: string; // Nhà Bè, Lý Thường Kiệt, Võ Văn Tần, Hồ Hảo Hớn, Mai Thị Lựu, Online
+  registerDeadline?: string | null; // ISO 8601 (dành cho upcoming để tạo nhắc săn slot)
+  sourceUrl?: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+  dirty?: boolean;
+}
+
+export interface ParsedTranscriptResult {
+  grades: GradeRecord[];
+  semesters: SemesterSummary[];
+  skippedRows: SkippedExcelRow[];
+}
+
+export interface ParsedDrlArticleSummary {
+  article: number;
+  title: string;
+  earnedScore: number;
+  maxScore: number;
+}
+
+export interface ParsedDrlResult {
+  studentId?: string;
+  studentName?: string;
+  semesterKey: string;
+  articles: ParsedDrlArticleSummary[];
+  activities: DrlActivity[];
+  totalScore: number;
+}

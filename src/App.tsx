@@ -5,9 +5,13 @@ import {
   db,
   DEFAULT_APP_SETTINGS,
   ensureDefaultSettings,
+  importDrlActivitiesLocal,
   importSemesterSessionsLocal,
+  importTranscriptLocal,
   markOverdueTasksDoneLocal,
+  saveDrlActivityLocal,
   saveTaskLocal,
+  softDeleteDrlActivityLocal,
   softDeleteTaskLocal,
   toggleTaskDoneLocal,
   updateSettings,
@@ -16,7 +20,11 @@ import {
 import type {
   AppSettings,
   CampusPresetId,
+  DrlActivity,
+  DrlActivityStatus,
+  ParsedDrlResult,
   ParsedOuExcelResult,
+  ParsedTranscriptResult,
   TaskItem,
 } from './types/models';
 import { getCurrentUser } from './lib/supabaseClient';
@@ -25,9 +33,14 @@ import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
+import { GradesPage } from './pages/GradesPage';
+import { DrlPage } from './pages/DrlPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TaskModal } from './components/TaskModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
+import { TranscriptImportModal } from './components/TranscriptImportModal';
+import { DrlImportModal } from './components/DrlImportModal';
+import { DrlEventModal } from './components/DrlEventModal';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -42,9 +55,15 @@ export function App() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
+  const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
+  const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
 
   const tasks = useLiveQuery(() => db.tasks.toArray(), [], [] as TaskItem[]);
   const sessions = useLiveQuery(() => db.classSessions.toArray(), [], []);
+  const gradeRecords = useLiveQuery(() => db.gradeRecords.toArray(), [], []);
+  const semesterSummaries = useLiveQuery(() => db.semesterSummaries.toArray(), [], []);
+  const drlActivities = useLiveQuery(() => db.drlActivities.toArray(), [], []);
   const syncLogs = useLiveQuery(
     () => db.syncLogs.orderBy('createdAt').reverse().toArray(),
     [],
@@ -103,10 +122,13 @@ export function App() {
   }, [refreshAuth]);
 
   const dirtyCount = useMemo(() => {
-    const dirtyTasks = tasks.filter((t) => t.dirty).length;
-    const dirtySessions = sessions.filter((s) => s.dirty).length;
-    return dirtyTasks + dirtySessions;
-  }, [tasks, sessions]);
+    return (
+      tasks.filter((t) => t.dirty).length +
+      sessions.filter((s) => s.dirty).length +
+      gradeRecords.filter((g) => g.dirty).length +
+      drlActivities.filter((d) => d.dirty).length
+    );
+  }, [tasks, sessions, gradeRecords, drlActivities]);
 
   const urgentCount = useMemo(
     () =>
@@ -177,6 +199,87 @@ export function App() {
     if (navigator.onLine) void syncWithCloud();
   };
 
+  const handleConfirmTranscriptImport = async (result: ParsedTranscriptResult) => {
+    const { gradeCount, semesterCount } = await importTranscriptLocal(
+      result.grades,
+      result.semesters,
+    );
+    showToast(`Đã lưu bảng điểm (${gradeCount} môn • ${semesterCount} học kỳ)!`);
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleConfirmDrlImport = async (result: ParsedDrlResult) => {
+    const { imported } = await importDrlActivitiesLocal(
+      result.semesterKey,
+      result.activities,
+    );
+    showToast(`Đã nhập ${imported} minh chứng ĐRL (+${result.totalScore}đ)!`);
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleSaveDrlEvent = async (
+    activity: Omit<DrlActivity, 'id' | 'updatedAt' | 'dirty'>,
+    createReminderTask: boolean,
+  ) => {
+    await saveDrlActivityLocal(activity);
+    if (createReminderTask && activity.registerDeadline) {
+      await saveTaskLocal({
+        title: `[Săn ĐRL • Điều ${activity.article} +${activity.score}đ] ${activity.eventName}`,
+        description: `${activity.eventType} • ${activity.format === 'online' ? 'Online' : activity.campus}`,
+        courseCode: `DRL-D${activity.article}`,
+        source: 'drl',
+        status: 'todo',
+        progress: 0,
+        priority: 'high',
+        dueAt: activity.registerDeadline,
+        sourceUrl: activity.sourceUrl,
+        reminderOffsets: settings.defaultReminderOffsets,
+        sentReminders: [],
+        deletedAt: null,
+      });
+      showToast('Đã lưu sự kiện ĐRL & tạo nhắc săn slot (Email + Push)!');
+    } else {
+      showToast('Đã lưu hoạt động ĐRL!');
+    }
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleMarkDrlEventEarned = async (activity: DrlActivity) => {
+    await saveDrlActivityLocal({
+      ...activity,
+      status: 'earned',
+    });
+    showToast(`Đã cộng +${activity.score}đ vào Điều ${activity.article}!`);
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleCreateReminderForDrlEvent = async (activity: DrlActivity) => {
+    const dueIso =
+      activity.registerDeadline ?? new Date(Date.now() + 2 * 3600_000).toISOString();
+    await saveTaskLocal({
+      title: `[Săn ĐRL • Điều ${activity.article} +${activity.score}đ] ${activity.eventName}`,
+      description: `${activity.eventType} • ${activity.format === 'online' ? 'Online' : activity.campus}`,
+      courseCode: `DRL-D${activity.article}`,
+      source: 'drl',
+      status: 'todo',
+      progress: 0,
+      priority: 'high',
+      dueAt: dueIso,
+      sourceUrl: activity.sourceUrl,
+      reminderOffsets: settings.defaultReminderOffsets,
+      sentReminders: [],
+      deletedAt: null,
+    });
+    showToast('Đã tạo Task nhắc săn slot ĐRL qua Email & Push!');
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleDeleteDrlActivity = async (id: string) => {
+    await softDeleteDrlActivityLocal(id);
+    showToast('Đã xóa mục ĐRL.');
+    if (navigator.onLine) void syncWithCloud();
+  };
+
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
     await updateSettings(patch);
     showToast('Đã lưu cài đặt.');
@@ -242,6 +345,27 @@ export function App() {
           />
         )}
 
+        {activeTab === 'grades' && (
+          <GradesPage
+            grades={gradeRecords}
+            summaries={semesterSummaries}
+            onOpenImport={() => setTranscriptModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'drl' && (
+          <DrlPage
+            semesterKey={settings.semesterKey || '20261'}
+            activities={drlActivities}
+            summaries={semesterSummaries}
+            onOpenImport={() => setDrlImportModalOpen(true)}
+            onOpenAddEvent={(st) => setDrlEventModalStatus(st)}
+            onMarkEventEarned={handleMarkDrlEventEarned}
+            onCreateReminderForEvent={handleCreateReminderForDrlEvent}
+            onDeleteActivity={handleDeleteDrlActivity}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsPage
             settings={settings}
@@ -274,6 +398,30 @@ export function App() {
           customHours={settings.customHours}
           onConfirmImport={handleConfirmExcelImport}
           onClose={() => setImportModalOpen(false)}
+        />
+      )}
+
+      {transcriptModalOpen && (
+        <TranscriptImportModal
+          onConfirm={handleConfirmTranscriptImport}
+          onClose={() => setTranscriptModalOpen(false)}
+        />
+      )}
+
+      {drlImportModalOpen && (
+        <DrlImportModal
+          defaultSemesterKey={settings.semesterKey || '20261'}
+          onConfirm={handleConfirmDrlImport}
+          onClose={() => setDrlImportModalOpen(false)}
+        />
+      )}
+
+      {drlEventModalStatus && (
+        <DrlEventModal
+          semesterKey={settings.semesterKey || '20261'}
+          initialStatus={drlEventModalStatus}
+          onSave={handleSaveDrlEvent}
+          onClose={() => setDrlEventModalStatus(null)}
         />
       )}
 

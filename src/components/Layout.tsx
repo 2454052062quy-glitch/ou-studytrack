@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 import {
+  Award,
   CalendarDays,
   CheckSquare,
   CloudOff,
+  GraduationCap,
   LayoutDashboard,
   RefreshCw,
   Settings,
   Wifi,
 } from 'lucide-react';
 
-export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'settings';
+export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'settings';
 
 interface LayoutProps {
   activeTab: NavTab;
@@ -22,11 +24,21 @@ interface LayoutProps {
   children: ReactNode;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'dashboard', label: 'Hôm nay', shortLabel: 'Hôm nay', icon: LayoutDashboard },
-  { id: 'schedule', label: 'Lịch học (TKB)', shortLabel: 'Lịch học', icon: CalendarDays },
-  { id: 'tasks', label: 'Deadlines & Tasks', shortLabel: 'Tasks', icon: CheckSquare },
-  { id: 'settings', label: 'Cài đặt & Sync', shortLabel: 'Cài đặt', icon: Settings },
+const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'dashboard', label: 'Hôm nay', icon: LayoutDashboard },
+  { id: 'schedule', label: 'Lịch học (TKB)', icon: CalendarDays },
+  { id: 'tasks', label: 'Deadlines & Tasks', icon: CheckSquare },
+  { id: 'grades', label: 'Bảng điểm & GPA', icon: GraduationCap },
+  { id: 'drl', label: 'Điểm rèn luyện', icon: Award },
+  { id: 'settings', label: 'Cài đặt & Sync', icon: Settings },
+];
+
+const MOBILE_BOTTOM_ITEMS: { id: NavTab; shortLabel: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'dashboard', shortLabel: 'Hôm nay', icon: LayoutDashboard },
+  { id: 'schedule', shortLabel: 'Lịch học', icon: CalendarDays },
+  { id: 'tasks', shortLabel: 'Tasks', icon: CheckSquare },
+  { id: 'grades', shortLabel: 'GPA', icon: GraduationCap },
+  { id: 'drl', shortLabel: 'ĐRL', icon: Award },
 ];
 
 export function Layout({
@@ -51,12 +63,12 @@ export function Layout({
             <h1 className="font-bold text-base tracking-tight text-white truncate">
               OU StudyTrack
             </h1>
-            <p className="text-xs text-slate-400 truncate">TKB • LMS • Deadlines</p>
+            <p className="text-xs text-slate-400 truncate">TKB • LMS • GPA • ĐRL</p>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {SIDEBAR_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -126,20 +138,34 @@ export function Layout({
               >
                 {isOnline ? <Wifi className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
                 {isOnline ? 'Online' : 'Offline • Dữ liệu cục bộ'}
-                {dirtyCount > 0 ? ` (${dirtyCount} chờ sync)` : ''}
+                {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
               </span>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onSyncNow}
-            disabled={isSyncing || !isOnline}
-            aria-label="Đồng bộ Cloud"
-            className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40"
-          >
-            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={isSyncing || !isOnline}
+              aria-label="Đồng bộ Cloud"
+              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeTab('settings')}
+              aria-label="Cài đặt"
+              className={`p-2 rounded-xl border active:scale-95 ${
+                activeTab === 'settings'
+                  ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                  : 'bg-slate-900 border-slate-800 text-slate-300'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -148,10 +174,10 @@ export function Layout({
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
       </main>
 
-      {/* Mobile Bottom Nav Bar (iPhone PWA) */}
+      {/* Mobile Bottom Nav Bar (iPhone PWA — 5 clean primary tabs) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 safe-bottom bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/90">
-        <div className="grid grid-cols-4 px-2 py-1.5">
-          {NAV_ITEMS.map((item) => {
+        <div className="grid grid-cols-5 px-1.5 py-1.5">
+          {MOBILE_BOTTOM_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -159,7 +185,7 @@ export function Layout({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-medium transition ${
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium transition ${
                   active ? 'text-sky-400' : 'text-slate-400'
                 }`}
               >

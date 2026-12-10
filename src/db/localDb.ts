@@ -2,6 +2,9 @@ import { Dexie, type EntityTable } from 'dexie';
 import type {
   AppSettings,
   ClassSession,
+  DrlActivity,
+  GradeRecord,
+  SemesterSummary,
   SyncLogItem,
   TaskItem,
 } from '../types/models';
@@ -13,6 +16,9 @@ export class OUStudyTrackDB extends Dexie {
   classSessions!: EntityTable<ClassSession, 'id'>;
   settings!: EntityTable<AppSettings, 'id'>;
   syncLogs!: EntityTable<SyncLogItem, 'id'>;
+  gradeRecords!: EntityTable<GradeRecord, 'id'>;
+  semesterSummaries!: EntityTable<SemesterSummary, 'id'>;
+  drlActivities!: EntityTable<DrlActivity, 'id'>;
 
   constructor() {
     super('OUStudyTrackDB');
@@ -22,6 +28,16 @@ export class OUStudyTrackDB extends Dexie {
         'id, semesterKey, courseCode, date, startAt, isOnline, gcalSyncStatus, dirty, deletedAt',
       settings: 'id',
       syncLogs: 'id, createdAt, source',
+    });
+    this.version(2).stores({
+      tasks: 'id, externalId, source, status, dueAt, courseCode, dirty, deletedAt',
+      classSessions:
+        'id, semesterKey, courseCode, date, startAt, isOnline, gcalSyncStatus, dirty, deletedAt',
+      settings: 'id',
+      syncLogs: 'id, createdAt, source',
+      gradeRecords: 'id, semesterOrder, courseCode, inProgress, isExcludedFromGpa, dirty, deletedAt',
+      semesterSummaries: 'id, semesterOrder, dirty',
+      drlActivities: 'id, semesterKey, article, status, eventType, format, dirty, deletedAt',
     });
   }
 }
@@ -183,4 +199,101 @@ export async function importSemesterSessionsLocal(
   });
 
   return { inserted: newSessions.length, archivedOld };
+}
+
+export async function importTranscriptLocal(
+  grades: GradeRecord[],
+  semesters: SemesterSummary[],
+): Promise<{ gradeCount: number; semesterCount: number }> {
+  const now = new Date().toISOString();
+  const newGradeIds = new Set(grades.map((g) => g.id));
+
+  await db.transaction('rw', [db.gradeRecords, db.semesterSummaries], async () => {
+    const existingGrades = await db.gradeRecords.toArray();
+    for (const old of existingGrades) {
+      if (!newGradeIds.has(old.id) && !old.deletedAt) {
+        await db.gradeRecords.update(old.id, {
+          deletedAt: now,
+          updatedAt: now,
+          dirty: true,
+        });
+      }
+    }
+
+    await db.gradeRecords.bulkPut(
+      grades.map((g) => ({ ...g, updatedAt: now, deletedAt: null, dirty: true })),
+    );
+    await db.semesterSummaries.bulkPut(
+      semesters.map((s) => ({ ...s, updatedAt: now, dirty: true })),
+    );
+  });
+
+  return { gradeCount: grades.length, semesterCount: semesters.length };
+}
+
+export async function saveGradeRecordLocal(
+  input: Omit<GradeRecord, 'id' | 'updatedAt' | 'dirty'> & { id?: string },
+): Promise<GradeRecord> {
+  const item: GradeRecord = {
+    ...input,
+    id: input.id ?? crypto.randomUUID(),
+    updatedAt: new Date().toISOString(),
+    dirty: true,
+  };
+  await db.gradeRecords.put(item);
+  return item;
+}
+
+export async function importDrlActivitiesLocal(
+  semesterKey: string,
+  activities: DrlActivity[],
+): Promise<{ imported: number }> {
+  const now = new Date().toISOString();
+  const newIds = new Set(activities.map((a) => a.id));
+
+  await db.transaction('rw', db.drlActivities, async () => {
+    // Only replace previously earned items for this semester (preserve upcoming events!)
+    const existing = await db.drlActivities
+      .where('semesterKey')
+      .equals(semesterKey)
+      .toArray();
+
+    for (const old of existing) {
+      if (old.status === 'earned' && !newIds.has(old.id) && !old.deletedAt) {
+        await db.drlActivities.update(old.id, {
+          deletedAt: now,
+          updatedAt: now,
+          dirty: true,
+        });
+      }
+    }
+
+    await db.drlActivities.bulkPut(
+      activities.map((a) => ({ ...a, updatedAt: now, deletedAt: null, dirty: true })),
+    );
+  });
+
+  return { imported: activities.length };
+}
+
+export async function saveDrlActivityLocal(
+  input: Omit<DrlActivity, 'id' | 'updatedAt' | 'dirty'> & { id?: string },
+): Promise<DrlActivity> {
+  const item: DrlActivity = {
+    ...input,
+    id: input.id ?? crypto.randomUUID(),
+    updatedAt: new Date().toISOString(),
+    dirty: true,
+  };
+  await db.drlActivities.put(item);
+  return item;
+}
+
+export async function softDeleteDrlActivityLocal(id: string): Promise<void> {
+  const now = new Date().toISOString();
+  await db.drlActivities.update(id, {
+    deletedAt: now,
+    updatedAt: now,
+    dirty: true,
+  });
 }
