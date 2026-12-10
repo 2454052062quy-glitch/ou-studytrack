@@ -218,6 +218,8 @@ function syncLmsToGcalAndSupabase_(cfg) {
     // 1B. Upsert into Supabase (preserving user's status & progress!)
     var existingTask = supaByExtId[externalId];
     if (!existingTask) {
+      // Các bài cũ đã quá hạn > 1 giờ lúc đồng bộ lần đầu tự đánh dấu "done" để tránh báo rác
+      var isHistoricalPast = dueDate.getTime() < Date.now() - 3600000;
       supabaseRequest_(cfg, 'POST', '/rest/v1/tasks', {
         user_id: cfg.supabaseUserId,
         external_id: externalId,
@@ -225,8 +227,8 @@ function syncLmsToGcalAndSupabase_(cfg) {
         description: ev.description,
         course_code: ev.courseCode,
         source: 'lms',
-        status: 'todo',
-        progress: 0,
+        status: isHistoricalPast ? 'done' : 'todo',
+        progress: isHistoricalPast ? 100 : 0,
         priority: 'high',
         due_at: ev.dueAt,
         source_url: ev.url || null,
@@ -238,7 +240,7 @@ function syncLmsToGcalAndSupabase_(cfg) {
       created++;
 
       // Chỉ bắn cảnh báo ngay cho deadline chưa quá hạn
-      if (dueDate.getTime() > Date.now() - 3600000) {
+      if (!isHistoricalPast) {
         alerts++;
         notifyAllChannels_(cfg, {
           title: '📌 Deadline LMS mới' + (ev.courseCode ? ' (' + ev.courseCode + ')' : ''),

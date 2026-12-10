@@ -6,6 +6,7 @@ import {
   DEFAULT_APP_SETTINGS,
   ensureDefaultSettings,
   importSemesterSessionsLocal,
+  markOverdueTasksDoneLocal,
   saveTaskLocal,
   softDeleteTaskLocal,
   toggleTaskDoneLocal,
@@ -149,6 +150,14 @@ export function App() {
     if (navigator.onLine) void syncWithCloud();
   };
 
+  const handleMarkOverdueDone = async () => {
+    const count = await markOverdueTasksDoneLocal(now);
+    if (count > 0) {
+      showToast(`Đã đánh dấu Hoàn thành cho ${count} bài quá hạn!`);
+      if (navigator.onLine) void syncWithCloud();
+    }
+  };
+
   const handleConfirmExcelImport = async (
     result: ParsedOuExcelResult,
     preset: CampusPresetId,
@@ -229,6 +238,7 @@ export function App() {
               setTaskModalOpen(true);
             }}
             onDeleteTask={(id) => void handleDeleteTask(id)}
+            onMarkOverdueDone={() => void handleMarkOverdueDone()}
           />
         )}
 

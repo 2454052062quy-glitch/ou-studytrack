@@ -181,6 +181,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const prev = existingMap.get(externalId);
 
       if (!prev) {
+        const isHistoricalPast = new Date(ev.dueAt).getTime() < Date.now() - 3600000;
         const { error } = await admin.from('tasks').insert({
           user_id: user.id,
           external_id: externalId,
@@ -188,8 +189,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           description: ev.description,
           course_code: ev.courseCode,
           source: 'lms',
-          status: 'todo',
-          progress: 0,
+          status: isHistoricalPast ? 'done' : 'todo',
+          progress: isHistoricalPast ? 100 : 0,
           priority: 'high',
           due_at: ev.dueAt,
           source_url: ev.url ?? null,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Plus, Search } from 'lucide-react';
+import { CheckCheck, Download, Plus, Search } from 'lucide-react';
 import type { TaskItem, TaskSource } from '../types/models';
 import { TaskCard } from '../components/TaskCard';
 import { downloadTextFile, exportTasksToIcs } from '../lib/icsExporter';
@@ -12,6 +12,7 @@ interface TasksPageProps {
   onProgressChange: (id: string, progress: number) => void;
   onEditTask: (task: TaskItem) => void;
   onDeleteTask: (id: string) => void;
+  onMarkOverdueDone: () => void;
 }
 
 type StatusFilter = 'open' | 'all' | 'todo' | 'in_progress' | 'done';
@@ -24,6 +25,7 @@ export function TasksPage({
   onProgressChange,
   onEditTask,
   onDeleteTask,
+  onMarkOverdueDone,
 }: TasksPageProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
   const [sourceFilter, setSourceFilter] = useState<'all' | TaskSource>('all');
@@ -32,6 +34,14 @@ export function TasksPage({
   const activeTasks = useMemo(
     () => tasks.filter((t) => !t.deletedAt),
     [tasks],
+  );
+
+  const overdueCount = useMemo(
+    () =>
+      activeTasks.filter(
+        (t) => t.status !== 'done' && new Date(t.dueAt).getTime() < now.getTime(),
+      ).length,
+    [activeTasks, now],
   );
 
   const filtered = useMemo(() => {
@@ -165,6 +175,23 @@ export function TasksPage({
           </div>
         </div>
       </div>
+
+      {/* Quick cleanup bar for past LMS/overdue tasks */}
+      {overdueCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs">
+          <span className="text-amber-200">
+            Có <strong>{overdueCount}</strong> task đã qua hạn (nếu là bài cũ từ LMS bạn đã nộp rồi, có thể đánh dấu xong nhanh).
+          </span>
+          <button
+            type="button"
+            onClick={onMarkOverdueDone}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shrink-0"
+          >
+            <CheckCheck className="w-3.5 h-3.5" />
+            Đánh dấu {overdueCount} bài quá hạn là Xong
+          </button>
+        </div>
+      )}
 
       {/* Task List */}
       {filtered.length === 0 ? (

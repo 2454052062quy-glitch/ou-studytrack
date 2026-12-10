@@ -101,6 +101,33 @@ export async function softDeleteTaskLocal(id: string): Promise<void> {
   });
 }
 
+export async function markOverdueTasksDoneLocal(now: Date = new Date()): Promise<number> {
+  const nowMs = now.getTime();
+  const nowIso = now.toISOString();
+  const overdue = await db.tasks
+    .filter(
+      (t) =>
+        !t.deletedAt &&
+        t.status !== 'done' &&
+        new Date(t.dueAt).getTime() < nowMs,
+    )
+    .toArray();
+
+  if (overdue.length === 0) return 0;
+
+  await db.tasks.bulkPut(
+    overdue.map((t) => ({
+      ...t,
+      status: 'done' as const,
+      progress: 100,
+      updatedAt: nowIso,
+      dirty: true,
+    })),
+  );
+
+  return overdue.length;
+}
+
 /**
  * Replaces a semester's class sessions locally, marking old ones deleted for GCal cleanup
  * and new ones pending for Google Calendar sync via Apps Script.

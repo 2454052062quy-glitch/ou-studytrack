@@ -144,3 +144,22 @@ create policy "Owner full access on user_settings"
   on public.user_settings for all
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- ============================================================================
+-- Explicit Grants (đảm bảo service_role & authenticated luôn đủ quyền trên Supabase mới)
+-- ============================================================================
+grant usage on schema public to anon, authenticated, service_role;
+grant all on table
+  public.tasks,
+  public.class_sessions,
+  public.push_subscriptions,
+  public.sync_logs,
+  public.user_settings
+to service_role;
+grant select, insert, update, delete on table
+  public.tasks,
+  public.class_sessions,
+  public.push_subscriptions,
+  public.user_settings
+to authenticated;
+grant select on table public.sync_logs to authenticated;
