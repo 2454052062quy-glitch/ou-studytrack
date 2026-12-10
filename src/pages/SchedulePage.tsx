@@ -7,27 +7,64 @@ import {
   ChevronRight,
   Clock,
   Download,
+  ExternalLink,
   FileSpreadsheet,
+  LayoutGrid,
+  Link2,
+  List,
+  Pencil,
   Wifi,
 } from 'lucide-react';
-import type { ClassSession } from '../types/models';
+import type {
+  CampusPresetId,
+  ClassSession,
+  CustomScheduleHours,
+} from '../types/models';
 import {
   formatDateShortVN,
   formatTimeHHMM,
   getWeekDates,
   toLocalDateKey,
 } from '../lib/dateUtils';
+import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import { downloadTextFile, exportScheduleToIcs } from '../lib/icsExporter';
 
 interface SchedulePageProps {
   sessions: ClassSession[];
+  campusPreset: CampusPresetId;
+  customHours: CustomScheduleHours;
+  semesterKey: string;
+  courseLinks: Record<string, string>;
   onOpenImport: () => void;
+  onEditCourseLink: (courseCode: string, courseName: string) => void;
 }
 
-export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
+function getDefaultLmsUrl(semesterKey: string): string {
+  const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
+  return `https://lms.ou.edu.vn/${shortSem}/`;
+}
+
+function formatRoomDisplay(room: string, isOnline: boolean): string {
+  if (isOnline) return room || 'Học trực tuyến (LMS)';
+  if (room.startsWith('NB.')) return `${room} (CS Nhà Bè)`;
+  return room || 'Chưa xếp phòng';
+}
+
+export function SchedulePage({
+  sessions,
+  campusPreset,
+  customHours,
+  semesterKey,
+  courseLinks,
+  onOpenImport,
+  onEditCourseLink,
+}: SchedulePageProps) {
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
-  const [viewMode, setViewMode] = useState<'week' | 'courses'>('week');
+  const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
+  const [showEvening, setShowEvening] = useState<boolean>(false);
+
+  const defaultLmsUrl = useMemo(() => getDefaultLmsUrl(semesterKey), [semesterKey]);
 
   const activeSessions = useMemo(
     () => sessions.filter((s) => !s.deletedAt),
@@ -54,7 +91,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
       map.set(s.date, list);
     }
     for (const list of map.values()) {
-      list.sort((a, b) => a.startAt.localeCompare(b.startAt));
+      list.sort((a, b) => a.startPeriod - b.startPeriod || a.startAt.localeCompare(b.startAt));
     }
     return map;
   }, [filteredSessions]);
@@ -67,6 +104,53 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
       ),
     [weekInfo, sessionsByDate],
   );
+
+  const maxPeriod = showEvening ? 16 : 11;
+  const periodNumbers = useMemo(
+    () => Array.from({ length: maxPeriod }, (_, i) => i + 1),
+    [maxPeriod],
+  );
+
+  const periodStartLabels = useMemo(() => {
+    const map: Record<number, string> = {};
+    for (let p = 1; p <= 16; p++) {
+      map[p] = resolvePeriodTimeRange(p, 1, campusPreset, customHours).start;
+    }
+    return map;
+  }, [campusPreset, customHours]);
+
+  // Precompute grid cell occupancy for each day (for clean rowSpan rendering)
+  const gridOccupancy = useMemo(() => {
+    const cellMap = new Map<
+      string,
+      { type: 'start'; sessions: ClassSession[]; rowSpan: number } | { type: 'covered' }
+    >();
+
+    for (const day of weekInfo.days) {
+      const daySessions = sessionsByDate.get(day.dateKey) ?? [];
+      const covered = new Set<number>();
+
+      for (const s of daySessions) {
+        if (s.startPeriod > maxPeriod) continue;
+        const span = Math.min(s.periodCount, maxPeriod - s.startPeriod + 1);
+        const startKey = `${day.dateKey}|${s.startPeriod}`;
+        const existing = cellMap.get(startKey);
+
+        if (existing && existing.type === 'start') {
+          existing.sessions.push(s);
+          existing.rowSpan = Math.max(existing.rowSpan, span);
+        } else if (!covered.has(s.startPeriod)) {
+          cellMap.set(startKey, { type: 'start', sessions: [s], rowSpan: span });
+        }
+
+        for (let p = s.startPeriod + 1; p < s.startPeriod + span; p++) {
+          covered.add(p);
+          cellMap.set(`${day.dateKey}|${p}`, { type: 'covered' });
+        }
+      }
+    }
+    return cellMap;
+  }, [weekInfo.days, sessionsByDate, maxPeriod]);
 
   const courseGroups = useMemo(() => {
     const map = new Map<
@@ -130,13 +214,24 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
     (s) => s.gcalSyncStatus === 'pending',
   ).length;
 
+  const getOnlineLink = (courseCode: string) =>
+    courseLinks[courseCode]?.trim() || defaultLmsUrl;
+
+  const hasCustomOnlineLink = (courseCode: string) =>
+    Boolean(courseLinks[courseCode]?.trim());
+
+  const weekStartFull = `${weekInfo.days[0].shortDate}/${weekInfo.monday.getFullYear()}`;
+  const sundayDate = new Date(weekInfo.monday);
+  sundayDate.setDate(weekInfo.monday.getDate() + 6);
+  const weekEndFull = `${weekInfo.days[6].shortDate}/${sundayDate.getFullYear()}`;
+
   return (
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
-            Thời khóa biểu (TKB OU)
+            Thời khóa biểu dạng tuần (OU)
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {activeSessions.length > 0
@@ -176,14 +271,27 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
         <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
             type="button"
-            onClick={() => setViewMode('week')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              viewMode === 'week'
+            onClick={() => setViewMode('grid')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              viewMode === 'grid'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Theo tuần
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Lưới tuần
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('cards')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              viewMode === 'cards'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <List className="w-3.5 h-3.5" />
+            Theo ngày
           </button>
           <button
             type="button"
@@ -198,21 +306,35 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {(['all', 'offline', 'online'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setModeFilter(m)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                modeFilter === m
-                  ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {m === 'all' ? 'Tất cả' : m === 'online' ? 'Online' : 'Tại phòng'}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {viewMode === 'grid' && (
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showEvening}
+                onChange={(e) => setShowEvening(e.target.checked)}
+                className="rounded accent-sky-600"
+              />
+              Thời khóa biểu tối
+            </label>
+          )}
+
+          <div className="flex items-center gap-1">
+            {(['all', 'offline', 'online'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setModeFilter(m)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  modeFilter === m
+                    ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {m === 'all' ? 'Tất cả' : m === 'online' ? 'Online' : 'Tại phòng'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -234,9 +356,270 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
             Import file TKB (.xlsx)
           </button>
         </div>
-      ) : viewMode === 'week' ? (
+      ) : viewMode === 'grid' ? (
+        /* VIEW 1: AUTHENTIC OU WEEKLY TIMETABLE MATRIX */
+        <div className="space-y-3">
+          {/* Week Banner + Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => shiftWeek(-1)}
+                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Tuần trước"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm font-bold text-white">
+                Tuần [từ {weekStartFull} đến {weekEndFull}]
+              </div>
+              <button
+                type="button"
+                onClick={() => shiftWeek(1)}
+                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                aria-label="Tuần sau"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnchorDate(new Date())}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+              >
+                Hôm nay
+              </button>
+              {weekSessionCount === 0 && (
+                <button
+                  type="button"
+                  onClick={jumpToNearestSessionWeek}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                >
+                  Tới tuần có lịch
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded ou-slot-morning inline-block" /> Sáng
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded ou-slot-afternoon inline-block" /> Chiều
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded ou-slot-online inline-block" /> Online (có link)
+              </span>
+            </div>
+          </div>
+
+          {/* OU Timetable Grid Table */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
+            <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 bg-slate-950/70">
+                  <th className="w-16 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => shiftWeek(-1)}
+                      className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                      aria-label="Tuần trước"
+                    >
+                      <ChevronLeft className="w-4 h-4 mx-auto" />
+                    </button>
+                  </th>
+                  {weekInfo.days.map((day) => (
+                    <th
+                      key={day.dateKey}
+                      className={`py-2.5 px-1.5 text-center border-r border-slate-800 ${
+                        day.isToday ? 'bg-sky-500/15 text-sky-300' : 'text-slate-200'
+                      }`}
+                    >
+                      <div className="font-bold">
+                        {day.dayOfWeek === 8 ? 'Chủ Nhật' : `Thứ ${day.dayOfWeek}`}
+                      </div>
+                      <div className="text-[11px] font-normal text-slate-400">
+                        ({day.shortDate})
+                      </div>
+                    </th>
+                  ))}
+                  <th className="w-16 py-2.5 px-1 text-center font-bold text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => shiftWeek(1)}
+                      className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                      aria-label="Tuần sau"
+                    >
+                      <ChevronRight className="w-4 h-4 mx-auto" />
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {periodNumbers.map((period) => (
+                  <tr
+                    key={period}
+                    className={`border-b border-slate-800/70 ${
+                      period === 6 ? 'bg-slate-950/40' : ''
+                    }`}
+                  >
+                    {/* Left Period Label (OU Blue style) */}
+                    <td className="ou-period-cell bg-sky-600 text-white font-semibold text-center py-2 px-1 border-r border-slate-800/60 select-none text-[11px]">
+                      Tiết {period}
+                    </td>
+
+                    {/* 7 Day Columns */}
+                    {weekInfo.days.map((day) => {
+                      const key = `${day.dateKey}|${period}`;
+                      const cell = gridOccupancy.get(key);
+
+                      if (cell?.type === 'covered') {
+                        return null;
+                      }
+
+                      if (!cell) {
+                        return (
+                          <td
+                            key={key}
+                            className={`h-9 border-r border-slate-800/50 ${
+                              day.isToday ? 'bg-sky-500/[0.04]' : ''
+                            }`}
+                          />
+                        );
+                      }
+
+                      return (
+                        <td
+                          key={key}
+                          rowSpan={cell.rowSpan}
+                          className={`p-1 align-top border-r border-slate-800/50 ${
+                            day.isToday ? 'bg-sky-500/[0.04]' : ''
+                          }`}
+                        >
+                          <div className="h-full flex flex-col gap-1">
+                            {cell.sessions.map((s) => {
+                              const slotClass = s.isOnline
+                                ? 'ou-slot-online'
+                                : s.startPeriod < 7
+                                  ? 'ou-slot-morning'
+                                  : 'ou-slot-afternoon';
+                              const onlineUrl = getOnlineLink(s.courseCode);
+                              const customSet = hasCustomOnlineLink(s.courseCode);
+
+                              return (
+                                <div
+                                  key={s.id}
+                                  className={`flex-1 rounded-lg p-2 flex flex-col justify-between gap-1.5 text-[11px] leading-snug ${slotClass}`}
+                                >
+                                  <div className="space-y-0.5">
+                                    <div className="font-bold text-slate-100">
+                                      {s.courseName}{' '}
+                                      <span className="font-mono font-semibold opacity-80">
+                                        ({s.courseCode})
+                                      </span>
+                                    </div>
+                                    {s.groupCode && (
+                                      <div className="text-slate-300">
+                                        <span className="font-semibold">Nhóm:</span> {s.groupCode}
+                                      </div>
+                                    )}
+                                    <div className="text-slate-200">
+                                      <span className="font-semibold">Phòng:</span>{' '}
+                                      <span className="font-semibold">
+                                        {formatRoomDisplay(s.room, s.isOnline)}
+                                      </span>
+                                    </div>
+                                    {s.lecturer && (
+                                      <div className="text-slate-300">
+                                        <span className="font-semibold">GV:</span> {s.lecturer}
+                                      </div>
+                                    )}
+                                    <div className="inline-flex items-center gap-1 font-mono font-semibold text-slate-200 pt-0.5">
+                                      <Clock className="w-3 h-3 shrink-0" />
+                                      {formatTimeHHMM(s.startAt)} → {formatTimeHHMM(s.endAt)}
+                                    </div>
+                                  </div>
+
+                                  {s.isOnline && (
+                                    <div className="flex items-center gap-1 pt-1 border-t border-cyan-500/25">
+                                      <a
+                                        href={onlineUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition"
+                                      >
+                                        <Wifi className="w-3 h-3" />
+                                        {customSet ? 'Vào lớp Online' : 'Mở LMS Online'}
+                                        <ExternalLink className="w-2.5 h-2.5" />
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onEditCourseLink(s.courseCode, s.courseName)
+                                        }
+                                        title="Gắn / sửa link Meet, Zoom, Teams"
+                                        className="p-1 rounded-md bg-slate-900/70 hover:bg-slate-800 text-slate-200 border border-slate-700/60 cursor-pointer"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      );
+                    })}
+
+                    {/* Right Time Column (OU Blue style, matches selected Campus Preset!) */}
+                    <td className="ou-period-cell bg-sky-600 text-white font-mono font-semibold text-center py-2 px-1 select-none text-[11px]">
+                      {periodStartLabels[period]}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+
+              <tfoot>
+                <tr className="border-t border-slate-800 bg-slate-950/70">
+                  <th className="py-2 text-center text-slate-400 border-r border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => shiftWeek(-1)}
+                      className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                      aria-label="Tuần trước"
+                    >
+                      <ChevronLeft className="w-4 h-4 mx-auto" />
+                    </button>
+                  </th>
+                  {weekInfo.days.map((day) => (
+                    <th
+                      key={`foot-${day.dateKey}`}
+                      className={`py-2 px-1 text-center border-r border-slate-800 text-[11px] ${
+                        day.isToday ? 'text-sky-400 font-bold' : 'text-slate-400 font-medium'
+                      }`}
+                    >
+                      {day.dayOfWeek === 8 ? 'Chủ Nhật' : `Thứ ${day.dayOfWeek}`} ({day.shortDate})
+                    </th>
+                  ))}
+                  <th className="py-2 text-center text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => shiftWeek(1)}
+                      className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                      aria-label="Tuần sau"
+                    >
+                      <ChevronRight className="w-4 h-4 mx-auto" />
+                    </button>
+                  </th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      ) : viewMode === 'cards' ? (
+        /* VIEW 2: COMPACT DAILY CARDS (MOBILE-FRIENDLY) */
         <div className="space-y-4">
-          {/* Week navigation */}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -249,8 +632,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
 
             <div className="text-center">
               <div className="text-sm font-bold text-white">
-                {weekInfo.days[0].shortDate} – {weekInfo.days[6].shortDate}/
-                {weekInfo.monday.getFullYear()}
+                {weekStartFull} – {weekEndFull}
               </div>
               <div className="flex items-center justify-center gap-2 mt-0.5">
                 <button
@@ -285,7 +667,6 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
             </button>
           </div>
 
-          {/* 7-day stacked / responsive grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {weekInfo.days.map((day) => {
               const daySessions = sessionsByDate.get(day.dateKey) ?? [];
@@ -303,7 +684,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
                       <span
                         className={`px-2 py-0.5 rounded-md text-xs font-bold ${
                           day.isToday
-                            ? 'bg-sky-500 text-slate-950'
+                            ? 'bg-sky-600 text-white'
                             : 'bg-slate-800 text-slate-300'
                         }`}
                       >
@@ -330,7 +711,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
                       {daySessions.map((s) => (
                         <div
                           key={s.id}
-                          className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-1.5"
+                          className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
@@ -345,7 +726,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
                               ) : (
                                 <Building2 className="w-3 h-3" />
                               )}
-                              {s.isOnline ? `ONLINE • ${s.room}` : s.room}
+                              {formatRoomDisplay(s.room, s.isOnline)}
                             </span>
 
                             <span className="font-mono text-xs font-semibold text-sky-300">
@@ -359,25 +740,44 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
 
                           <div className="flex items-center justify-between text-[11px] text-slate-400">
                             <span>
-                              {s.courseCode} • Tiết {s.startPeriod}–
+                              {s.courseCode} • Nhóm {s.groupCode || '—'} • Tiết {s.startPeriod}–
                               {s.startPeriod + s.periodCount - 1} • GV: {s.lecturer || '—'}
                             </span>
                             {s.gcalSyncStatus === 'synced' ? (
-                              <span
-                                title="Đã đồng bộ Google Calendar"
-                                className="inline-flex items-center gap-1 text-emerald-400"
-                              >
+                              <span className="inline-flex items-center gap-1 text-emerald-400">
                                 <CheckCircle2 className="w-3 h-3" /> GCal
                               </span>
                             ) : (
-                              <span
-                                title="Chờ Apps Script đồng bộ lên Google Calendar"
-                                className="inline-flex items-center gap-1 text-slate-500"
-                              >
+                              <span className="inline-flex items-center gap-1 text-slate-500">
                                 <Clock className="w-3 h-3" /> Chờ GCal
                               </span>
                             )}
                           </div>
+
+                          {s.isOnline && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <a
+                                href={getOnlineLink(s.courseCode)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white"
+                              >
+                                <Wifi className="w-3.5 h-3.5" />
+                                {hasCustomOnlineLink(s.courseCode)
+                                  ? 'Vào lớp Online'
+                                  : 'Mở LMS lớp học'}
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => onEditCourseLink(s.courseCode, s.courseName)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                {hasCustomOnlineLink(s.courseCode) ? 'Sửa link' : 'Gắn link Meet'}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -388,7 +788,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
           </div>
         </div>
       ) : (
-        /* Courses Overview */
+        /* VIEW 3: COURSES OVERVIEW */
         <div className="space-y-3">
           {courseGroups.map((course) => {
             const sorted = [...course.sessions].sort((a, b) =>
@@ -396,6 +796,8 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
             );
             const onlineCnt = sorted.filter((s) => s.isOnline).length;
             const offlineCnt = sorted.length - onlineCnt;
+            const hasLink = hasCustomOnlineLink(course.courseCode);
+
             return (
               <div
                 key={course.courseCode}
@@ -413,11 +815,31 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
                       Giảng viên: {course.lecturer || 'Đang cập nhật'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 text-xs">
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
                     {onlineCnt > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 font-medium">
-                        {onlineCnt} Online
-                      </span>
+                      <>
+                        <a
+                          href={getOnlineLink(course.courseCode)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold"
+                        >
+                          <Wifi className="w-3.5 h-3.5" />
+                          {hasLink ? 'Vào Online' : 'Mở LMS'}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onEditCourseLink(course.courseCode, course.courseName)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          {hasLink ? 'Sửa link' : 'Gắn link Online'}
+                        </button>
+                      </>
                     )}
                     {offlineCnt > 0 && (
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium">
@@ -437,7 +859,7 @@ export function SchedulePage({ sessions, onOpenImport }: SchedulePageProps) {
                           : 'bg-slate-950 text-slate-300 border border-slate-800'
                       }`}
                     >
-                      T{s.dayOfWeek} {formatDateShortVN(s.date)} ({formatTimeHHMM(s.startAt)})
+                      T{s.dayOfWeek} {formatDateShortVN(s.date)} • {s.room} ({formatTimeHHMM(s.startAt)})
                     </span>
                   ))}
                 </div>

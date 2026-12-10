@@ -8,12 +8,15 @@ import {
   EyeOff,
   Link2,
   LogOut,
+  Monitor,
+  Moon,
   RefreshCw,
   Save,
   Send,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type {
@@ -180,6 +183,43 @@ export function SettingsPage({
           Quản lý khung giờ cơ sở OU, bật Push Notification cho Mac &amp; iPhone, và kết nối Cloud Sync 24/7.
         </p>
       </div>
+
+      {/* 0. Appearance Theme Selector (Light / Dark / System) */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
+        <div className="flex items-center gap-2">
+          <Sun className="w-5 h-5 text-amber-400" />
+          <h3 className="text-base font-bold text-white">Giao diện hiển thị (Sáng / Tối)</h3>
+        </div>
+        <div className="grid grid-cols-3 gap-2.5">
+          {(
+            [
+              ['light', 'Sáng', 'Nền trắng sắc nét', Sun],
+              ['dark', 'Tối', 'Dịu mắt ban đêm', Moon],
+              ['system', 'Theo máy', 'Tự đổi theo Mac/iOS', Monitor],
+            ] as const
+          ).map(([mode, label, desc, Icon]) => {
+            const active = (settings.theme ?? 'dark') === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => void onUpdateSettings({ theme: mode })}
+                className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                  active
+                    ? 'bg-sky-500/15 border-sky-500/50 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <Icon className="w-4 h-4 text-sky-400" />
+                  {label}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1">{desc}</div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 1. Campus Time Preset */}
       <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">

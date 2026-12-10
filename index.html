@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -16,6 +16,23 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>OU StudyTrack — Lịch học & Deadline</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('ou-track-theme') || 'dark';
+          var eff =
+            saved === 'system'
+              ? window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark'
+              : saved;
+          document.documentElement.dataset.theme = eff;
+          document.documentElement.style.colorScheme = eff;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', eff === 'light' ? '#ffffff' : '#0f172a');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-sky-500/30">
     <div id="root"></div>

@@ -6,8 +6,10 @@ import {
   CloudOff,
   GraduationCap,
   LayoutDashboard,
+  Moon,
   RefreshCw,
   Settings,
+  Sun,
   Wifi,
 } from 'lucide-react';
 
@@ -16,6 +18,8 @@ export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'se
 interface LayoutProps {
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
+  effectiveTheme: 'light' | 'dark';
+  onToggleTheme: () => void;
   isOnline: boolean;
   isSyncing: boolean;
   dirtyCount: number;
@@ -44,6 +48,8 @@ const MOBILE_BOTTOM_ITEMS: { id: NavTab; shortLabel: string; icon: typeof Layout
 export function Layout({
   activeTab,
   onChangeTab,
+  effectiveTheme,
+  onToggleTheme,
   isOnline,
   isSyncing,
   dirtyCount,
@@ -55,16 +61,32 @@ export function Layout({
     <div className="min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Desktop Sidebar (Mac) */}
       <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 border-r border-slate-800/80 bg-slate-900/70 backdrop-blur-xl">
-        <div className="p-5 flex items-center gap-3 border-b border-slate-800/70">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
-            <CheckSquare className="w-5 h-5 text-white" />
+        <div className="p-5 flex items-center justify-between gap-2 border-b border-slate-800/70">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
+              <CheckSquare className="w-5 h-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-bold text-base tracking-tight text-white truncate">
+                OU StudyTrack
+              </h1>
+              <p className="text-xs text-slate-400 truncate">TKB • LMS • GPA • ĐRL</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="font-bold text-base tracking-tight text-white truncate">
-              OU StudyTrack
-            </h1>
-            <p className="text-xs text-slate-400 truncate">TKB • LMS • GPA • ĐRL</p>
-          </div>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={effectiveTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+            aria-label="Đổi giao diện Sáng / Tối"
+            className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
+          >
+            {effectiveTheme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-indigo-400" />
+            )}
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -144,6 +166,18 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Đổi giao diện Sáng / Tối"
+              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95"
+            >
+              {effectiveTheme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-indigo-400" />
+              )}
+            </button>
             <button
               type="button"
               onClick={onSyncNow}

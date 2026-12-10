@@ -3,6 +3,7 @@ export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type CampusPresetId = 'nha_be' | 'ly_thuong_kiet' | 'custom';
 export type GCalSyncStatus = 'pending' | 'synced' | 'deleted';
+export type ThemeMode = 'dark' | 'light' | 'system';
 
 export interface CustomScheduleHours {
   morningStart: string; // HH:mm (Tiết 1)
@@ -73,6 +74,8 @@ export interface AppSettings {
   semesterKey: string;
   alertEmailLabel: string;
   lmsIcsUrl?: string;
+  courseLinks?: Record<string, string>; // courseCode -> Meet/Teams/Zoom/LMS URL
+  theme?: ThemeMode;
   settingsDirty?: boolean;
   lastSyncedAt?: string | null;
   pushEnabled: boolean;

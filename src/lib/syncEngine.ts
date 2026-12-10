@@ -286,40 +286,58 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key)
+    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key, online course links)
     const localSettings = await ensureDefaultSettings();
     if (localSettings.settingsDirty) {
+      const basePayload = {
+        user_id: user.id,
+        lms_ics_url: (localSettings.lmsIcsUrl ?? '').trim(),
+        campus_preset: localSettings.campusPreset,
+        semester_key: localSettings.semesterKey,
+        updated_at: new Date().toISOString(),
+      };
       const { error: settingsPushErr } = await supabase
         .from('user_settings')
         .upsert(
-          {
-            user_id: user.id,
-            lms_ics_url: (localSettings.lmsIcsUrl ?? '').trim(),
-            campus_preset: localSettings.campusPreset,
-            semester_key: localSettings.semesterKey,
-            updated_at: new Date().toISOString(),
-          },
+          { ...basePayload, course_links: localSettings.courseLinks ?? {} },
           { onConflict: 'user_id' },
         );
       if (!settingsPushErr) {
         await updateSettings({ settingsDirty: false });
+      } else {
+        // Fallback if course_links column hasn't been added on Supabase yet
+        const { error: fallbackErr } = await supabase
+          .from('user_settings')
+          .upsert(basePayload, { onConflict: 'user_id' });
+        if (!fallbackErr) await updateSettings({ settingsDirty: false });
       }
     } else {
       const { data: remoteSettings } = await supabase
         .from('user_settings')
-        .select('lms_ics_url')
+        .select('*')
         .eq('user_id', user.id)
         .maybeSingle();
-      if (
-        remoteSettings &&
-        typeof remoteSettings.lms_ics_url === 'string' &&
-        remoteSettings.lms_ics_url.trim() &&
-        remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
-      ) {
-        await updateSettings({
-          lmsIcsUrl: remoteSettings.lms_ics_url.trim(),
-          settingsDirty: false,
-        });
+      if (remoteSettings) {
+        const patch: Partial<typeof localSettings> = {};
+        if (
+          typeof remoteSettings.lms_ics_url === 'string' &&
+          remoteSettings.lms_ics_url.trim() &&
+          remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
+        ) {
+          patch.lmsIcsUrl = remoteSettings.lms_ics_url.trim();
+        }
+        if (
+          remoteSettings.course_links &&
+          typeof remoteSettings.course_links === 'object'
+        ) {
+          patch.courseLinks = {
+            ...(remoteSettings.course_links as Record<string, string>),
+            ...(localSettings.courseLinks ?? {}),
+          };
+        }
+        if (Object.keys(patch).length > 0) {
+          await updateSettings({ ...patch, settingsDirty: false });
+        }
       }
     }
 

@@ -52,6 +52,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   semesterKey: '20261',
   alertEmailLabel: 'Gmail cá nhân',
   lmsIcsUrl: '',
+  courseLinks: {},
+  theme: 'dark',
   settingsDirty: false,
   lastSyncedAt: null,
   pushEnabled: false,

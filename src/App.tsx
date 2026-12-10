@@ -29,6 +29,7 @@ import type {
 } from './types/models';
 import { getCurrentUser } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
+import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
@@ -41,6 +42,7 @@ import { ExcelImportModal } from './components/ExcelImportModal';
 import { TranscriptImportModal } from './components/TranscriptImportModal';
 import { DrlImportModal } from './components/DrlImportModal';
 import { DrlEventModal } from './components/DrlEventModal';
+import { CourseLinkModal } from './components/CourseLinkModal';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -58,6 +60,13 @@ export function App() {
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
   const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
+  const [editingCourseLink, setEditingCourseLink] = useState<{
+    courseCode: string;
+    courseName: string;
+  } | null>(null);
+  const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() =>
+    resolveEffectiveTheme(getSavedThemeMode()),
+  );
 
   const tasks = useLiveQuery(() => db.tasks.toArray(), [], [] as TaskItem[]);
   const sessions = useLiveQuery(() => db.classSessions.toArray(), [], []);
@@ -71,6 +80,39 @@ export function App() {
   );
   const settingsRecord = useLiveQuery(() => db.settings.get('default'));
   const settings: AppSettings = settingsRecord ?? DEFAULT_APP_SETTINGS;
+  const themeMode = settings.theme ?? getSavedThemeMode();
+
+  // Apply Light / Dark / System theme reactively & watch OS color scheme changes
+  useEffect(() => {
+    setEffectiveTheme(applyThemeMode(themeMode));
+    if (themeMode !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = () => setEffectiveTheme(applyThemeMode('system'));
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [themeMode]);
+
+  const handleToggleTheme = async () => {
+    const next = effectiveTheme === 'dark' ? 'light' : 'dark';
+    setEffectiveTheme(applyThemeMode(next));
+    await updateSettings({ theme: next });
+  };
+
+  const handleSaveCourseLink = async (courseCode: string, url: string) => {
+    const nextLinks = { ...(settings.courseLinks ?? {}) };
+    if (url.trim()) {
+      nextLinks[courseCode] = url.trim();
+    } else {
+      delete nextLinks[courseCode];
+    }
+    await updateSettings({ courseLinks: nextLinks, settingsDirty: true });
+    showToast(
+      url.trim()
+        ? `Đã gắn link lớp Online cho ${courseCode}!`
+        : `Đã xóa link riêng của ${courseCode} (dùng mặc định LMS OU).`,
+    );
+    if (navigator.onLine) void syncWithCloud();
+  };
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -290,6 +332,8 @@ export function App() {
       <Layout
         activeTab={activeTab}
         onChangeTab={setActiveTab}
+        effectiveTheme={effectiveTheme}
+        onToggleTheme={() => void handleToggleTheme()}
         isOnline={isOnline}
         isSyncing={isSyncing}
         dirtyCount={dirtyCount}
@@ -301,6 +345,8 @@ export function App() {
             now={now}
             sessions={sessions}
             tasks={tasks}
+            semesterKey={settings.semesterKey || '20261'}
+            courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
             onAddTask={() => {
               setEditingTask(null);
@@ -309,6 +355,9 @@ export function App() {
             onOpenImport={() => setImportModalOpen(true)}
             onGoSchedule={() => setActiveTab('schedule')}
             onGoTasks={() => setActiveTab('tasks')}
+            onEditCourseLink={(courseCode, courseName) =>
+              setEditingCourseLink({ courseCode, courseName })
+            }
             onToggleTaskDone={(t) => void handleToggleDone(t)}
             onTaskProgressChange={(id, p) => void handleProgressChange(id, p)}
             onEditTask={(t) => {
@@ -322,7 +371,14 @@ export function App() {
         {activeTab === 'schedule' && (
           <SchedulePage
             sessions={sessions}
+            campusPreset={settings.campusPreset}
+            customHours={settings.customHours}
+            semesterKey={settings.semesterKey || '20261'}
+            courseLinks={settings.courseLinks ?? {}}
             onOpenImport={() => setImportModalOpen(true)}
+            onEditCourseLink={(courseCode, courseName) =>
+              setEditingCourseLink({ courseCode, courseName })
+            }
           />
         )}
 
@@ -422,6 +478,21 @@ export function App() {
           initialStatus={drlEventModalStatus}
           onSave={handleSaveDrlEvent}
           onClose={() => setDrlEventModalStatus(null)}
+        />
+      )}
+
+      {editingCourseLink && (
+        <CourseLinkModal
+          courseCode={editingCourseLink.courseCode}
+          courseName={editingCourseLink.courseName}
+          currentUrl={(settings.courseLinks ?? {})[editingCourseLink.courseCode] ?? ''}
+          defaultLmsUrl={`https://lms.ou.edu.vn/${
+            (settings.semesterKey || '20261').length === 5
+              ? (settings.semesterKey || '20261').slice(2)
+              : settings.semesterKey || '261'
+          }/`}
+          onSave={handleSaveCourseLink}
+          onClose={() => setEditingCourseLink(null)}
         />
       )}
 

@@ -5,10 +5,139 @@
   body,
   #root {
     min-height: 100dvh;
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--color-slate-950);
+    color: var(--color-slate-100);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    transition: background-color 0.18s ease, color 0.18s ease;
   }
+}
+
+/* ============================================================================
+   High-contrast Light Theme (overrides Tailwind v4 color tokens cleanly)
+   ============================================================================ */
+html[data-theme="light"] {
+  /* Inverted Slate Neutrals: soft cool page canvas + crisp white cards */
+  --color-slate-950: #f1f5f9;
+  --color-slate-900: #ffffff;
+  --color-slate-800: #e2e8f0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-600: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+
+  /* Deepen bright dark-mode accent text shades for WCAG AA+ readability on white */
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  --color-sky-950: #e0f2fe;
+
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+
+  --color-cyan-200: #155e75;
+  --color-cyan-300: #0e7490;
+  --color-cyan-400: #0891b2;
+  --color-cyan-950: #ecfeff;
+
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-amber-950: #fef3c7;
+
+  --color-violet-200: #5b21b6;
+  --color-violet-300: #6d28d9;
+  --color-violet-400: #7c3aed;
+
+  --color-indigo-300: #4338ca;
+  --color-indigo-400: #4f46e5;
+
+  --color-rose-200: #9f1239;
+  --color-rose-300: #be123c;
+  --color-rose-400: #e11d48;
+  --color-rose-950: #ffe4e6;
+}
+
+/* Headings using text-white become deep slate in light mode, while solid colored buttons stay pure white */
+html[data-theme="light"] .text-white {
+  color: #0f172a;
+}
+
+html[data-theme="light"] :is(
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-violet-600,
+  .bg-violet-500,
+  .bg-indigo-600,
+  .bg-amber-600,
+  .bg-rose-500,
+  .bg-rose-600,
+  .bg-cyan-600,
+  .bg-blue-700,
+  .bg-gradient-to-br,
+  .ou-period-cell
+),
+html[data-theme="light"] :is(
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-violet-600,
+  .bg-violet-500,
+  .bg-indigo-600,
+  .bg-amber-600,
+  .bg-rose-500,
+  .bg-rose-600,
+  .bg-cyan-600,
+  .bg-blue-700,
+  .bg-gradient-to-br,
+  .ou-period-cell
+) .text-white {
+  color: #ffffff;
+}
+
+/* Subtle elevation on light cards & modals */
+html[data-theme="light"] .bg-slate-900\/80,
+html[data-theme="light"] .bg-slate-900\/70,
+html[data-theme="light"] .bg-slate-900 {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+/* Keep modal backdrops dim in light mode instead of solid light gray */
+html[data-theme="light"] .bg-slate-950\/80 {
+  background-color: rgba(15, 23, 42, 0.48);
+}
+
+/* OU Weekly Grid Morning (Blue) & Afternoon (Rose) Cards */
+.ou-slot-morning {
+  background-color: rgba(56, 189, 248, 0.14);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+}
+.ou-slot-afternoon {
+  background-color: rgba(244, 63, 94, 0.14);
+  border: 1.5px solid rgba(251, 113, 133, 0.45);
+}
+.ou-slot-online {
+  background-color: rgba(6, 182, 212, 0.15);
+  border: 1.5px solid rgba(34, 211, 238, 0.55);
+}
+
+html[data-theme="light"] .ou-slot-morning {
+  background-color: #dbeafe;
+  border: 1.5px solid #60a5fa;
+}
+html[data-theme="light"] .ou-slot-afternoon {
+  background-color: #fce7f3;
+  border: 1.5px solid #f472b6;
+}
+html[data-theme="light"] .ou-slot-online {
+  background-color: #cffafe;
+  border: 1.5px solid #06b6d4;
 }
 
 .safe-top {
@@ -20,10 +149,9 @@
 }
 
 input[type="range"].progress-slider {
-  accent-color: #38bdf8;
+  accent-color: #0284c7;
 }
 
-/* Subtle custom scrollbars for macOS / Web */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -34,10 +162,10 @@ input[type="range"].progress-slider {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.55);
 }

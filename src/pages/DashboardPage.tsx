@@ -4,7 +4,9 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileSpreadsheet,
+  Link2,
   Plus,
   Wifi,
 } from 'lucide-react';
@@ -16,11 +18,14 @@ interface DashboardPageProps {
   now: Date;
   sessions: ClassSession[];
   tasks: TaskItem[];
+  semesterKey: string;
+  courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
   onAddTask: () => void;
   onOpenImport: () => void;
   onGoSchedule: () => void;
   onGoTasks: () => void;
+  onEditCourseLink: (courseCode: string, courseName: string) => void;
   onToggleTaskDone: (task: TaskItem) => void;
   onTaskProgressChange: (id: string, progress: number) => void;
   onEditTask: (task: TaskItem) => void;
@@ -31,16 +36,21 @@ export function DashboardPage({
   now,
   sessions,
   tasks,
+  semesterKey,
+  courseLinks,
   lastSyncedAt,
   onAddTask,
   onOpenImport,
   onGoSchedule,
   onGoTasks,
+  onEditCourseLink,
   onToggleTaskDone,
   onTaskProgressChange,
   onEditTask,
   onDeleteTask,
 }: DashboardPageProps) {
+  const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
+  const defaultLmsUrl = `https://lms.ou.edu.vn/${shortSem}/`;
   const todayKey = toLocalDateKey(now);
   const todaySessions = sessions
     .filter((s) => !s.deletedAt && s.date === todayKey)
@@ -220,9 +230,32 @@ export function DashboardPage({
                     {s.courseName}
                   </h4>
                   <p className="text-xs text-slate-400 mt-1">
-                    GV: {s.lecturer || '—'} • Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1}
-                    {s.isOnline ? ` • ${s.room}` : ''}
+                    Phòng: <strong className="text-slate-200">{s.room}</strong> • GV: {s.lecturer || '—'} • Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1}
                   </p>
+                  {s.isOnline && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <a
+                        href={courseLinks[s.courseCode]?.trim() || defaultLmsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white"
+                      >
+                        <Wifi className="w-3.5 h-3.5" />
+                        {courseLinks[s.courseCode]?.trim()
+                          ? 'Vào lớp Online'
+                          : 'Mở LMS Online'}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onEditCourseLink(s.courseCode, s.courseName)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        {courseLinks[s.courseCode]?.trim() ? 'Sửa link' : 'Gắn link Meet'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="text-right shrink-0">

@@ -28,6 +28,7 @@ const AFTERNOON_AND_EVENING_PERIODS: Record<number, PeriodSlot> = {
   13: { start: '18:35', end: '19:25' },
   14: { start: '19:35', end: '20:25' },
   15: { start: '20:25', end: '21:15' },
+  16: { start: '21:15', end: '22:05' },
 };
 
 export const CAMPUS_PRESETS: Record<Exclude<CampusPresetId, 'custom'>, CampusPreset> = {
