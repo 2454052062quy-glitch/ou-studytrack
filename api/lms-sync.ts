@@ -131,9 +131,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Link LMS .ics bắt buộc dùng giao thức HTTPS.' });
     }
 
-    const response = await fetch(parsedUrl.toString(), {
-      headers: { 'User-Agent': 'OU-StudyTrack/1.0' },
-    });
+    let response: Response;
+    try {
+      response = await fetch(parsedUrl.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/calendar, text/plain, */*',
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (fetchErr) {
+      const cause =
+        typeof fetchErr === 'object' && fetchErr !== null && 'cause' in fetchErr
+          ? (fetchErr as { cause?: { code?: string; message?: string } }).cause
+          : undefined;
+      const detail = cause?.code || cause?.message || (fetchErr instanceof Error ? fetchErr.message : String(fetchErr));
+      return res.status(502).json({
+        ok: false,
+        error: `Vercel không kết nối được tới ${parsedUrl.hostname} (${detail}). Có thể tường lửa LMS OU chặn IP server nước ngoài của Vercel — hãy thử chạy runScheduledSync() trên Google Apps Script hoặc đổi Function Region trên Vercel sang Singapore (sin1).`,
+      });
+    }
     if (!response.ok) {
       return res.status(502).json({
         error: `Không tải được lịch LMS OU (HTTP ${response.status}).`,
