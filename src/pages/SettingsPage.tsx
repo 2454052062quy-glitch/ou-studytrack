@@ -22,7 +22,11 @@ import type {
   SyncLogItem,
 } from '../types/models';
 import { CAMPUS_PRESETS } from '../lib/campusPresets';
-import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
+import {
+  isSupabaseConfigured,
+  supabase,
+  supabaseDebugInfo,
+} from '../lib/supabaseClient';
 import {
   isIosNeedsInstallForPush,
   sendTestPushNotification,
@@ -525,7 +529,14 @@ export function SettingsPage({
             >
               {authLoading ? 'Đang đăng nhập...' : 'Đăng nhập Cloud Sync'}
             </button>
-            {authStatus && <p className="text-xs text-amber-300">{authStatus}</p>}
+            {authStatus && (
+              <div className="space-y-1.5">
+                <p className="text-xs text-amber-300">{authStatus}</p>
+                <p className="text-[11px] font-mono text-slate-500">
+                  Debug: URL={supabaseDebugInfo.url} • Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
+                </p>
+              </div>
+            )}
           </form>
         )}
       </section>

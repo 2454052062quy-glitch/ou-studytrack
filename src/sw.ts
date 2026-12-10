@@ -8,6 +8,15 @@ import { NavigationRoute, registerRoute } from 'workbox-routing';
 
 declare let self: ServiceWorkerGlobalScope;
 
+// Activate new builds immediately so updated env vars & bugfixes take effect on Mac & iPhone PWAs
+self.addEventListener('install', () => {
+  void self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 // Precache all static Vite assets for 100% offline app shell support
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();

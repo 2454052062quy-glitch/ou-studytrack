@@ -564,7 +564,7 @@ function loadConfig_() {
   var cfg = {
     lmsIcsUrl: (p.getProperty('LMS_ICS_URL') || '').trim(),
     alertEmail: (p.getProperty('ALERT_EMAIL') || '').trim(),
-    supabaseUrl: (p.getProperty('SUPABASE_URL') || '').replace(/\/+$/, ''),
+    supabaseUrl: (p.getProperty('SUPABASE_URL') || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, ''),
     supabaseKey: (p.getProperty('SUPABASE_SERVICE_ROLE_KEY') || '').trim(),
     supabaseUserId: (p.getProperty('SUPABASE_USER_ID') || '').trim(),
     pushApiUrl: (p.getProperty('PUSH_API_URL') || '').trim(),
