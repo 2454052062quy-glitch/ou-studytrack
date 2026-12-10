@@ -449,7 +449,16 @@ export async function triggerImmediateLmsSync(): Promise<{
         'Content-Type': 'application/json',
       },
     });
-    const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+    const rawText = await res.text();
+    let data: { ok?: boolean; message?: string; error?: string } = {};
+    try {
+      data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+    } catch {
+      return {
+        ok: false,
+        message: `Server trả lỗi (HTTP ${res.status}): ${rawText.slice(0, 140)}`,
+      };
+    }
     if (!res.ok) {
       return { ok: false, message: data.error || data.message || `HTTP ${res.status}` };
     }

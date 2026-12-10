@@ -1,6 +1,5 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { VercelRequest } from '@vercel/node';
-import webpush from 'web-push';
 
 export function getSupabaseAdmin(): SupabaseClient {
   const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -49,7 +48,9 @@ export async function sendPushToUser(
     throw new Error('Missing VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY env vars.');
   }
 
-  webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
+  // web-push v4 is pure ESM with named exports only (no default export)
+  const { setVapidDetails, sendNotification } = await import('web-push');
+  setVapidDetails(vapidSubject, vapidPublic.trim(), vapidPrivate.trim());
 
   const admin = getSupabaseAdmin();
   const { data: subs, error } = await admin
@@ -70,7 +71,7 @@ export async function sendPushToUser(
   await Promise.all(
     subs.map(async (sub) => {
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           {
             endpoint: sub.endpoint as string,
             keys: {
