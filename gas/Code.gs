@@ -152,6 +152,29 @@ function doPost(e) {
       return jsonResponse_({ ok: false, error: 'Unauthorized secret' });
     }
 
+    var reqUserId = body.userId ? String(body.userId).trim() : '';
+
+    // Cách ly tuyệt đối cho tài khoản khác (bạn bè đăng ký dùng chung app):
+    // Chỉ quét đúng link LMS của riêng họ và ghi vào tasks của chính họ, KHÔNG đụng tới Google Calendar / dữ liệu của chủ sở hữu!
+    if (reqUserId && reqUserId !== cfg.supabaseUserId) {
+      var guestStats = syncGuestUserLmsOnly_(cfg, reqUserId, body.lmsIcsUrl);
+      var guestMsg =
+        'Quét LMS thành công: ' +
+        guestStats.total +
+        ' sự kiện (+' +
+        guestStats.created +
+        ' mới, ' +
+        guestStats.updated +
+        ' cập nhật).';
+      return jsonResponse_({
+        ok: true,
+        message: guestMsg,
+        total: guestStats.total,
+        created: guestStats.created,
+        updated: guestStats.updated,
+      });
+    }
+
     var lmsStats = syncLmsToGcalAndSupabase_(cfg);
     var tkbStats = syncPendingTkbToGcal_(cfg);
     var msg =
@@ -180,6 +203,92 @@ function doPost(e) {
       error: err && err.message ? err.message : String(err),
     });
   }
+}
+
+/**
+ * Isolated LMS relay for non-owner users (multi-user privacy protection):
+ * Strictly validates that the URL points to https://lms.ou.edu.vn/ and writes ONLY to guestUserId's tasks.
+ * Never accesses owner's LMS_ICS_URL, Google Calendar, Gmail, or tasks.
+ */
+function syncGuestUserLmsOnly_(cfg, guestUserId, rawLmsUrl) {
+  var url = String(rawLmsUrl || '').trim();
+  if (!url) {
+    throw new Error('Bạn chưa lưu link lịch LMS OU (.ics) của riêng mình trong mục Cài đặt.');
+  }
+  if (!/^https:\/\/lms\.ou\.edu\.vn\//i.test(url)) {
+    throw new Error('Link LMS phải bắt đầu bằng https://lms.ou.edu.vn/ để đảm bảo an toàn.');
+  }
+
+  var resp = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    headers: { Accept: 'text/calendar, text/plain, */*' },
+  });
+  var code = resp.getResponseCode();
+  if (code < 200 || code >= 300) {
+    throw new Error('Không tải được lịch LMS OU (HTTP ' + code + ').');
+  }
+
+  var events = parseIcsEvents_(resp.getContentText());
+  var existing = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/tasks?select=id,external_id,title,due_at&user_id=eq.' +
+      encodeURIComponent(guestUserId) +
+      '&source=eq.lms'
+  );
+  var byExternal = {};
+  for (var i = 0; i < existing.length; i++) {
+    if (existing[i].external_id) byExternal[existing[i].external_id] = existing[i];
+  }
+
+  var created = 0;
+  var updated = 0;
+  var nowIso = new Date().toISOString();
+
+  for (var j = 0; j < events.length; j++) {
+    var ev = events[j];
+    var externalId = 'lms:' + ev.uid;
+    var prev = byExternal[externalId];
+
+    if (!prev) {
+      var isPast = new Date(ev.dueAt).getTime() < Date.now() - 3600000;
+      supabaseRequest_(cfg, 'POST', '/rest/v1/tasks', {
+        user_id: guestUserId,
+        external_id: externalId,
+        title: ev.summary,
+        description: ev.description,
+        course_code: ev.courseCode,
+        source: 'lms',
+        status: isPast ? 'done' : 'todo',
+        progress: isPast ? 100 : 0,
+        priority: 'high',
+        due_at: ev.dueAt,
+        source_url: ev.url || null,
+        reminder_offsets: DEFAULT_REMINDER_OFFSETS,
+        sent_reminders: [],
+        updated_at: nowIso,
+      });
+      created++;
+    } else if (prev.due_at !== ev.dueAt || prev.title !== ev.summary) {
+      supabaseRequest_(
+        cfg,
+        'PATCH',
+        '/rest/v1/tasks?id=eq.' + encodeURIComponent(prev.id) + '&user_id=eq.' + encodeURIComponent(guestUserId),
+        {
+          title: ev.summary,
+          description: ev.description,
+          course_code: ev.courseCode,
+          due_at: ev.dueAt,
+          source_url: ev.url || null,
+          updated_at: nowIso,
+        }
+      );
+      updated++;
+    }
+  }
+
+  return { total: events.length, created: created, updated: updated };
 }
 
 function jsonResponse_(obj) {

@@ -99,7 +99,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).json({ error: 'Chưa đăng nhập hợp lệ.' });
     }
 
-    // 0. Prefer routing through Google Apps Script Web App (GAS_WEBAPP_URL) because
+    const admin = getSupabaseAdmin();
+
+    // 1. Strictly load THIS authenticated user's own saved LMS .ics URL from user_settings.
+    //    NEVER expose a global owner LMS_ICS_URL to other signed-in accounts!
+    let lmsIcsUrl = '';
+    const { data: settingsRow } = await admin
+      .from('user_settings')
+      .select('lms_ics_url')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    const ownerUserId = process.env.SUPABASE_USER_ID?.trim() || '';
+    if (settingsRow && typeof settingsRow.lms_ics_url === 'string' && settingsRow.lms_ics_url.trim()) {
+      lmsIcsUrl = settingsRow.lms_ics_url.trim();
+    } else if (ownerUserId && user.id === ownerUserId && process.env.LMS_ICS_URL?.trim()) {
+      lmsIcsUrl = process.env.LMS_ICS_URL.trim();
+    }
+
+    // 2. Prefer routing through Google Apps Script Web App (GAS_WEBAPP_URL) because
     //    lms.ou.edu.vn firewall blocks Vercel AWS datacenter IPs while Google network connects cleanly!
     const gasWebAppUrl = process.env.GAS_WEBAPP_URL?.trim();
     const webhookSecret = process.env.PUSH_WEBHOOK_SECRET?.trim();
@@ -108,7 +126,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const gasRes = await fetch(gasWebAppUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ secret: webhookSecret, action: 'sync_lms', userId: user.id }),
+          body: JSON.stringify({
+            secret: webhookSecret,
+            action: 'sync_lms',
+            userId: user.id,
+            lmsIcsUrl: lmsIcsUrl || undefined,
+          }),
           redirect: 'follow',
           signal: AbortSignal.timeout(25000),
         });
@@ -137,25 +160,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    const admin = getSupabaseAdmin();
-
-    // 1. Prefer in-app saved LMS .ics URL from user_settings; fall back to Vercel env var
-    let lmsIcsUrl = '';
-    const { data: settingsRow } = await admin
-      .from('user_settings')
-      .select('lms_ics_url')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    if (settingsRow && typeof settingsRow.lms_ics_url === 'string' && settingsRow.lms_ics_url.trim()) {
-      lmsIcsUrl = settingsRow.lms_ics_url.trim();
-    } else if (process.env.LMS_ICS_URL?.trim()) {
-      lmsIcsUrl = process.env.LMS_ICS_URL.trim();
-    }
-
     if (!lmsIcsUrl) {
       return res.status(400).json({
-        error: 'Chưa có link LMS .ics. Hãy dán link lịch LMS OU vào ô Cài đặt bên trên rồi bấm Lưu.',
+        error: 'Chưa có link LMS .ics của tài khoản này. Hãy dán link lịch LMS OU vào ô Cài đặt bên trên rồi bấm Lưu.',
       });
     }
 

@@ -21,7 +21,12 @@ import type {
   CampusPresetId,
   CustomScheduleHours,
   GradeRecord,
+  TimetablePalette,
 } from '../types/models';
+import {
+  buildCustomSlotStyle,
+  resolveCustomSlotHex,
+} from '../lib/timetablePalette';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import {
   DEFAULT_PLANNER_FILTERS,
@@ -47,6 +52,7 @@ interface CoursePlannerPanelProps {
   grades: GradeRecord[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  timetablePalette?: TimetablePalette;
 }
 
 interface SavedPlan {
@@ -177,12 +183,14 @@ function PlannerTimetableGrid({
   customHours,
   showEvening,
   selectedWeekMonday,
+  timetablePalette,
 }: {
   groups: PlannerCourseGroup[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
   showEvening: boolean;
   selectedWeekMonday: string; // 'all' or YYYY-MM-DD (Monday)
+  timetablePalette?: TimetablePalette;
 }) {
   const maxPeriod = showEvening ? 16 : 11;
   const periods = useMemo(
@@ -354,15 +362,25 @@ function PlannerTimetableGrid({
                       className="flex flex-col gap-1"
                     >
                       {cell.items.map((b) => {
-                        const slotClass = b.isOnline
-                          ? 'ou-slot-online'
-                          : b.isLab
-                            ? 'ou-slot-lab'
-                            : `ou-course-${courseColorMap.get(b.courseCode) ?? 0}`;
+                        const courseIdx = courseColorMap.get(b.courseCode) ?? 0;
+                        const customHex = resolveCustomSlotHex(timetablePalette, {
+                          isOnline: b.isOnline,
+                          isLab: b.isLab,
+                          courseIndex: courseIdx,
+                          courseCode: b.courseCode,
+                        });
+                        const slotClass = customHex
+                          ? 'ou-custom-slot'
+                          : b.isOnline
+                            ? 'ou-slot-online'
+                            : b.isLab
+                              ? 'ou-slot-lab'
+                              : `ou-course-${courseIdx}`;
 
                         return (
                           <div
                             key={b.key}
+                            style={buildCustomSlotStyle(customHex)}
                             className={`flex-1 min-w-0 rounded-lg p-1.5 flex flex-col justify-between gap-0.5 text-[10.5px] leading-snug overflow-hidden ${slotClass}`}
                           >
                             <div className="space-y-0.5 min-w-0">
@@ -423,6 +441,7 @@ export function CoursePlannerPanel({
   grades,
   campusPreset,
   customHours,
+  timetablePalette,
 }: CoursePlannerPanelProps) {
   const initial = useMemo(() => loadPlannerState(), []);
 
@@ -1442,6 +1461,7 @@ export function CoursePlannerPanel({
                         customHours={customHours}
                         showEvening={showEveningGrid}
                         selectedWeekMonday={resultWeek}
+                        timetablePalette={timetablePalette}
                       />
                     </>
                   ) : null}
@@ -1720,6 +1740,7 @@ export function CoursePlannerPanel({
                   customHours={customHours}
                   showEvening={showEveningGrid}
                   selectedWeekMonday={planWeek}
+                  timetablePalette={timetablePalette}
                 />
 
                 {/* Registration Cheat-Sheet Table */}

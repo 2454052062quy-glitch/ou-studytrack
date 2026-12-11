@@ -144,7 +144,8 @@ alter table public.user_settings
 alter table public.user_settings
   add column if not exists evening_report_enabled boolean not null default true,
   add column if not exists evening_report_time text not null default '21:00',
-  add column if not exists evening_report_email boolean not null default false;
+  add column if not exists evening_report_email boolean not null default false,
+  add column if not exists timetable_palette jsonb;
 
 alter table public.user_settings enable row level security;
 

@@ -453,7 +453,7 @@ export function DrlPage({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="text-sm font-bold text-white">{a.shortTitle}</div>
-                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">
+                      <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
                         {a.fullTitle}
                       </p>
                     </div>

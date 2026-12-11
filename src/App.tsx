@@ -360,6 +360,7 @@ export function App() {
       patch.eveningReportEnabled !== undefined ||
       patch.eveningReportTime !== undefined ||
       patch.eveningReportEmail !== undefined ||
+      patch.timetablePalette !== undefined ||
       patch.campusPreset !== undefined ||
       patch.semesterKey !== undefined;
     await updateSettings(needsCloud ? { ...patch, settingsDirty: true } : patch);
@@ -416,6 +417,10 @@ export function App() {
             customHours={settings.customHours}
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
+            timetablePalette={settings.timetablePalette}
+            onUpdateTimetablePalette={(timetablePalette) =>
+              void handleUpdateSettings({ timetablePalette })
+            }
             onOpenImport={() => setImportModalOpen(true)}
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })

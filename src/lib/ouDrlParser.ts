@@ -337,6 +337,7 @@ export function parseOuDrlText(
 
   let currentArticle = 0;
   let readingArticleHeader = false;
+  let justClosedArticleHeader = false;
   let pendingEventParts: string[] = [];
   let pendingEventMax = 0;
   let pendingEvidenceStt: number | null = null;
@@ -386,6 +387,7 @@ export function parseOuDrlText(
     if (articleStart) {
       currentArticle = Number(articleStart[1]);
       readingArticleHeader = true;
+      justClosedArticleHeader = false;
       pendingEventParts = [];
       pendingEventMax = 0;
       pendingEvidenceStt = null;
@@ -403,6 +405,7 @@ export function parseOuDrlText(
         earnedScore = Number(trailingTwo[2].replace(',', '.'));
         maxScore = Number(trailingTwo[3].replace(',', '.'));
         readingArticleHeader = false;
+        justClosedArticleHeader = true;
       }
 
       articlesMap.set(currentArticle, {
@@ -416,7 +419,19 @@ export function parseOuDrlText(
 
     if (currentArticle === 0) continue;
 
-    // Continuation of multi-line Điều header (e.g. "tập", then "4 20")
+    // Continuation of multi-line Điều header (e.g. "4 20" centered before wrapped "tập" / "chống tội phạm...")
+    if (justClosedArticleHeader && pendingEventParts.length === 0) {
+      const startsLowercaseVietnamese = /^[a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/.test(
+        line,
+      );
+      if (startsLowercaseVietnamese && !/^\d/.test(line)) {
+        const entry = articlesMap.get(currentArticle)!;
+        entry.title = `${entry.title} ${line}`.trim();
+        continue;
+      }
+      justClosedArticleHeader = false;
+    }
+
     if (readingArticleHeader) {
       const twoNums = line.match(/^(\d+(?:[.,]\d+)?)\s+(\d+(?:[.,]\d+)?)$/);
       if (twoNums) {
@@ -424,6 +439,7 @@ export function parseOuDrlText(
         entry.earnedScore = Number(twoNums[1].replace(',', '.'));
         entry.maxScore = Number(twoNums[2].replace(',', '.'));
         readingArticleHeader = false;
+        justClosedArticleHeader = true;
         continue;
       }
 
@@ -434,6 +450,7 @@ export function parseOuDrlText(
         entry.earnedScore = Number(textPlusTwoNums[2].replace(',', '.'));
         entry.maxScore = Number(textPlusTwoNums[3].replace(',', '.'));
         readingArticleHeader = false;
+        justClosedArticleHeader = true;
         continue;
       }
 
@@ -500,7 +517,7 @@ export function parseOuDrlText(
         pendingEvidenceParts = [];
         continue;
       }
-      if (pendingEventParts.length > 0) {
+      if (pendingEventParts.length > 0 && num <= 50) {
         pendingEventMax = num;
         continue;
       }
@@ -517,11 +534,14 @@ export function parseOuDrlText(
       }
     }
 
-    // 3. Standalone decimal maxScore belonging to buffered event title
+    // 3. Standalone decimal maxScore belonging to buffered event title (<= 50 so years like "2026" stay in title!)
     const soloNum = line.match(/^(\d+(?:[.,]\d+)?)$/);
     if (soloNum && pendingEventParts.length > 0) {
-      pendingEventMax = Number(soloNum[1].replace(',', '.'));
-      continue;
+      const val = Number(soloNum[1].replace(',', '.'));
+      if (val <= 50) {
+        pendingEventMax = val;
+        continue;
+      }
     }
 
     // 4. Activity title line (optionally ending with maxScore number, e.g. "...phụ trách 35" or "...“Find the beat” 2")
@@ -577,6 +597,182 @@ export function parseOuDrlText(
   };
 }
 
+export interface PdfTextRun {
+  x: number;
+  y: number;
+  w: number;
+  str: string;
+}
+
+/**
+ * Reconstructs one visual row of PDF text runs using real horizontal gaps (x + width)
+ * so Vietnamese diacritic runs like "Đúng t" + "ừ" (gap 0px) merge cleanly into "Đúng từ"
+ * instead of breaking into "Đúng t ừ".
+ */
+export function joinPdfRowRuns(runs: Pick<PdfTextRun, 'x' | 'w' | 'str'>[]): string {
+  const sorted = [...runs].sort((a, b) => a.x - b.x);
+  let text = '';
+  let prevEnd: number | null = null;
+
+  for (const it of sorted) {
+    if (it.str.trim() === '') {
+      if (text && !text.endsWith(' ')) text += ' ';
+      prevEnd = prevEnd === null ? it.x + it.w : Math.max(prevEnd, it.x + it.w);
+      continue;
+    }
+    if (prevEnd !== null && it.x - prevEnd > 1.8 && !text.endsWith(' ')) {
+      text += ' ';
+    }
+    text += it.str;
+    prevEnd = it.x + it.w;
+  }
+
+  return text.normalize('NFC').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Converts geometry-tagged PDF rows (from OU's "In Kết Quả Rèn Luyện" PDF) into clean
+ * logical lines where:
+ *  - Multi-line Điều headers (left margin x ≈ 51) never bleed into the first activity name
+ *  - Multi-line Minh chứng evidence cells (indented x ≈ 119) attach strictly to their STT row
+ *  - Vertically centered score columns merge cleanly back onto their parent row
+ */
+export function buildCleanLinesFromPdfRows(
+  rows: { minX: number; text: string }[],
+): string[] {
+  const out: string[] = [];
+  let inTable = false;
+  let sttColX = 64;
+  let scoreColX = 370;
+
+  // Buffered multi-line Điều header
+  let articleTextParts: string[] = [];
+  let articleScores: string | null = null;
+
+  // Buffered pre-STT & active multi-line evidence detail (e.g. 3-line wrapped STT 15)
+  let preSttEvidence: string[] = [];
+  let activeEvidence: { stt: string; parts: string[]; score: string } | null = null;
+
+  const flushArticle = () => {
+    if (articleTextParts.length === 0) return;
+    const merged = articleTextParts.join(' ').replace(/\s{2,}/g, ' ').trim();
+    out.push(articleScores ? `${merged} ${articleScores}` : merged);
+    articleTextParts = [];
+    articleScores = null;
+  };
+
+  const flushEvidence = () => {
+    if (!activeEvidence) return;
+    const detail = activeEvidence.parts.join(' ').replace(/\s{2,}/g, ' ').trim();
+    out.push(`${activeEvidence.stt} ${detail} ${activeEvidence.score}`.trim());
+    activeEvidence = null;
+  };
+
+  for (const row of rows) {
+    const text = row.text.trim();
+    if (!text) continue;
+
+    // Detect table header row to calibrate column X boundaries dynamically
+    if (/^STT\s+MINH CHỨNG/i.test(text)) {
+      flushArticle();
+      flushEvidence();
+      inTable = true;
+      sttColX = row.minX;
+      continue;
+    }
+
+    if (!inTable) {
+      out.push(text);
+      continue;
+    }
+
+    // Footer / total lines always flush buffers and pass through
+    if (isNoiseLine(text)) {
+      flushArticle();
+      flushEvidence();
+      if (/^Tổng cộng\s*:/i.test(text)) out.push(text);
+      continue;
+    }
+
+    // 1. Start of a Điều header ("Điều 2: ...")
+    if (/^Điều\s+[1-6]\s*:/i.test(text)) {
+      flushArticle();
+      flushEvidence();
+      preSttEvidence = [];
+      const trail = text.match(/^(.*?)\s+(\d+(?:[.,]\d+)?\s+\d+(?:[.,]\d+)?)$/);
+      if (trail) {
+        articleTextParts = [trail[1].trim()];
+        articleScores = trail[2].trim();
+      } else {
+        articleTextParts = [text];
+        articleScores = null;
+      }
+      continue;
+    }
+
+    // 2. Continuation of a multi-line Điều header:
+    //    - Either centered "earned max" score row (x >= scoreColX - 30)
+    //    - Or wrapped text at the Điều left margin (minX <= sttColX - 6, e.g. x = 51)
+    if (articleTextParts.length > 0) {
+      const twoNumsOnly = text.match(/^(\d+(?:[.,]\d+)?\s+\d+(?:[.,]\d+)?)$/);
+      if (twoNumsOnly && row.minX >= scoreColX - 30) {
+        articleScores = twoNumsOnly[1].trim();
+        continue;
+      }
+      if (row.minX <= sttColX - 6) {
+        const trail = text.match(/^(.*?)\s+(\d+(?:[.,]\d+)?\s+\d+(?:[.,]\d+)?)$/);
+        if (trail) {
+          articleTextParts.push(trail[1].trim());
+          articleScores = trail[2].trim();
+        } else {
+          articleTextParts.push(text);
+        }
+        continue;
+      }
+      flushArticle();
+    }
+
+    // 3. Indented evidence-column continuation line (x ≈ 119, well right of activity title x ≈ 73.5)
+    const isIndentedEvidenceCol =
+      row.minX >= sttColX + 32 && row.minX < scoreColX - 35;
+
+    if (isIndentedEvidenceCol) {
+      if (activeEvidence) {
+        activeEvidence.parts.push(text);
+      } else {
+        preSttEvidence.push(text);
+      }
+      continue;
+    }
+
+    // 4. Numbered evidence row "<STT> <text> <score>" at STT column (x ≈ 67-71)
+    const numberedRow = text.match(/^(\d{1,3})\s+(.+?)\s+(\d+(?:[.,]\d+)?)$/);
+    if (numberedRow && row.minX <= sttColX + 10) {
+      flushEvidence();
+      activeEvidence = {
+        stt: numberedRow[1],
+        parts: [...preSttEvidence, numberedRow[2].trim()],
+        score: numberedRow[3],
+      };
+      preSttEvidence = [];
+      continue;
+    }
+
+    // Anything else (new activity title at x ≈ 73.5 or centered maxScore at x ≈ 497)
+    flushEvidence();
+    if (preSttEvidence.length > 0) {
+      // Defensive fallback if an indented line wasn't followed by an STT row
+      out.push(...preSttEvidence);
+      preSttEvidence = [];
+    }
+    out.push(text);
+  }
+
+  flushArticle();
+  flushEvidence();
+  return out;
+}
+
 /**
  * Extracts visually ordered lines from an OU "In Kết Quả Rèn Luyện" PDF completely offline
  * using pdfjs-dist and parses it via parseOuDrlText().
@@ -593,37 +789,41 @@ export async function parseOuDrlPdfFile(
 
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-  const pageLines: string[] = [];
+  const allRows: { minX: number; text: string }[] = [];
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
 
-    // Group PDF text runs into horizontal visual rows using Y coordinate (±3px tolerance)
-    const rowBuckets: { y: number; items: { x: number; str: string }[] }[] = [];
+    // Group PDF text runs into horizontal visual rows using Y coordinate (±3.5px tolerance)
+    const rowBuckets: { y: number; items: PdfTextRun[] }[] = [];
 
     for (const rawItem of content.items) {
-      if (!('str' in rawItem) || !rawItem.str.trim()) continue;
+      if (!('str' in rawItem) || rawItem.str === '') continue;
       const tx = rawItem.transform;
       const x = tx[4];
       const y = tx[5];
+      const w = typeof rawItem.width === 'number' ? rawItem.width : 0;
 
       let bucket = rowBuckets.find((b) => Math.abs(b.y - y) <= 3.5);
       if (!bucket) {
         bucket = { y, items: [] };
         rowBuckets.push(bucket);
       }
-      bucket.items.push({ x, str: rawItem.str.trim() });
+      bucket.items.push({ x, y, w, str: rawItem.str });
     }
 
-    // PDF Y increases bottom-to-top -> sort descending Y, then ascending X
+    // PDF Y increases bottom-to-top -> sort descending Y
     rowBuckets.sort((a, b) => b.y - a.y);
     for (const bucket of rowBuckets) {
-      bucket.items.sort((a, b) => a.x - b.x);
-      const joined = bucket.items.map((it) => it.str).join(' ').trim();
-      if (joined) pageLines.push(joined);
+      const nonSpace = bucket.items.filter((it) => it.str.trim() !== '');
+      if (nonSpace.length === 0) continue;
+      const minX = Math.min(...nonSpace.map((it) => it.x));
+      const text = joinPdfRowRuns(bucket.items);
+      if (text) allRows.push({ minX, text });
     }
   }
 
-  return parseOuDrlText(pageLines.join('\n'), semesterKey);
+  const cleanLines = buildCleanLinesFromPdfRows(allRows);
+  return parseOuDrlText(cleanLines.join('\n'), semesterKey);
 }

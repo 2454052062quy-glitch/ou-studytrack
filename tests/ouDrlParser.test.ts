@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCleanLinesFromPdfRows,
   classifyDrlScore,
   computeCappedDrlTotal,
   formatOuSemesterLabel,
   getOuDrlArticlesForSemester,
   isNewDrlRegulation,
+  joinPdfRowRuns,
   normalizeOuSemesterKey,
   parseOuDrlText,
   rekeyDrlActivities,
@@ -253,5 +255,51 @@ about:blank 5/5
     // Verify exact capped total = 20 + 25 + 20 + 20 = 85!
     expect(computeCappedDrlTotal(parsed253.activities, '253')).toBe(85);
     expect(parsed253.totalScore).toBe(85);
+  });
+
+  it('joins zero-gap Vietnamese PDF glyphs cleanly and prevents wrapped Điều headers from leaking into activity names', () => {
+    const joined = joinPdfRowRuns([
+      { x: 70.3, w: 6.3, str: '2' },
+      { x: 76.7, w: 56.8, str: ' ' },
+      { x: 119.2, w: 33.6, str: 'Đúng t' },
+      { x: 152.8, w: 7.6, str: 'ừ' },
+      { x: 160.5, w: 4.2, str: ' ' },
+      { x: 163.6, w: 60.2, str: '30/40 câu tr' },
+      { x: 223.8, w: 7.5, str: 'ở' },
+      { x: 231.3, w: 4.2, str: ' ' },
+      { x: 234.5, w: 15.2, str: 'lên' },
+      { x: 249.7, w: 188.8, str: ' ' },
+      { x: 391.3, w: 6.3, str: '2' },
+    ]);
+    expect(joined).toBe('2 Đúng từ 30/40 câu trở lên 2');
+
+    const cleanLines = buildCleanLinesFromPdfRows([
+      { minX: 63.9, text: 'STT MINH CHỨNG ĐIỂM SV ĐIỂM TỐI ĐA' },
+      { minX: 51.0, text: 'Điều 2: Trách nhiệm, tinh thần và thái độ trong học' },
+      { minX: 391.3, text: '4 20' },
+      { minX: 51.0, text: 'tập' },
+      { minX: 73.5, text: 'Cuộc thi: “Tìm hiểu về tuyển dụng”' },
+      { minX: 497.1, text: '7' },
+      { minX: 70.3, text: '1 Tham gia 2' },
+      { minX: 73.5, text: 'Khảo sát do phòng Công tác sinh viên phụ trách 35' },
+      { minX: 119.2, text: 'Khảo sát tổng hợp thông tin nhu cầu tìm' },
+      { minX: 67.1, text: '2 việc làm phục vụ công tác giới thiệu cho 1' },
+      { minX: 119.2, text: 'người học trong ngày hội nghề nghiệp' },
+      { minX: 73.5, text: 'MINIGAME SINH VIÊN OU CÙNG CHUYỂN ĐỔI SỐ - Mùa hè xanh' },
+      { minX: 497.1, text: '3' },
+      { minX: 73.5, text: '2026' },
+      { minX: 67.1, text: '3 Tham gia 1' },
+    ]);
+
+    const parsed = parseOuDrlText(cleanLines.join('\n'), '20261');
+    expect(parsed.activities).toHaveLength(3);
+    expect(parsed.activities[0].eventName).toBe('Cuộc thi: “Tìm hiểu về tuyển dụng”');
+    expect(parsed.activities[1].eventName).toBe('Khảo sát do phòng Công tác sinh viên phụ trách');
+    expect(parsed.activities[1].evidenceDetail).toBe(
+      'Khảo sát tổng hợp thông tin nhu cầu tìm việc làm phục vụ công tác giới thiệu cho người học trong ngày hội nghề nghiệp',
+    );
+    expect(parsed.activities[2].eventName).toBe(
+      'MINIGAME SINH VIÊN OU CÙNG CHUYỂN ĐỔI SỐ - Mùa hè xanh 2026',
+    );
   });
 });

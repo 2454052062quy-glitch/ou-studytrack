@@ -67,6 +67,7 @@ export function SettingsPage({
   onSyncNow,
   onAuthChanged,
 }: SettingsPageProps) {
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authStatus, setAuthStatus] = useState<string | null>(null);
@@ -142,6 +143,31 @@ export function SettingsPage({
     setAuthLoading(true);
     setAuthStatus(null);
     try {
+      if (authMode === 'signup') {
+        if (password.length < 6) {
+          setAuthStatus('Mật khẩu cần tối thiểu 6 ký tự.');
+          return;
+        }
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
+        if (error) {
+          setAuthStatus(`Tạo tài khoản thất bại: ${error.message}`);
+        } else if (data.session) {
+          setAuthStatus('Đã tạo tài khoản & đăng nhập thành công! Dữ liệu của bạn được tách biệt hoàn toàn theo tài khoản riêng.');
+          setPassword('');
+          await onAuthChanged();
+          await onSyncNow();
+        } else {
+          setAuthStatus(
+            'Đã gửi email xác nhận đăng ký! Hãy kiểm tra hộp thư (hoặc Spam) rồi bấm link xác nhận để đăng nhập.',
+          );
+          setPassword('');
+        }
+        return;
+      }
+
       const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -686,42 +712,93 @@ export function SettingsPage({
             )}
           </div>
         ) : (
-          <form onSubmit={handleLogin} className="space-y-3 max-w-md">
-            <p className="text-xs text-slate-400">
-              Đăng nhập bằng tài khoản cá nhân bạn đã tạo trong Supabase (1 lần duy nhất cho mỗi thiết bị).
-            </p>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email đăng nhập Supabase"
-              className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-            />
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mật khẩu"
-              className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-            />
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer"
-            >
-              {authLoading ? 'Đang đăng nhập...' : 'Đăng nhập Cloud Sync'}
-            </button>
-            {authStatus && (
-              <div className="space-y-1.5">
-                <p className="text-xs text-amber-300">{authStatus}</p>
-                <p className="text-[11px] font-mono text-slate-500">
-                  Debug: URL={supabaseDebugInfo.url} • Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
-                </p>
+          <div className="space-y-3 max-w-md">
+            {/* Privacy guarantee banner */}
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 leading-relaxed space-y-1">
+              <div className="font-semibold text-emerald-400 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                Quyền riêng tư cho từng người dùng
               </div>
-            )}
-          </form>
+              <p>
+                • <strong>Không đăng nhập (Offline):</strong> 100% TKB, điểm GPA, ĐRL &amp; Task chỉ lưu cục bộ ngay trên máy bạn — không ai khác xem được.
+              </p>
+              <p>
+                • <strong>Đăng nhập tài khoản riêng (Cloud Sync):</strong> Đồng bộ Mac ↔ iPhone; dữ liệu mỗi tài khoản được cách ly tuyệt đối ở tầng cơ sở dữ liệu (Supabase RLS).
+              </p>
+            </div>
+
+            <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-slate-800 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthStatus(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  authMode === 'login'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Đăng nhập
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthStatus(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Tạo tài khoản mới
+              </button>
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-3">
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={authMode === 'signup' ? 'Nhập email của bạn' : 'Email đăng nhập Cloud Sync'}
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+              <input
+                type="password"
+                required
+                minLength={authMode === 'signup' ? 6 : undefined}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={authMode === 'signup' ? 'Tạo mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'}
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+              />
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="px-4 py-2 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer"
+              >
+                {authLoading
+                  ? authMode === 'signup'
+                    ? 'Đang tạo tài khoản...'
+                    : 'Đang đăng nhập...'
+                  : authMode === 'signup'
+                    ? 'Đăng ký tài khoản riêng'
+                    : 'Đăng nhập Cloud Sync'}
+              </button>
+              {authStatus && (
+                <div className="space-y-1.5">
+                  <p className="text-xs text-amber-300">{authStatus}</p>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    Debug: URL={supabaseDebugInfo.url} • Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
+                  </p>
+                </div>
+              )}
+            </form>
+          </div>
         )}
       </section>
 

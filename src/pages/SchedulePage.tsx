@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Link2,
   List,
+  Palette,
   Pencil,
   Sparkles,
   Wifi,
@@ -21,6 +22,7 @@ import type {
   ClassSession,
   CustomScheduleHours,
   GradeRecord,
+  TimetablePalette,
 } from '../types/models';
 import {
   formatDateShortVN,
@@ -30,7 +32,13 @@ import {
 } from '../lib/dateUtils';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import { downloadTextFile, exportScheduleToIcs } from '../lib/icsExporter';
+import {
+  buildCustomSlotStyle,
+  resolveCustomSlotHex,
+  sanitizeTimetablePalette,
+} from '../lib/timetablePalette';
 import { CoursePlannerPanel } from '../components/CoursePlannerPanel';
+import { TimetablePaletteModal } from '../components/TimetablePaletteModal';
 
 interface SchedulePageProps {
   sessions: ClassSession[];
@@ -39,6 +47,8 @@ interface SchedulePageProps {
   customHours: CustomScheduleHours;
   semesterKey: string;
   courseLinks: Record<string, string>;
+  timetablePalette?: TimetablePalette;
+  onUpdateTimetablePalette: (palette: TimetablePalette) => Promise<void> | void;
   onOpenImport: () => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
 }
@@ -75,10 +85,13 @@ export function SchedulePage({
   customHours,
   semesterKey,
   courseLinks,
+  timetablePalette,
+  onUpdateTimetablePalette,
   onOpenImport,
   onEditCourseLink,
 }: SchedulePageProps) {
   const [sectionTab, setSectionTab] = useState<'official' | 'planner'>('official');
+  const [paletteModalOpen, setPaletteModalOpen] = useState(false);
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
@@ -315,11 +328,36 @@ export function SchedulePage({
     return map;
   }, [activeSessions]);
 
+  const safePalette = useMemo(
+    () => sanitizeTimetablePalette(timetablePalette),
+    [timetablePalette],
+  );
+
   const getSlotColorClass = (s: ClassSession): string => {
-    if (s.isOnline) return 'ou-slot-online';
-    if (/\.?PM[A-Z0-9]*/i.test(s.room)) return 'ou-slot-lab';
     const idx = courseColorMap.get(s.courseCode) ?? 0;
+    const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
+    const customHex = resolveCustomSlotHex(safePalette, {
+      isOnline: s.isOnline,
+      isLab,
+      courseIndex: idx,
+      courseCode: s.courseCode,
+    });
+    if (customHex) return 'ou-custom-slot';
+    if (s.isOnline) return 'ou-slot-online';
+    if (isLab) return 'ou-slot-lab';
     return `ou-course-${idx}`;
+  };
+
+  const getSlotInlineStyle = (s: ClassSession) => {
+    const idx = courseColorMap.get(s.courseCode) ?? 0;
+    const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
+    const customHex = resolveCustomSlotHex(safePalette, {
+      isOnline: s.isOnline,
+      isLab,
+      courseIndex: idx,
+      courseCode: s.courseCode,
+    });
+    return buildCustomSlotStyle(customHex);
   };
 
   const pendingGcalCount = activeSessions.filter(
@@ -360,28 +398,49 @@ export function SchedulePage({
           </p>
         </div>
 
-        {sectionTab === 'official' && (
-          <div className="flex flex-wrap items-center gap-2">
-            {activeSessions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPaletteModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+            title="Tùy chỉnh mã màu #HEX cho Thời khóa biểu"
+          >
+            <Palette className="w-3.5 h-3.5 text-sky-400" />
+            <span>Bảng màu</span>
+            <span className="inline-flex items-center gap-0.5 ml-0.5">
+              {safePalette.courses.slice(0, 3).map((hex, i) => (
+                <span
+                  key={`dot-${i}`}
+                  className="w-2.5 h-2.5 rounded-full border border-slate-600/60"
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </span>
+          </button>
+
+          {sectionTab === 'official' && (
+            <>
+              {activeSessions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportIcs}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Xuất .ics
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleExportIcs}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+                onClick={onOpenImport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                Xuất .ics
+                <FileSpreadsheet className="w-4 h-4" />
+                Import TKB .xlsx
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Import TKB .xlsx
-            </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Top-Level Mode Switcher: Official Timetable vs Course Registration Planner */}
@@ -417,6 +476,7 @@ export function SchedulePage({
           grades={grades}
           campusPreset={campusPreset}
           customHours={customHours}
+          timetablePalette={safePalette}
         />
       ) : (
         <>
@@ -583,19 +643,39 @@ export function SchedulePage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400">
-              {courseGroups.map((c) => (
-                <span key={c.courseCode} className="inline-flex items-center gap-1.5">
-                  <span
-                    className={`w-3 h-3 rounded ou-course-${courseColorMap.get(c.courseCode) ?? 0} inline-block`}
-                  />
-                  <span className="font-mono">{c.courseCode}</span>
-                </span>
-              ))}
+              {courseGroups.map((c) => {
+                const idx = courseColorMap.get(c.courseCode) ?? 0;
+                const customHex = resolveCustomSlotHex(safePalette, {
+                  courseIndex: idx,
+                  courseCode: c.courseCode,
+                });
+                return (
+                  <span key={c.courseCode} className="inline-flex items-center gap-1.5">
+                    <span
+                      style={buildCustomSlotStyle(customHex)}
+                      className={`w-3 h-3 rounded ${customHex ? '' : `ou-course-${idx}`} inline-block`}
+                    />
+                    <span className="font-mono">{c.courseCode}</span>
+                  </span>
+                );
+              })}
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded ou-slot-lab inline-block" /> Lab
+                <span
+                  style={buildCustomSlotStyle(
+                    resolveCustomSlotHex(safePalette, { isLab: true, courseIndex: 0 }),
+                  )}
+                  className={`w-3 h-3 rounded ${safePalette.mode === 'custom' ? '' : 'ou-slot-lab'} inline-block`}
+                />{' '}
+                Lab
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded ou-slot-online inline-block" /> Online
+                <span
+                  style={buildCustomSlotStyle(
+                    resolveCustomSlotHex(safePalette, { isOnline: true, courseIndex: 0 }),
+                  )}
+                  className={`w-3 h-3 rounded ${safePalette.mode === 'custom' ? '' : 'ou-slot-online'} inline-block`}
+                />{' '}
+                Online
               </span>
             </div>
           </div>
@@ -697,6 +777,7 @@ export function SchedulePage({
                               return (
                                 <div
                                   key={s.id}
+                                  style={getSlotInlineStyle(s)}
                                   className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
                                 >
                                   <div className="space-y-0.5 min-w-0">
@@ -1080,6 +1161,17 @@ export function SchedulePage({
       )}
         </>
       )}
+
+      <TimetablePaletteModal
+        open={paletteModalOpen}
+        palette={safePalette}
+        courses={courseGroups.map((c) => ({
+          courseCode: c.courseCode,
+          courseName: c.courseName,
+        }))}
+        onClose={() => setPaletteModalOpen(false)}
+        onSave={onUpdateTimetablePalette}
+      />
     </div>
   );
 }

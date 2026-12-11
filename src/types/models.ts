@@ -66,6 +66,15 @@ export interface SyncLogItem {
   createdAt: string;
 }
 
+export interface TimetablePalette {
+  mode: 'default' | 'custom';
+  presetId?: string;
+  courses: string[]; // 6 hex codes (#RRGGBB)
+  lab: string; // Lab / PM* room hex code
+  online: string; // Online session hex code
+  perCourse?: Record<string, string>; // Optional override by courseCode -> #RRGGBB
+}
+
 export interface AppSettings {
   id: 'default';
   campusPreset: CampusPresetId;
@@ -75,6 +84,7 @@ export interface AppSettings {
   alertEmailLabel: string;
   lmsIcsUrl?: string;
   courseLinks?: Record<string, string>; // courseCode -> Meet/Teams/Zoom/LMS URL
+  timetablePalette?: TimetablePalette;
   theme?: ThemeMode;
   eveningReportEnabled?: boolean;
   eveningReportTime?: string; // HH:mm in GMT+7 (default "21:00")
