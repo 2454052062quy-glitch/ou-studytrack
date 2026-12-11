@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronDown,
   ChevronUp,
+  Crop,
   Heart,
   Image as ImageIcon,
   Music,
@@ -19,6 +20,7 @@ import {
   deleteLocalMedia,
   loadPersonalizationConfig,
   playLocalVoice,
+  saveCroppedAvatarBlob,
   saveLocalMediaAudio,
   saveLocalMediaImage,
   savePersonalizationConfig,
@@ -28,6 +30,7 @@ import {
   type PersonalizationConfig,
 } from '../lib/personalization';
 import { sendTestPushNotification } from '../lib/pushClient';
+import { AvatarCropModal } from './AvatarCropModal';
 
 interface PersonalizationSectionProps {
   hasSignedInUser: boolean;
@@ -39,9 +42,11 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [playingKey, setPlayingKey] = useState<'voice_remind' | 'voice_done' | null>(null);
   const [testingPush, setTestingPush] = useState(false);
+  const [cropSource, setCropSource] = useState<{ url: string; fileName: string; revoke: boolean } | null>(null);
 
   const bgMedia = useLiveQuery(() => db.localMedia.get('bg_image'), []);
   const avatarMedia = useLiveQuery(() => db.localMedia.get('companion_avatar'), []);
+  const avatarRawMedia = useLiveQuery(() => db.localMedia.get('companion_avatar_raw'), []);
   const voiceRemindMedia = useLiveQuery(() => db.localMedia.get('voice_remind'), []);
   const voiceDoneMedia = useLiveQuery(() => db.localMedia.get('voice_done'), []);
 
@@ -77,6 +82,13 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     setCfg(next);
   };
 
+  const closeCropModal = () => {
+    setCropSource((prev) => {
+      if (prev?.revoke) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  };
+
   const handleImageUpload = async (
     key: 'bg_image' | 'companion_avatar',
     e: ChangeEvent<HTMLInputElement>,
@@ -89,19 +101,18 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       return;
     }
     try {
-      const info = await saveLocalMediaImage(key, file);
       if (key === 'bg_image') {
+        const info = await saveLocalMediaImage('bg_image', file);
         updateCfg({ bgEnabled: true });
         setStatusMsg({
           ok: true,
           text: `Đã đặt hình nền cục bộ (${info.sizeKb} KB — chỉ lưu riêng trên máy này).`,
         });
       } else {
-        updateCfg({ companionEnabled: true });
-        setStatusMsg({
-          ok: true,
-          text: `Đã cập nhật avatar nhân vật (${info.sizeKb} KB).`,
-        });
+        // Save uncropped original so user can re-crop later, and open interactive crop modal right away!
+        await saveLocalMediaImage('companion_avatar_raw', file);
+        const url = URL.createObjectURL(file);
+        setCropSource({ url, fileName: file.name, revoke: true });
       }
     } catch (err) {
       setStatusMsg({
@@ -109,6 +120,26 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
         text: err instanceof Error ? err.message : 'Không lưu được ảnh.',
       });
     }
+  };
+
+  const handleOpenRecropAvatar = () => {
+    const srcBlob = avatarRawMedia?.blob ?? avatarMedia?.blob;
+    if (!srcBlob) return;
+    const url = URL.createObjectURL(srcBlob);
+    setCropSource({
+      url,
+      fileName: avatarRawMedia?.name ?? avatarMedia?.name ?? 'avatar.jpg',
+      revoke: true,
+    });
+  };
+
+  const handleConfirmAvatarCrop = async (blob: Blob, fileName: string) => {
+    const info = await saveCroppedAvatarBlob(blob, fileName);
+    updateCfg({ companionEnabled: true });
+    setStatusMsg({
+      ok: true,
+      text: `Đã lưu Avatar đã cắt khung (${info.sizeKb} KB).`,
+    });
   };
 
   const handleAudioUpload = async (
@@ -140,12 +171,13 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       return;
     }
     setPlayingKey(key);
-    const ok = await playLocalVoice(key, () => setPlayingKey(null));
-    if (!ok) {
+    setStatusMsg(null);
+    const res = await playLocalVoice(key, () => setPlayingKey(null));
+    if (!res.ok) {
       setPlayingKey(null);
       setStatusMsg({
         ok: false,
-        text: 'Không phát được file âm thanh này trên trình duyệt (hãy thử định dạng .mp3 hoặc .m4a).',
+        text: `Không phát được file âm thanh (${res.error ?? 'định dạng chưa tương thích'}). Hãy thử file .mp3 hoặc .m4a chuẩn và tắt chế độ Im lặng trên điện thoại.`,
       });
     }
   };
@@ -153,6 +185,13 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
   const handleTestPersonalizedPush = async () => {
     setTestingPush(true);
     setStatusMsg(null);
+    // Play uploaded remind voice synchronously inside tap gesture so user hears it right away on Mac/iPhone!
+    const voiceKey = voiceRemindMedia ? 'voice_remind' : voiceDoneMedia ? 'voice_done' : null;
+    if (voiceKey) {
+      setPlayingKey(voiceKey);
+      void playLocalVoice(voiceKey, () => setPlayingKey(null));
+    }
+
     const name = cfg.companionName || 'OU StudyTrack';
     const res = await sendTestPushNotification({
       title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OU StudyTrack — Thử nghiệm thông báo',
@@ -162,7 +201,12 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       image: cfg.notificationImageUrl || undefined,
       icon: cfg.notificationImageUrl || undefined,
     });
-    setStatusMsg({ ok: res.ok, text: res.message });
+    setStatusMsg({
+      ok: res.ok,
+      text: res.ok
+        ? `${res.message} (Lưu ý: âm báo ngoài màn hình khóa do iOS/macOS dùng tiếng chuông mặc định của hệ thống; file voice .mp3/.m4a sẽ phát trực tiếp khi bạn bấm "Nghe voice" hoặc tick xong Task trong App!)`
+        : res.message,
+    });
     setTestingPush(false);
   };
 
@@ -172,6 +216,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     await Promise.all([
       deleteLocalMedia('bg_image'),
       deleteLocalMedia('companion_avatar'),
+      deleteLocalMedia('companion_avatar_raw'),
       deleteLocalMedia('voice_remind'),
       deleteLocalMedia('voice_done'),
     ]);
@@ -402,10 +447,10 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 pt-4 sm:pt-5">
+              <div className="flex flex-wrap items-center gap-1.5 pt-4 sm:pt-5">
                 <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  Avatar
+                  {avatarMedia ? 'Đổi ảnh' : 'Avatar'}
                   <input
                     type="file"
                     accept="image/*"
@@ -414,14 +459,27 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                   />
                 </label>
                 {avatarMedia && (
-                  <button
-                    type="button"
-                    onClick={() => void deleteLocalMedia('companion_avatar')}
-                    title="Xóa avatar"
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleOpenRecropAvatar}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 text-[11px] font-medium cursor-pointer"
+                    >
+                      <Crop className="w-3.5 h-3.5" />
+                      Chỉnh khung
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteLocalMedia('companion_avatar');
+                        await deleteLocalMedia('companion_avatar_raw');
+                      }}
+                      title="Xóa avatar"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -592,6 +650,14 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
           )}
         </div>
       )}
+
+      <AvatarCropModal
+        open={Boolean(cropSource)}
+        imageUrl={cropSource?.url ?? null}
+        fileName={cropSource?.fileName}
+        onClose={closeCropModal}
+        onConfirm={handleConfirmAvatarCrop}
+      />
     </section>
   );
 }

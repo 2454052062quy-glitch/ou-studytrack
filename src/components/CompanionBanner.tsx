@@ -67,8 +67,8 @@ export function CompanionBanner({
     }
     if (!preferredVoice) return;
     setPlaying(true);
-    const ok = await playLocalVoice(preferredVoice, () => setPlaying(false));
-    if (!ok) setPlaying(false);
+    const res = await playLocalVoice(preferredVoice, () => setPlaying(false));
+    if (!res.ok) setPlaying(false);
   };
 
   return (

@@ -30,7 +30,11 @@ import type {
 import { getCurrentUser, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
 import { formatOuSemesterShort, normalizeOuSemesterKey } from './lib/ouDrlParser';
-import { loadPersonalizationConfig, playLocalVoice } from './lib/personalization';
+import {
+  loadPersonalizationConfig,
+  playLocalVoice,
+  preloadLocalVoices,
+} from './lib/personalization';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
@@ -199,6 +203,7 @@ export function App() {
     };
 
     void ensureDefaultSettings();
+    void preloadLocalVoices();
     void refreshAuth().then(() => {
       triggerAutoSync();
     });
@@ -277,24 +282,25 @@ export function App() {
 
   const handleToggleDone = async (task: TaskItem) => {
     const becomingDone = task.status !== 'done';
-    await toggleTaskDoneLocal(task);
+    // Trigger voice SYNCHRONOUSLY before IndexedDB await so iOS/macOS Safari preserves user gesture token!
     if (becomingDone) {
       const pCfg = loadPersonalizationConfig();
       if (pCfg.companionEnabled && pCfg.autoPlayDoneVoice) {
         void playLocalVoice('voice_done');
       }
     }
+    await toggleTaskDoneLocal(task);
     if (navigator.onLine) void syncWithCloud();
   };
 
   const handleProgressChange = async (id: string, progress: number) => {
-    await updateTaskProgressLocal(id, progress);
     if (progress >= 100) {
       const pCfg = loadPersonalizationConfig();
       if (pCfg.companionEnabled && pCfg.autoPlayDoneVoice) {
         void playLocalVoice('voice_done');
       }
     }
+    await updateTaskProgressLocal(id, progress);
     if (navigator.onLine) void syncWithCloud();
   };
 

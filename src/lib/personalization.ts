@@ -3,6 +3,7 @@ import { db } from '../db/localDb';
 export type LocalMediaKey =
   | 'bg_image'
   | 'companion_avatar'
+  | 'companion_avatar_raw'
   | 'voice_remind'
   | 'voice_done';
 
@@ -52,7 +53,48 @@ export const SW_PERSONALIZATION_URL = '/__ou_personalization.json';
 type ConfigListener = (cfg: PersonalizationConfig) => void;
 const listeners = new Set<ConfigListener>();
 let activeAudio: HTMLAudioElement | null = null;
-let activeAudioObjectUrl: string | null = null;
+
+// Preloaded Object URLs for voice clips so audio.play() runs SYNCHRONOUSLY inside
+// user tap/click gestures (critical for iOS Safari & macOS Safari autoplay policy!)
+const preloadedVoiceUrls: Record<'voice_remind' | 'voice_done', string | null> = {
+  voice_remind: null,
+  voice_done: null,
+};
+
+function inferAudioMimeType(file: File): string {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.m4a') || name.endsWith('.mp4')) return 'audio/mp4';
+  if (name.endsWith('.mp3')) return 'audio/mpeg';
+  if (name.endsWith('.wav')) return 'audio/wav';
+  if (name.endsWith('.ogg')) return 'audio/ogg';
+  if (name.endsWith('.aac')) return 'audio/aac';
+  if (file.type && file.type !== 'application/octet-stream') return file.type;
+  return 'audio/mpeg';
+}
+
+function setCachedVoiceUrl(key: 'voice_remind' | 'voice_done', blob: Blob | null): void {
+  const prev = preloadedVoiceUrls[key];
+  if (prev) URL.revokeObjectURL(prev);
+  preloadedVoiceUrls[key] = blob ? URL.createObjectURL(blob) : null;
+}
+
+/**
+ * Warms in-memory Object URLs for saved local voice clips at app startup
+ * so Safari (iPhone & Mac) can play them synchronously on tap without losing gesture activation.
+ */
+export async function preloadLocalVoices(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const [remind, done] = await Promise.all([
+      db.localMedia.get('voice_remind'),
+      db.localMedia.get('voice_done'),
+    ]);
+    setCachedVoiceUrl('voice_remind', remind?.blob ?? null);
+    setCachedVoiceUrl('voice_done', done?.blob ?? null);
+  } catch {
+    // Ignore IndexedDB unavailability
+  }
+}
 
 export function sanitizePersonalizationConfig(
   raw: unknown,
@@ -206,10 +248,10 @@ export async function compressImageFile(
 }
 
 export async function saveLocalMediaImage(
-  key: 'bg_image' | 'companion_avatar',
+  key: 'bg_image' | 'companion_avatar' | 'companion_avatar_raw',
   file: File,
 ): Promise<{ name: string; sizeKb: number }> {
-  const maxDim = key === 'bg_image' ? 1920 : 320;
+  const maxDim = key === 'companion_avatar' ? 320 : 1920;
   const blob = await compressImageFile(file, maxDim, key === 'bg_image' ? 0.84 : 0.88);
   await db.localMedia.put({
     key,
@@ -221,6 +263,20 @@ export async function saveLocalMediaImage(
   return { name: file.name, sizeKb: Math.max(1, Math.round(blob.size / 1024)) };
 }
 
+export async function saveCroppedAvatarBlob(
+  blob: Blob,
+  fileName = 'avatar-cropped.jpg',
+): Promise<{ sizeKb: number }> {
+  await db.localMedia.put({
+    key: 'companion_avatar',
+    blob,
+    mimeType: blob.type || 'image/jpeg',
+    name: fileName,
+    updatedAt: new Date().toISOString(),
+  });
+  return { sizeKb: Math.max(1, Math.round(blob.size / 1024)) };
+}
+
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024; // 5 MB cap per voice clip
 
 export async function saveLocalMediaAudio(
@@ -230,19 +286,25 @@ export async function saveLocalMediaAudio(
   if (file.size > MAX_AUDIO_BYTES) {
     throw new Error('File âm thanh vượt quá 5MB. Hãy chọn đoạn voice ngắn (2–20 giây, định dạng .mp3 / .m4a).');
   }
-  const mime = file.type || 'audio/mpeg';
+  const mime = inferAudioMimeType(file);
+  // Re-wrap blob with normalized Safari-safe MIME type (especially .m4a -> audio/mp4)
+  const normalizedBlob = new Blob([await file.arrayBuffer()], { type: mime });
   await db.localMedia.put({
     key,
-    blob: file,
+    blob: normalizedBlob,
     mimeType: mime,
     name: file.name,
     updatedAt: new Date().toISOString(),
   });
-  return { name: file.name, sizeKb: Math.max(1, Math.round(file.size / 1024)) };
+  setCachedVoiceUrl(key, normalizedBlob);
+  return { name: file.name, sizeKb: Math.max(1, Math.round(normalizedBlob.size / 1024)) };
 }
 
 export async function deleteLocalMedia(key: LocalMediaKey): Promise<void> {
   await db.localMedia.delete(key);
+  if (key === 'voice_remind' || key === 'voice_done') {
+    setCachedVoiceUrl(key, null);
+  }
 }
 
 export async function getLocalMediaBlob(key: LocalMediaKey): Promise<Blob | null> {
@@ -260,33 +322,41 @@ export function stopActiveVoice(): void {
     }
     activeAudio = null;
   }
-  if (activeAudioObjectUrl) {
-    URL.revokeObjectURL(activeAudioObjectUrl);
-    activeAudioObjectUrl = null;
-  }
 }
 
+/**
+ * Plays a locally saved voice clip.
+ * Uses preloaded Object URL synchronously inside the caller's gesture stack so
+ * iOS Safari & macOS Safari NEVER reject playback with NotAllowedError.
+ */
 export async function playLocalVoice(
   key: 'voice_remind' | 'voice_done',
   onEnd?: () => void,
-): Promise<boolean> {
-  const blob = await getLocalMediaBlob(key);
-  if (!blob) return false;
-
+): Promise<{ ok: boolean; error?: string }> {
   stopActiveVoice();
 
-  const url = URL.createObjectURL(blob);
-  activeAudioObjectUrl = url;
-  const audio = new Audio(url);
-  audio.volume = 0.9;
+  let url = preloadedVoiceUrls[key];
+  let tempUrl: string | null = null;
+
+  if (!url) {
+    // Fallback if voice wasn't preloaded yet
+    const blob = await getLocalMediaBlob(key);
+    if (!blob) return { ok: false, error: 'Chưa có file âm thanh.' };
+    tempUrl = URL.createObjectURL(blob);
+    url = tempUrl;
+    preloadedVoiceUrls[key] = tempUrl;
+    tempUrl = null;
+  }
+
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.volume = 1.0;
+  audio.src = url;
   activeAudio = audio;
 
   const cleanup = () => {
     if (activeAudio === audio) activeAudio = null;
-    if (activeAudioObjectUrl === url) {
-      URL.revokeObjectURL(url);
-      activeAudioObjectUrl = null;
-    }
+    if (tempUrl) URL.revokeObjectURL(tempUrl);
     onEnd?.();
   };
 
@@ -294,10 +364,16 @@ export async function playLocalVoice(
   audio.addEventListener('error', cleanup, { once: true });
 
   try {
-    await audio.play();
-    return true;
-  } catch {
+    // Call play() immediately (synchronously when preloaded!) to preserve Safari user gesture token
+    const playPromise = audio.play();
+    if (playPromise) await playPromise;
+    return { ok: true };
+  } catch (err) {
     cleanup();
-    return false;
+    const msg =
+      err instanceof Error
+        ? err.message
+        : 'Trình duyệt chặn phát âm thanh hoặc không hỗ trợ định dạng file này.';
+    return { ok: false, error: msg };
   }
 }

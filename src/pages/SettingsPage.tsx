@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Bell,
+  BookOpen,
   Building2,
   CheckCircle2,
   Clock,
@@ -59,6 +60,7 @@ import { buildEveningReport } from '../lib/eveningReport';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 import { PersonalizationSection } from '../components/PersonalizationSection';
+import { UserGuideModal } from '../components/UserGuideModal';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -107,6 +109,7 @@ export function SettingsPage({
   const [installMsg, setInstallMsg] = useState<string | null>(null);
   const [eveningTestBusy, setEveningTestBusy] = useState(false);
   const [eveningTestMsg, setEveningTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const isAndroid = isAndroidDevice();
 
@@ -383,13 +386,23 @@ export function SettingsPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-white tracking-tight">
-          Cài đặt &amp; Đồng bộ
-        </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Quản lý khung giờ cơ sở OU, cài App &amp; bật Push Notification cho Android, iPhone, máy tính và kết nối Cloud Sync 24/7.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-white tracking-tight">
+            Cài đặt &amp; Đồng bộ
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Quản lý khung giờ cơ sở OU, cài App &amp; bật Push Notification cho Android, iPhone, máy tính và kết nối Cloud Sync 24/7.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600/15 hover:bg-sky-600/25 text-sky-300 border border-sky-500/35 transition cursor-pointer shrink-0"
+        >
+          <BookOpen className="w-4 h-4" />
+          Hướng dẫn sử dụng
+        </button>
       </div>
 
       {/* 0. Appearance Theme Selector (Light / Dark / System) */}
@@ -1288,6 +1301,31 @@ export function SettingsPage({
           <p className="text-xs text-sky-300">{appUpdateMsg}</p>
         )}
       </section>
+
+      {/* 6. In-App User Guide Link Card */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <BookOpen className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-white">
+              Hướng dẫn sử dụng &amp; Giới thiệu hệ thống
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Xem hướng dẫn từng bước cách xuất Excel TKB/Bảng điểm OU, đọc PDF ĐRL, lấy link LMS .ics, cài App Android/iPhone và dùng Voice.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer shrink-0"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          Mở hướng dẫn
+        </button>
+      </section>
+
+      <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }
