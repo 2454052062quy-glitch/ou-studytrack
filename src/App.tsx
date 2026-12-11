@@ -356,8 +356,15 @@ export function App() {
   };
 
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
-    await updateSettings(patch);
+    const needsCloud =
+      patch.eveningReportEnabled !== undefined ||
+      patch.eveningReportTime !== undefined ||
+      patch.eveningReportEmail !== undefined ||
+      patch.campusPreset !== undefined ||
+      patch.semesterKey !== undefined;
+    await updateSettings(needsCloud ? { ...patch, settingsDirty: true } : patch);
     showToast('Đã lưu cài đặt.');
+    if (needsCloud && navigator.onLine) void syncWithCloud();
   };
 
   return (
@@ -464,6 +471,8 @@ export function App() {
           <SettingsPage
             settings={settings}
             user={user}
+            tasks={tasks}
+            sessions={sessions}
             syncLogs={syncLogs}
             onUpdateSettings={handleUpdateSettings}
             onSyncNow={handleSyncNow}

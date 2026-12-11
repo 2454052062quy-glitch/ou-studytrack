@@ -76,6 +76,9 @@ export interface AppSettings {
   lmsIcsUrl?: string;
   courseLinks?: Record<string, string>; // courseCode -> Meet/Teams/Zoom/LMS URL
   theme?: ThemeMode;
+  eveningReportEnabled?: boolean;
+  eveningReportTime?: string; // HH:mm in GMT+7 (default "21:00")
+  eveningReportEmail?: boolean;
   settingsDirty?: boolean;
   lastSyncedAt?: string | null;
   pushEnabled: boolean;

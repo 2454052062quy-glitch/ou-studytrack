@@ -7,11 +7,13 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Link2,
+  Moon,
   Plus,
   Wifi,
 } from 'lucide-react';
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
+import { buildEveningReport } from '../lib/eveningReport';
 import { TaskCard } from '../components/TaskCard';
 
 interface DashboardPageProps {
@@ -68,6 +70,7 @@ export function DashboardPage({
 
   const doneCount = activeTasks.filter((t) => t.status === 'done').length;
   const inProgressCount = activeTasks.filter((t) => t.status === 'in_progress').length;
+  const eveningReport = buildEveningReport(tasks, sessions, now);
 
   const todayFormatted = now.toLocaleDateString('vi-VN', {
     weekday: 'long',
@@ -268,6 +271,103 @@ export function DashboardPage({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* Evening Daily Briefing & Tomorrow's Schedule Card */}
+      <section className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+            <Moon className="w-4 h-4 text-indigo-400" />
+            Bản tin tối &amp; Lịch học ngày mai ({eveningReport.tomorrowWeekdayLabel},{' '}
+            {eveningReport.tomorrowShortDate})
+          </h3>
+          <button
+            type="button"
+            onClick={onGoSchedule}
+            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+          >
+            Lịch tuần →
+          </button>
+        </div>
+
+        {/* Done today (shown only when there are completed tasks today) */}
+        {eveningReport.doneToday.length > 0 && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
+            <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Đã hoàn thành hôm nay ({eveningReport.doneToday.length} việc)
+            </div>
+            <ul className="space-y-1 text-xs text-slate-200 pl-5 list-disc">
+              {eveningReport.doneToday.map((t) => (
+                <li key={t.id}>
+                  <span className="font-medium">{t.title}</span>
+                  {t.courseCode && (
+                    <span className="ml-1.5 font-mono text-[11px] text-emerald-300/80">
+                      ({t.courseCode})
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Tomorrow's classes */}
+        {eveningReport.tomorrowClasses.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            Ngày mai ({eveningReport.tomorrowWeekdayLabel} {eveningReport.tomorrowShortDate}) trống lịch học.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {eveningReport.tomorrowClasses.map((s) => (
+              <div
+                key={s.id}
+                className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="font-mono font-semibold text-sky-300">
+                      {s.courseCode}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        s.isOnline
+                          ? 'bg-cyan-500/15 text-cyan-300'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {s.isOnline ? 'Online' : s.room}
+                    </span>
+                  </div>
+                  <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                    {s.courseName}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1} • GV:{' '}
+                    {s.lecturer || '—'}
+                  </div>
+                </div>
+                <div className="text-right font-mono shrink-0">
+                  <div className="text-xs font-bold text-sky-300">
+                    {formatTimeHHMM(s.startAt)}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {formatTimeHHMM(s.endAt)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {eveningReport.tomorrowDeadlines.length > 0 && (
+          <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl">
+            <strong>Hạn nộp ngày mai ({eveningReport.tomorrowDeadlines.length}):</strong>{' '}
+            {eveningReport.tomorrowDeadlines
+              .map((d) => `${d.title} (${formatTimeHHMM(d.dueAt)})`)
+              .join(' • ')}
           </div>
         )}
       </section>

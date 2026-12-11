@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Bell,
   CheckCircle2,
@@ -21,8 +21,10 @@ import {
 import type { User } from '@supabase/supabase-js';
 import type {
   AppSettings,
+  ClassSession,
   CustomScheduleHours,
   SyncLogItem,
+  TaskItem,
 } from '../types/models';
 import { CAMPUS_PRESETS } from '../lib/campusPresets';
 import {
@@ -37,12 +39,15 @@ import {
 } from '../lib/pushClient';
 import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
+import { buildEveningReport } from '../lib/eveningReport';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 
 interface SettingsPageProps {
   settings: AppSettings;
   user: User | null;
+  tasks: TaskItem[];
+  sessions: ClassSession[];
   syncLogs: SyncLogItem[];
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSyncNow: () => Promise<void>;
@@ -50,10 +55,13 @@ interface SettingsPageProps {
 }
 
 const REMINDER_OPTIONS = [2880, 1440, 360, 120, 30, 15];
+const EVENING_TIME_OPTIONS = ['19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];
 
 export function SettingsPage({
   settings,
   user,
+  tasks,
+  sessions,
   syncLogs,
   onUpdateSettings,
   onSyncNow,
@@ -76,6 +84,30 @@ export function SettingsPage({
   const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [appUpdating, setAppUpdating] = useState(false);
   const [appUpdateMsg, setAppUpdateMsg] = useState<string | null>(null);
+  const [eveningTestBusy, setEveningTestBusy] = useState(false);
+  const [eveningTestMsg, setEveningTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const eveningReportEnabled = settings.eveningReportEnabled ?? true;
+  const eveningReportTime = settings.eveningReportTime ?? '21:00';
+  const eveningReportEmail = settings.eveningReportEmail ?? false;
+
+  const eveningPreview = useMemo(
+    () => buildEveningReport(tasks, sessions),
+    [tasks, sessions],
+  );
+
+  const handleSendEveningReportPreview = async () => {
+    setEveningTestBusy(true);
+    setEveningTestMsg(null);
+    const res = await sendTestPushNotification({
+      title: eveningPreview.pushTitle,
+      body: eveningPreview.pushBody,
+      url: '/',
+      tag: `evening-preview-${eveningPreview.todayKey}`,
+    });
+    setEveningTestMsg({ ok: res.ok, msg: res.message });
+    setEveningTestBusy(false);
+  };
 
   const handleForceAppUpdate = async () => {
     if (!navigator.onLine) {
@@ -436,6 +468,98 @@ export function SettingsPage({
               );
             })}
           </div>
+        </div>
+
+        {/* Evening Daily Briefing Controls */}
+        <div className="pt-4 border-t border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                <Moon className="w-4 h-4 text-indigo-400" />
+                Báo cáo mỗi tối (Việc đã xong + Lịch học ngày mai)
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Tự động gửi thông báo đẩy lên App (Mac &amp; iPhone) mỗi tối với tổng kết các task đã hoàn thành hôm nay (nếu có) và lịch học ngày mai.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={eveningReportEnabled}
+                onChange={(e) =>
+                  void onUpdateSettings({ eveningReportEnabled: e.target.checked })
+                }
+                className="rounded accent-sky-600"
+              />
+              {eveningReportEnabled ? 'Đang bật' : 'Đang tắt'}
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-2 text-xs">
+              <label className="text-slate-400 font-medium">Giờ gửi (GMT+7):</label>
+              <select
+                value={eveningReportTime}
+                disabled={!eveningReportEnabled}
+                onChange={(e) =>
+                  void onUpdateSettings({ eveningReportTime: e.target.value })
+                }
+                className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono font-semibold text-white disabled:opacity-40"
+              >
+                {EVENING_TIME_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={eveningReportEmail}
+                disabled={!eveningReportEnabled}
+                onChange={(e) =>
+                  void onUpdateSettings({ eveningReportEmail: e.target.checked })
+                }
+                className="rounded accent-sky-600"
+              />
+              Gửi kèm Gmail cá nhân
+            </label>
+
+            <button
+              type="button"
+              disabled={eveningTestBusy || !user}
+              onClick={handleSendEveningReportPreview}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {eveningTestBusy ? 'Đang gửi...' : 'Gửi thử báo cáo tối nay lên App'}
+            </button>
+          </div>
+
+          {/* Live Preview of Tonight's Push Notification */}
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-xs">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-indigo-400">
+              Xem trước thông báo tối nay ({eveningReportTime})
+            </div>
+            <div className="font-bold text-slate-100">{eveningPreview.pushTitle}</div>
+            <div className="text-slate-300 whitespace-pre-line leading-relaxed">
+              {eveningPreview.pushBody}
+            </div>
+          </div>
+
+          {eveningTestMsg && (
+            <p
+              className={`text-xs p-2.5 rounded-xl border ${
+                eveningTestMsg.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              {eveningTestMsg.msg}
+            </p>
+          )}
         </div>
       </section>
 

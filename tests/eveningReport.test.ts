@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import { buildEveningReport } from '../src/lib/eveningReport';
+import type { ClassSession, TaskItem } from '../src/types/models';
+
+describe('eveningReport (Daily Evening Briefing Builder)', () => {
+  const baseNow = new Date(2026, 11, 10, 21, 0, 0); // Thu 10/12/2026 21:00 local
+
+  const sampleTasks: TaskItem[] = [
+    {
+      id: 't1',
+      title: 'Nộp bài Lab 3 CSDL',
+      description: '',
+      courseCode: 'ITEC4402',
+      source: 'lms',
+      status: 'done',
+      progress: 100,
+      priority: 'high',
+      dueAt: new Date(2026, 11, 10, 23, 59, 0).toISOString(),
+      reminderOffsets: [1440],
+      sentReminders: [],
+      updatedAt: new Date(2026, 11, 10, 15, 30, 0).toISOString(), // Done today!
+      deletedAt: null,
+    },
+    {
+      id: 't2',
+      title: 'Bài tuần trước',
+      description: '',
+      courseCode: 'GLAW1315',
+      source: 'lms',
+      status: 'done',
+      progress: 100,
+      priority: 'medium',
+      dueAt: new Date(2026, 11, 5, 23, 59, 0).toISOString(),
+      reminderOffsets: [],
+      sentReminders: [],
+      updatedAt: new Date(2026, 11, 5, 19, 0, 0).toISOString(), // Done 5 days ago -> excluded
+      deletedAt: null,
+    },
+    {
+      id: 't3',
+      title: 'Quiz Chương 4 Phân tích dữ liệu',
+      description: '',
+      courseCode: 'ITEC2303',
+      source: 'lms',
+      status: 'todo',
+      progress: 0,
+      priority: 'high',
+      dueAt: new Date(2026, 11, 11, 22, 0, 0).toISOString(), // Due tomorrow!
+      reminderOffsets: [1440],
+      sentReminders: [],
+      updatedAt: new Date(2026, 11, 9, 10, 0, 0).toISOString(),
+      deletedAt: null,
+    },
+  ];
+
+  const sampleSessions: ClassSession[] = [
+    {
+      id: 's1',
+      semesterKey: '20261',
+      courseCode: 'ITEC2303',
+      courseName: 'Phân tích dữ liệu',
+      groupCode: 'IM2402-01',
+      credits: 3,
+      className: 'DH24IM02',
+      dayOfWeek: 6,
+      startPeriod: 1,
+      periodCount: 5,
+      date: '2026-12-11', // Tomorrow (Friday 11/12)
+      startAt: new Date(2026, 11, 11, 7, 30, 0).toISOString(),
+      endAt: new Date(2026, 11, 11, 11, 50, 0).toISOString(),
+      room: 'NB.A209',
+      isOnline: false,
+      lecturer: 'H.H.Thiên',
+      campusPreset: 'nha_be',
+      gcalSyncStatus: 'synced',
+      updatedAt: new Date().toISOString(),
+      deletedAt: null,
+    },
+    {
+      id: 's2',
+      semesterKey: '20261',
+      courseCode: 'ITEC2303',
+      courseName: 'Phân tích dữ liệu',
+      groupCode: 'IM2402-01',
+      credits: 3,
+      className: 'DH24IM02',
+      dayOfWeek: 6,
+      startPeriod: 7,
+      periodCount: 5,
+      date: '2026-12-11',
+      startAt: new Date(2026, 11, 11, 13, 0, 0).toISOString(),
+      endAt: new Date(2026, 11, 11, 17, 30, 0).toISOString(),
+      room: 'NB.PMA408',
+      isOnline: false,
+      lecturer: 'H.H.Thiên',
+      campusPreset: 'nha_be',
+      gcalSyncStatus: 'synced',
+      updatedAt: new Date().toISOString(),
+      deletedAt: null,
+    },
+  ];
+
+  it('includes tasks completed today, tomorrow classes, and tomorrow deadlines', () => {
+    const report = buildEveningReport(sampleTasks, sampleSessions, baseNow);
+    expect(report.todayKey).toBe('2026-12-10');
+    expect(report.tomorrowKey).toBe('2026-12-11');
+    expect(report.tomorrowWeekdayLabel).toBe('Thứ 6');
+    expect(report.doneToday).toHaveLength(1);
+    expect(report.doneToday[0].title).toBe('Nộp bài Lab 3 CSDL');
+    expect(report.tomorrowClasses).toHaveLength(2);
+    expect(report.tomorrowDeadlines).toHaveLength(1);
+
+    expect(report.pushTitle).toContain('Thứ 6');
+    expect(report.pushTitle).toContain('2 buổi học');
+    expect(report.pushBody).toContain('Hôm nay đã xong 1 việc: Nộp bài Lab 3 CSDL');
+    expect(report.pushBody).toContain('07:30 Phân tích dữ liệu (NB.A209)');
+    expect(report.pushBody).toContain('13:00 Phân tích dữ liệu (NB.PMA408)');
+    expect(report.pushBody).toContain('Quiz Chương 4 Phân tích dữ liệu');
+  });
+
+  it('omits completed-today line cleanly when nothing was completed today and day off tomorrow', () => {
+    const report = buildEveningReport([], [], baseNow);
+    expect(report.doneToday).toHaveLength(0);
+    expect(report.tomorrowClasses).toHaveLength(0);
+    expect(report.pushTitle).toContain('trống lịch học');
+    expect(report.pushBody).not.toContain('Hôm nay đã xong');
+    expect(report.pushBody).toContain('Không có tiết học');
+  });
+});

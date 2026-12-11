@@ -146,7 +146,12 @@ export async function subscribeWebPush(): Promise<{ ok: boolean; message: string
   }
 }
 
-export async function sendTestPushNotification(): Promise<{ ok: boolean; message: string }> {
+export async function sendTestPushNotification(customPayload?: {
+  title?: string;
+  body?: string;
+  url?: string;
+  tag?: string;
+}): Promise<{ ok: boolean; message: string }> {
   const token = await getAccessToken();
   if (!token) {
     return {
@@ -162,6 +167,7 @@ export async function sendTestPushNotification(): Promise<{ ok: boolean; message
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
+      body: customPayload ? JSON.stringify(customPayload) : undefined,
     });
     const rawText = await res.text();
     let data: { message?: string; error?: string } = {};

@@ -332,7 +332,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key, online course links)
+    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key, online course links, evening report config)
     const localSettings = await ensureDefaultSettings();
     if (localSettings.settingsDirty) {
       const basePayload = {
@@ -342,20 +342,34 @@ export async function syncWithCloud(): Promise<SyncResult> {
         semester_key: localSettings.semesterKey,
         updated_at: new Date().toISOString(),
       };
+      const extendedPayload = {
+        ...basePayload,
+        course_links: localSettings.courseLinks ?? {},
+        evening_report_enabled: localSettings.eveningReportEnabled ?? true,
+        evening_report_time: localSettings.eveningReportTime ?? '21:00',
+        evening_report_email: localSettings.eveningReportEmail ?? false,
+      };
       const { error: settingsPushErr } = await supabase
         .from('user_settings')
-        .upsert(
-          { ...basePayload, course_links: localSettings.courseLinks ?? {} },
-          { onConflict: 'user_id' },
-        );
+        .upsert(extendedPayload, { onConflict: 'user_id' });
       if (!settingsPushErr) {
         await updateSettings({ settingsDirty: false });
       } else {
-        // Fallback if course_links column hasn't been added on Supabase yet
-        const { error: fallbackErr } = await supabase
+        // Fallback if evening_report_* or course_links columns haven't been added on Supabase yet
+        const { error: midErr } = await supabase
           .from('user_settings')
-          .upsert(basePayload, { onConflict: 'user_id' });
-        if (!fallbackErr) await updateSettings({ settingsDirty: false });
+          .upsert(
+            { ...basePayload, course_links: localSettings.courseLinks ?? {} },
+            { onConflict: 'user_id' },
+          );
+        if (!midErr) {
+          await updateSettings({ settingsDirty: false });
+        } else {
+          const { error: fallbackErr } = await supabase
+            .from('user_settings')
+            .upsert(basePayload, { onConflict: 'user_id' });
+          if (!fallbackErr) await updateSettings({ settingsDirty: false });
+        }
       }
     } else {
       const { data: remoteSettings } = await supabase
@@ -380,6 +394,15 @@ export async function syncWithCloud(): Promise<SyncResult> {
             ...(remoteSettings.course_links as Record<string, string>),
             ...(localSettings.courseLinks ?? {}),
           };
+        }
+        if (typeof remoteSettings.evening_report_enabled === 'boolean') {
+          patch.eveningReportEnabled = remoteSettings.evening_report_enabled;
+        }
+        if (typeof remoteSettings.evening_report_time === 'string' && remoteSettings.evening_report_time) {
+          patch.eveningReportTime = remoteSettings.evening_report_time;
+        }
+        if (typeof remoteSettings.evening_report_email === 'boolean') {
+          patch.eveningReportEmail = remoteSettings.evening_report_email;
         }
         if (Object.keys(patch).length > 0) {
           await updateSettings({ ...patch, settingsDirty: false });
