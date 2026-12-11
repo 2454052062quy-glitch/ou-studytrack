@@ -24,34 +24,89 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             tag?: string;
             icon?: string;
             image?: string;
+            sendEmail?: boolean;
+            emailHtml?: string;
           })
         : {};
 
     const safeHttps = (v?: string) =>
       typeof v === 'string' && /^https:\/\//i.test(v.trim()) ? v.trim() : undefined;
 
+    const pushTitle = body.title?.trim() || 'OU StudyTrack — Kết nối thành công!';
+    const pushBody =
+      body.body?.trim() ||
+      'Thông báo đẩy trên thiết bị này đã sẵn sàng báo deadline LMS & ĐRL tức thì.';
+
     const result = await sendPushToUser(user.id, {
-      title: body.title?.trim() || 'OU StudyTrack — Kết nối thành công!',
-      body:
-        body.body?.trim() ||
-        'Thông báo đẩy trên thiết bị này đã sẵn sàng báo deadline LMS & ĐRL tức thì.',
+      title: pushTitle,
+      body: pushBody,
       url: body.url?.trim() || '/',
       tag: body.tag?.trim() || 'ou-track-test',
       icon: safeHttps(body.icon),
       image: safeHttps(body.image),
     });
 
+    // Optional Gmail relay through Apps Script Web App when user requested "Gửi kèm Gmail cá nhân"
+    let emailNote = '';
+    let emailOk = true;
+    if (body.sendEmail) {
+      const gasWebAppUrl = process.env.GAS_WEBAPP_URL?.trim();
+      const webhookSecret = process.env.PUSH_WEBHOOK_SECRET?.trim();
+      if (!gasWebAppUrl || !webhookSecret) {
+        emailOk = false;
+        emailNote =
+          ' Chưa cấu hình GAS_WEBAPP_URL trên Vercel nên chưa gửi thử được sang Gmail (bạn có thể chạy hàm testEveningReport trong script.google.com).';
+      } else {
+        try {
+          const gasRes = await fetch(gasWebAppUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              secret: webhookSecret,
+              action: 'send_evening_email',
+              userId: user.id,
+              title: pushTitle,
+              body: pushBody,
+              htmlBody: body.emailHtml || '',
+            }),
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000),
+          });
+          const gasText = await gasRes.text();
+          let gasData: { ok?: boolean; message?: string; error?: string } = {};
+          try {
+            gasData = JSON.parse(gasText) as typeof gasData;
+          } catch {
+            emailOk = false;
+            emailNote =
+              ' Google Apps Script cần cập nhật bản Code.gs mới (Triển khai → Phiên bản mới) để nhận gửi thử Gmail từ nút này.';
+          }
+          if (gasData.ok) {
+            emailNote = ` ${gasData.message || 'Đã gửi kèm Gmail cá nhân!'}`;
+          } else if (gasData.error) {
+            emailOk = false;
+            emailNote = ` Lỗi Gmail: ${gasData.error}`;
+          }
+        } catch (err) {
+          emailOk = false;
+          emailNote = ` Không kết nối được Apps Script để gửi Gmail (${err instanceof Error ? err.message : 'timeout'}).`;
+        }
+      }
+    }
+
     if (result.sent === 0) {
       return res.status(200).json({
-        ok: true,
-        message: 'Chưa có thiết bị nào đăng ký Push (hãy bấm "Bật Push trên thiết bị này" trước).',
+        ok: emailOk,
+        message:
+          'Chưa có thiết bị nào đăng ký Push (hãy bấm "Bật Push trên thiết bị này" trước).' +
+          emailNote,
         ...result,
       });
     }
 
     return res.status(200).json({
-      ok: true,
-      message: `Đã gửi Push thử nghiệm tới ${result.sent} thiết bị!`,
+      ok: emailOk,
+      message: `Đã gửi Push thử nghiệm tới ${result.sent} thiết bị!${emailNote}`,
       ...result,
     });
   } catch (err) {

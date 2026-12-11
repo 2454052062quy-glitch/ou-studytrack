@@ -11,6 +11,7 @@ export interface EveningReportData {
   tomorrowDeadlines: TaskItem[];
   pushTitle: string;
   pushBody: string;
+  emailHtml: string;
 }
 
 const WEEKDAY_VN: Record<number, string> = {
@@ -22,6 +23,74 @@ const WEEKDAY_VN: Record<number, string> = {
   5: 'Thứ 6',
   6: 'Thứ 7',
 };
+
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildEveningReportEmailHtml(params: {
+  tomorrowWeekdayLabel: string;
+  tomorrowShortDate: string;
+  doneToday: TaskItem[];
+  tomorrowClasses: ClassSession[];
+  tomorrowDeadlines: TaskItem[];
+  appUrl?: string;
+}): string {
+  const {
+    tomorrowWeekdayLabel,
+    tomorrowShortDate,
+    doneToday,
+    tomorrowClasses,
+    tomorrowDeadlines,
+    appUrl,
+  } = params;
+
+  let html =
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OU StudyTrack • Báo cáo mỗi tối</div>' +
+    `<h2 style="margin:8px 0 12px;color:#0f172a;font-size:18px;">Tổng kết hôm nay &amp; Lịch ${escapeHtml(tomorrowWeekdayLabel)} (${escapeHtml(tomorrowShortDate)})</h2>`;
+
+  if (doneToday.length > 0) {
+    html += `<div style="padding:12px 14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:6px;">✅ Việc đã hoàn thành hôm nay (${doneToday.length})</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#064e3b;">`;
+    for (const item of doneToday) {
+      html += `<li>${escapeHtml(item.title)}${item.courseCode ? ` (${escapeHtml(item.courseCode)})` : ''}</li>`;
+    }
+    html += '</ul></div>';
+  }
+
+  html += `<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:6px;">📅 Lịch học ${escapeHtml(tomorrowWeekdayLabel)} (${escapeHtml(tomorrowShortDate)})</div>`;
+  if (tomorrowClasses.length === 0) {
+    html += '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>';
+  } else {
+    html += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#1e293b;">';
+    for (const c of tomorrowClasses) {
+      const sHm = formatTimeHHMM(c.startAt);
+      const eHm = formatTimeHHMM(c.endAt);
+      const loc = c.isOnline ? `Online (${c.room || 'LMS'})` : c.room || 'Tại phòng';
+      html += `<li style="margin-bottom:4px;"><strong>${sHm}–${eHm}</strong>: ${escapeHtml(c.courseName)} • ${escapeHtml(loc)}</li>`;
+    }
+    html += '</ul>';
+  }
+  html += '</div>';
+
+  if (tomorrowDeadlines.length > 0) {
+    html += `<div style="padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#92400e;margin-bottom:6px;">⏰ Deadline cần lưu ý ngày mai (${tomorrowDeadlines.length})</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#78350f;">`;
+    for (const d of tomorrowDeadlines) {
+      html += `<li><strong>${formatTimeHHMM(d.dueAt)}</strong> — ${escapeHtml(d.title)}</li>`;
+    }
+    html += '</ul></div>';
+  }
+
+  if (appUrl) {
+    html += `<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OU StudyTrack</a>`;
+  }
+  html += '</div>';
+  return html;
+}
 
 /**
  * Builds tonight's summary report:
@@ -121,6 +190,11 @@ export function buildEveningReport(
     bodyLines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
+  const appOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : undefined;
+
   return {
     todayKey,
     tomorrowKey,
@@ -131,5 +205,13 @@ export function buildEveningReport(
     tomorrowDeadlines,
     pushTitle,
     pushBody: bodyLines.join('\n'),
+    emailHtml: buildEveningReportEmailHtml({
+      tomorrowWeekdayLabel,
+      tomorrowShortDate,
+      doneToday,
+      tomorrowClasses,
+      tomorrowDeadlines,
+      appUrl: appOrigin,
+    }),
   };
 }

@@ -117,6 +117,13 @@ self.addEventListener('push', (event: PushEvent) => {
       };
 
       await self.registration.showNotification(title, options);
+      const clientList = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of clientList) {
+        client.postMessage({ type: 'OU_PUSH_DISPLAYED', tag: options.tag });
+      }
     })(),
   );
 });

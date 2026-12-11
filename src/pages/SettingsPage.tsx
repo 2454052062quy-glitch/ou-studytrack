@@ -152,6 +152,8 @@ export function SettingsPage({
       body: eveningPreview.pushBody,
       url: '/',
       tag: `evening-preview-${eveningPreview.todayKey}`,
+      sendEmail: eveningReportEmail,
+      emailHtml: eveningPreview.emailHtml,
     });
     setEveningTestMsg({ ok: res.ok, msg: res.message });
     setEveningTestBusy(false);
@@ -962,7 +964,11 @@ export function SettingsPage({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              {eveningTestBusy ? 'Đang gửi...' : 'Gửi thử báo cáo tối nay lên App'}
+              {eveningTestBusy
+                ? 'Đang gửi...'
+                : eveningReportEmail
+                  ? 'Gửi thử lên App & Gmail'
+                  : 'Gửi thử báo cáo tối nay lên App'}
             </button>
           </div>
 

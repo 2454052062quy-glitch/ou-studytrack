@@ -324,6 +324,85 @@ export function stopActiveVoice(): void {
   }
 }
 
+const SILENT_UNLOCK_WAV =
+  'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
+
+export interface DeferredVoicePlayer {
+  playAfterDispatch: () => Promise<boolean>;
+  cancel: () => void;
+}
+
+/**
+ * Unlocks an HTMLAudioElement SYNCHRONOUSLY inside a click/tap gesture using a silent WAV
+ * so Safari (iOS & macOS) allows playing the real idol voice AFTER async network Push arrives!
+ */
+export function prepareDeferredVoice(
+  key: 'voice_remind' | 'voice_done',
+  onEnd?: () => void,
+): DeferredVoicePlayer | null {
+  const voiceUrl = preloadedVoiceUrls[key];
+  if (!voiceUrl || typeof Audio === 'undefined') return null;
+
+  stopActiveVoice();
+
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.muted = true;
+  audio.src = SILENT_UNLOCK_WAV;
+
+  try {
+    const p = audio.play();
+    if (p) {
+      void p
+        .then(() => {
+          if (activeAudio !== audio) {
+            audio.pause();
+          }
+        })
+        .catch(() => {});
+    }
+  } catch {
+    // Ignore unlock errors on restricted browsers
+  }
+
+  let cancelled = false;
+
+  return {
+    cancel: () => {
+      cancelled = true;
+      try {
+        audio.pause();
+      } catch {}
+    },
+    playAfterDispatch: async () => {
+      if (cancelled) return false;
+      stopActiveVoice();
+      const targetUrl = preloadedVoiceUrls[key] ?? voiceUrl;
+      audio.muted = false;
+      audio.volume = 1.0;
+      audio.src = targetUrl;
+      audio.currentTime = 0;
+      activeAudio = audio;
+
+      const cleanup = () => {
+        if (activeAudio === audio) activeAudio = null;
+        onEnd?.();
+      };
+      audio.addEventListener('ended', cleanup, { once: true });
+      audio.addEventListener('error', cleanup, { once: true });
+
+      try {
+        const playPromise = audio.play();
+        if (playPromise) await playPromise;
+        return true;
+      } catch {
+        cleanup();
+        return false;
+      }
+    },
+  };
+}
+
 /**
  * Plays a locally saved voice clip.
  * Uses preloaded Object URL synchronously inside the caller's gesture stack so

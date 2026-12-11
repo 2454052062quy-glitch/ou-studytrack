@@ -20,6 +20,8 @@ import {
   deleteLocalMedia,
   loadPersonalizationConfig,
   playLocalVoice,
+  prepareDeferredVoice,
+  preloadLocalVoices,
   saveCroppedAvatarBlob,
   saveLocalMediaAudio,
   saveLocalMediaImage,
@@ -53,7 +55,10 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
   const [bgPreviewUrl, setBgPreviewUrl] = useState<string | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
 
-  useEffect(() => subscribePersonalization((next) => setCfg(next)), []);
+  useEffect(() => {
+    void preloadLocalVoices();
+    return subscribePersonalization((next) => setCfg(next));
+  }, []);
 
   useEffect(() => {
     if (!bgMedia?.blob) {
@@ -185,29 +190,62 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
   const handleTestPersonalizedPush = async () => {
     setTestingPush(true);
     setStatusMsg(null);
-    // Play uploaded remind voice synchronously inside tap gesture so user hears it right away on Mac/iPhone!
+    const tag = `companion-test-${Date.now()}`;
     const voiceKey = voiceRemindMedia ? 'voice_remind' : voiceDoneMedia ? 'voice_done' : null;
-    if (voiceKey) {
-      setPlayingKey(voiceKey);
-      void playLocalVoice(voiceKey, () => setPlayingKey(null));
+    // Unlock audio element synchronously inside user click, then wait until Push actually arrives before playing!
+    const deferred = voiceKey ? prepareDeferredVoice(voiceKey, () => setPlayingKey(null)) : null;
+
+    let pushDisplayedResolve: (() => void) | null = null;
+    const pushDisplayedPromise = new Promise<void>((resolve) => {
+      pushDisplayedResolve = resolve;
+    });
+    const onSwMessage = (ev: MessageEvent) => {
+      const data = ev.data as { type?: string; tag?: string } | null;
+      if (data?.type === 'OU_PUSH_DISPLAYED' && (!data.tag || data.tag === tag)) {
+        pushDisplayedResolve?.();
+      }
+    };
+    const hasSw = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+    if (hasSw) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
     }
 
-    const name = cfg.companionName || 'OU StudyTrack';
-    const res = await sendTestPushNotification({
-      title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OU StudyTrack — Thử nghiệm thông báo',
-      body: cfg.remindQuote,
-      url: '/',
-      tag: `companion-test-${Date.now()}`,
-      image: cfg.notificationImageUrl || undefined,
-      icon: cfg.notificationImageUrl || undefined,
-    });
-    setStatusMsg({
-      ok: res.ok,
-      text: res.ok
-        ? `${res.message} (Lưu ý: âm báo ngoài màn hình khóa do iOS/macOS dùng tiếng chuông mặc định của hệ thống; file voice .mp3/.m4a sẽ phát trực tiếp khi bạn bấm "Nghe voice" hoặc tick xong Task trong App!)`
-        : res.message,
-    });
-    setTestingPush(false);
+    try {
+      const name = cfg.companionName || 'OU StudyTrack';
+      const res = await sendTestPushNotification({
+        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OU StudyTrack — Thử nghiệm thông báo',
+        body: cfg.remindQuote,
+        url: '/',
+        tag,
+        image: cfg.notificationImageUrl || undefined,
+        icon: cfg.notificationImageUrl || undefined,
+      });
+
+      if (deferred && res.ok) {
+        // Wait for SW notification confirmation (or 500ms settle if push goes to another device) so banner shows FIRST!
+        await Promise.race([
+          pushDisplayedPromise,
+          new Promise<void>((r) => window.setTimeout(r, 500)),
+        ]);
+        setPlayingKey(voiceKey);
+        const played = await deferred.playAfterDispatch();
+        if (!played) setPlayingKey(null);
+      } else {
+        deferred?.cancel();
+      }
+
+      setStatusMsg({
+        ok: res.ok,
+        text: res.ok
+          ? `${res.message} (Âm thanh đã phát ngay sau khi thông báo được đẩy lên; lưu ý trên iOS/macOS âm báo ngoài màn hình khóa vẫn dùng chuông mặc định của hệ thống.)`
+          : res.message,
+      });
+    } finally {
+      if (hasSw) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      setTestingPush(false);
+    }
   };
 
   const handleResetAll = async () => {

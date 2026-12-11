@@ -154,6 +154,42 @@ function doPost(e) {
 
     var reqUserId = body.userId ? String(body.userId).trim() : '';
 
+    // Gửi thử Email Báo cáo tối (từ nút bấm trong Cài đặt App) — chỉ áp dụng cho chủ tài khoản Apps Script
+    if (body.action === 'send_evening_email') {
+      if (reqUserId && reqUserId !== cfg.supabaseUserId) {
+        return jsonResponse_({
+          ok: false,
+          error: 'Tính năng gửi qua Gmail cá nhân chỉ hoạt động với tài khoản chủ sở hữu của Google Apps Script này.',
+        });
+      }
+      if (!cfg.alertEmail) {
+        return jsonResponse_({
+          ok: false,
+          error: 'Chưa cấu hình ALERT_EMAIL trong Script Properties trên script.google.com.',
+        });
+      }
+      var subject = body.title ? String(body.title) : 'OU StudyTrack • Báo cáo mỗi tối';
+      var plainBody = body.body ? String(body.body) : '';
+      var htmlEmail = body.htmlBody ? String(body.htmlBody) : '';
+      if (!plainBody && !htmlEmail) {
+        var brief = checkEveningBriefing_(cfg, true, { skipPush: true, forceEmail: true });
+        return jsonResponse_({ ok: true, message: brief.summary, recipient: cfg.alertEmail });
+      }
+      MailApp.sendEmail({
+        to: cfg.alertEmail,
+        subject: subject,
+        body: plainBody + (cfg.appUrl ? '\n\nMở nhanh: ' + cfg.appUrl : ''),
+        htmlBody: htmlEmail || '<pre style="font-family:sans-serif;white-space:pre-wrap;">' + escapeHtml_(plainBody) + '</pre>',
+        name: 'OU StudyTrack',
+      });
+      writeSyncLog_(cfg, 'ok', 'Gửi thử Báo cáo tối tới Gmail: ' + cfg.alertEmail, null);
+      return jsonResponse_({
+        ok: true,
+        message: 'Đã gửi báo cáo tối tới Gmail (' + cfg.alertEmail + ').',
+        recipient: cfg.alertEmail,
+      });
+    }
+
     // Cách ly tuyệt đối cho tài khoản khác (bạn bè đăng ký dùng chung app):
     // Chỉ quét đúng link LMS của riêng họ và ghi vào tasks của chính họ, KHÔNG đụng tới Google Calendar / dữ liệu của chủ sở hữu!
     if (reqUserId && reqUserId !== cfg.supabaseUserId) {
