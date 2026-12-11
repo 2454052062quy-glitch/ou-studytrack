@@ -59,11 +59,14 @@ self.addEventListener('push', (event: PushEvent) => {
     }
   }
 
-  const options: NotificationOptions = {
+  // Extended options include Android vibrate & renotify for crisp native heads-up alerts
+  const options: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
     body: payload.body ?? 'Kiểm tra tiến độ học tập ngay.',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: payload.tag ?? `ou-track-${Date.now()}`,
+    renotify: true,
+    vibrate: [160, 80, 160],
     requireInteraction: payload.requireInteraction ?? false,
     data: {
       url: payload.url ?? '/',

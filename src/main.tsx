@@ -1,7 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { initPwaInstallListener } from './lib/pwaInstall';
 import './index.css';
+
+// Capture Chrome/Android/Edge native install prompt as early as possible
+initPwaInstallListener();
 
 // Auto-update installed PWA (especially iPhone Home Screen standalone mode where WebViews stay frozen in RAM)
 if ('serviceWorker' in navigator) {

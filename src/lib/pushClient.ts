@@ -17,11 +17,17 @@ export function isIosDevice(): boolean {
   return /iphone|ipad|ipod/i.test(navigator.userAgent);
 }
 
+export function isAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android/i.test(navigator.userAgent);
+}
+
 export function isStandalonePwa(): boolean {
   if (typeof window === 'undefined') return false;
   const nav = window.navigator as Navigator & { standalone?: boolean };
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
     Boolean(nav.standalone)
   );
 }
@@ -44,10 +50,12 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 function detectDeviceLabel(): string {
   const ua = navigator.userAgent;
-  if (/iphone/i.test(ua)) return 'iPhone (PWA)';
-  if (/ipad/i.test(ua)) return 'iPad (PWA)';
+  const standalone = isStandalonePwa();
+  if (/iphone/i.test(ua)) return standalone ? 'iPhone (App)' : 'iPhone';
+  if (/ipad/i.test(ua)) return standalone ? 'iPad (App)' : 'iPad';
+  if (/android/i.test(ua)) return standalone ? 'Android (App)' : 'Android (Trình duyệt)';
   if (/macintosh|mac os x/i.test(ua)) return 'MacBook';
-  if (/android/i.test(ua)) return 'Android';
+  if (/windows/i.test(ua)) return 'Windows';
   return 'Trình duyệt Web';
 }
 

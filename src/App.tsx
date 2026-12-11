@@ -45,8 +45,19 @@ import { DrlImportModal } from './components/DrlImportModal';
 import { DrlEventModal } from './components/DrlEventModal';
 import { CourseLinkModal } from './components/CourseLinkModal';
 
+const VALID_NAV_TABS: NavTab[] = ['dashboard', 'schedule', 'tasks', 'grades', 'drl', 'settings'];
+
+function getInitialNavTab(): NavTab {
+  if (typeof window === 'undefined') return 'dashboard';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (param && VALID_NAV_TABS.includes(param as NavTab)) {
+    return param as NavTab;
+  }
+  return 'dashboard';
+}
+
 export function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialNavTab());
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -83,6 +94,43 @@ export function App() {
   const settingsRecord = useLiveQuery(() => db.settings.get('default'));
   const settings: AppSettings = settingsRecord ?? DEFAULT_APP_SETTINGS;
   const themeMode = settings.theme ?? getSavedThemeMode();
+
+  // Android hardware/gesture Back button & Android Launcher App Shortcuts (?tab=...) support
+  const navigateTab = useCallback((nextTab: NavTab) => {
+    setActiveTab((prev) => {
+      if (prev === nextTab) return prev;
+      try {
+        const nextUrl = nextTab === 'dashboard' ? '/' : `/?tab=${nextTab}`;
+        window.history.pushState({ ouTab: nextTab }, '', nextUrl);
+      } catch {
+        // Ignore History API restrictions in sandboxed iframes
+      }
+      return nextTab;
+    });
+  }, []);
+
+  useEffect(() => {
+    try {
+      const currentState = window.history.state as { ouTab?: NavTab } | null;
+      if (!currentState?.ouTab) {
+        const initialUrl = activeTab === 'dashboard' ? '/' : `/?tab=${activeTab}`;
+        window.history.replaceState({ ouTab: activeTab }, '', initialUrl);
+      }
+    } catch {
+      // Ignore
+    }
+    const onPopState = (ev: PopStateEvent) => {
+      const stateTab = (ev.state as { ouTab?: NavTab } | null)?.ouTab;
+      if (stateTab && VALID_NAV_TABS.includes(stateTab)) {
+        setActiveTab(stateTab);
+      } else {
+        setActiveTab(getInitialNavTab());
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Apply Light / Dark / System theme reactively & watch OS color scheme changes
   useEffect(() => {
@@ -373,7 +421,7 @@ export function App() {
     <>
       <Layout
         activeTab={activeTab}
-        onChangeTab={setActiveTab}
+        onChangeTab={navigateTab}
         effectiveTheme={effectiveTheme}
         onToggleTheme={() => void handleToggleTheme()}
         isOnline={isOnline}
@@ -395,8 +443,8 @@ export function App() {
               setTaskModalOpen(true);
             }}
             onOpenImport={() => setImportModalOpen(true)}
-            onGoSchedule={() => setActiveTab('schedule')}
-            onGoTasks={() => setActiveTab('tasks')}
+            onGoSchedule={() => navigateTab('schedule')}
+            onGoTasks={() => navigateTab('tasks')}
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })
             }

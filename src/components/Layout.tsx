@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Award,
   CalendarDays,
   CheckSquare,
   CloudOff,
+  Download,
   GraduationCap,
   LayoutDashboard,
   Moon,
@@ -13,6 +14,11 @@ import {
   Wifi,
 } from 'lucide-react';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
+import {
+  canPromptNativeInstall,
+  subscribePwaInstall,
+  triggerNativePwaInstall,
+} from '../lib/pwaInstall';
 
 export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'settings';
 
@@ -59,11 +65,22 @@ export function Layout({
   children,
 }: LayoutProps) {
   const [refreshingApp, setRefreshingApp] = useState(false);
+  const [canInstallApp, setCanInstallApp] = useState(() => canPromptNativeInstall());
+
+  useEffect(() => {
+    return subscribePwaInstall(() => {
+      setCanInstallApp(canPromptNativeInstall());
+    });
+  }, []);
 
   const handleLogoRefresh = () => {
     if (refreshingApp) return;
     setRefreshingApp(true);
     void forceRefreshPwaApp();
+  };
+
+  const handleQuickInstall = () => {
+    void triggerNativePwaInstall();
   };
 
   return (
@@ -163,10 +180,20 @@ export function Layout({
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ Cloud ngay'}
           </button>
+          {canInstallApp && (
+            <button
+              type="button"
+              onClick={handleQuickInstall}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Cài App lên máy
+            </button>
+          )}
         </div>
       </aside>
 
-      {/* Mobile Header (iPhone) */}
+      {/* Mobile Header (Android & iPhone) */}
       <header className="md:hidden sticky top-0 z-30 safe-top bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80">
         <div className="px-4 py-3 flex items-center justify-between">
           <button
@@ -208,6 +235,17 @@ export function Layout({
           </button>
 
           <div className="flex items-center gap-1.5">
+            {canInstallApp && (
+              <button
+                type="button"
+                onClick={handleQuickInstall}
+                aria-label="Cài đặt ứng dụng OU StudyTrack"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Cài App</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleTheme}
@@ -250,7 +288,7 @@ export function Layout({
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
       </main>
 
-      {/* Mobile Bottom Nav Bar (iPhone PWA — 5 clean primary tabs) */}
+      {/* Mobile Bottom Nav Bar (Android Material & iPhone PWA — 5 clean primary tabs) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 safe-bottom bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/90">
         <div className="grid grid-cols-5 px-1.5 py-1.5">
           {MOBILE_BOTTOM_ITEMS.map((item) => {
@@ -261,19 +299,23 @@ export function Layout({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[10px] font-medium transition ${
-                  active ? 'text-sky-400' : 'text-slate-400'
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 min-h-[52px] rounded-2xl text-[10.5px] font-medium active:scale-95 transition select-none cursor-pointer ${
+                  active ? 'text-sky-400 font-semibold' : 'text-slate-400'
                 }`}
               >
-                <div className="relative">
+                <div
+                  className={`relative px-3 py-1 rounded-full transition-colors ${
+                    active ? 'bg-sky-500/15' : ''
+                  }`}
+                >
                   <Icon className="w-5 h-5" />
                   {item.id === 'tasks' && urgentCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                    <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
                       {urgentCount}
                     </span>
                   )}
                 </div>
-                <span>{item.shortLabel}</span>
+                <span className="leading-tight">{item.shortLabel}</span>
               </button>
             );
           })}

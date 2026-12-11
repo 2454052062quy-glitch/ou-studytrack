@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Cloud,
+  Download,
   Eye,
   EyeOff,
   Link2,
@@ -47,6 +48,13 @@ import {
 } from '../lib/pushClient';
 import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
+import {
+  canPromptNativeInstall,
+  isAndroidDevice,
+  isStandaloneDisplayMode,
+  subscribePwaInstall,
+  triggerNativePwaInstall,
+} from '../lib/pwaInstall';
 import { buildEveningReport } from '../lib/eveningReport';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
@@ -93,8 +101,35 @@ export function SettingsPage({
   const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [appUpdating, setAppUpdating] = useState(false);
   const [appUpdateMsg, setAppUpdateMsg] = useState<string | null>(null);
+  const [canInstallApp, setCanInstallApp] = useState(() => canPromptNativeInstall());
+  const [isInstalledPwa, setIsInstalledPwa] = useState(() => isStandaloneDisplayMode());
+  const [installMsg, setInstallMsg] = useState<string | null>(null);
   const [eveningTestBusy, setEveningTestBusy] = useState(false);
   const [eveningTestMsg, setEveningTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const isAndroid = isAndroidDevice();
+
+  useEffect(() => {
+    return subscribePwaInstall(() => {
+      setCanInstallApp(canPromptNativeInstall());
+      setIsInstalledPwa(isStandaloneDisplayMode());
+    });
+  }, []);
+
+  const handleInstallPwa = async () => {
+    const outcome = await triggerNativePwaInstall();
+    if (outcome === 'accepted') {
+      setInstallMsg('Đã thêm OU StudyTrack lên màn hình chính! Bạn có thể mở như ứng dụng gốc.');
+    } else if (outcome === 'dismissed') {
+      setInstallMsg('Bạn có thể cài đặt lại bất kỳ lúc nào từ đây hoặc menu trình duyệt.');
+    } else {
+      setInstallMsg(
+        isAndroid
+          ? 'Trên Android: bấm biểu tượng ⋮ (Menu góc trên trình duyệt) → chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".'
+          : 'Bấm Chia sẻ / Menu trình duyệt → Thêm vào màn hình chính.',
+      );
+    }
+  };
 
   const eveningReportEnabled = settings.eveningReportEnabled ?? true;
   const eveningReportTime = settings.eveningReportTime ?? '21:00';
@@ -352,7 +387,7 @@ export function SettingsPage({
           Cài đặt &amp; Đồng bộ
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Quản lý khung giờ cơ sở OU, bật Push Notification cho Mac &amp; iPhone, và kết nối Cloud Sync 24/7.
+          Quản lý khung giờ cơ sở OU, cài App &amp; bật Push Notification cho Android, iPhone, máy tính và kết nối Cloud Sync 24/7.
         </p>
       </div>
 
@@ -367,7 +402,7 @@ export function SettingsPage({
             [
               ['light', 'Sáng', 'Nền trắng sắc nét', Sun],
               ['dark', 'Tối', 'Dịu mắt ban đêm', Moon],
-              ['system', 'Theo máy', 'Tự đổi theo Mac/iOS', Monitor],
+              ['system', 'Theo máy', 'Tự đổi theo hệ thống', Monitor],
             ] as const
           ).map(([mode, label, desc, Icon]) => {
             const active = (settings.theme ?? 'dark') === mode;
@@ -759,7 +794,7 @@ export function SettingsPage({
           <div className="flex items-center gap-2">
             <Bell className="w-5 h-5 text-amber-400" />
             <h3 className="text-base font-bold text-white">
-              Push Notification (Mac &amp; iPhone)
+              Push Notification (Android, iPhone &amp; Máy tính)
             </h3>
           </div>
           {settings.pushEnabled && (
@@ -774,6 +809,15 @@ export function SettingsPage({
             <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
             <div>
               <strong>Hướng dẫn riêng cho iPhone:</strong> Apple yêu cầu thêm app ra màn hình chính trước khi nhận Push. Hãy bấm nút <strong>Chia sẻ (Share)</strong> ở thanh dưới Safari -&gt; chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong> -&gt; mở app từ biểu tượng mới rồi bấm nút bật Push bên dưới.
+            </div>
+          </div>
+        )}
+
+        {isAndroid && !isInstalledPwa && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2.5">
+            <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+            <div>
+              <strong>Dành cho điện thoại Android:</strong> Bạn có thể bấm <strong>Bật Push trên thiết bị này</strong> ngay lập tức trên Chrome/Edge (hoặc cài app lên màn hình chính ở mục bên dưới để mở toàn màn hình, hỗ trợ vuốt Back &amp; lối tắt nhanh khi nhấn giữ icon).
             </div>
           </div>
         )}
@@ -846,7 +890,7 @@ export function SettingsPage({
                 Báo cáo mỗi tối (Việc đã xong + Lịch học ngày mai)
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Tự động gửi thông báo đẩy lên App (Mac &amp; iPhone) mỗi tối với tổng kết các task đã hoàn thành hôm nay (nếu có) và lịch học ngày mai.
+                Tự động gửi thông báo đẩy lên App (Android, iPhone &amp; Máy tính) mỗi tối với tổng kết các task đã hoàn thành hôm nay (nếu có) và lịch học ngày mai.
               </p>
             </div>
             <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer shrink-0">
@@ -935,7 +979,7 @@ export function SettingsPage({
         <div className="flex items-center gap-2">
           <Cloud className="w-5 h-5 text-sky-400" />
           <h3 className="text-base font-bold text-white">
-            Cloud Sync (Mac ↔ iPhone) &amp; Quét LMS OU
+            Cloud Sync đa thiết bị (Máy tính ↔ Android / iPhone) &amp; Quét LMS OU
           </h3>
         </div>
 
@@ -945,7 +989,7 @@ export function SettingsPage({
               Đang chạy chế độ Offline cục bộ (chưa gắn khóa Supabase)
             </div>
             <p className="text-slate-400 leading-relaxed">
-              Mọi TKB và Task hiện được lưu an toàn trong IndexedDB trên thiết bị này. Khi bạn muốn đồng bộ giữa Mac &amp; iPhone, nhận Push Notification và chạy Google Apps Script 24/7, hãy làm theo hướng dẫn từng bước trong file <code className="text-sky-300">SETUP.md</code> (~10 phút, 0đ).
+              Mọi TKB và Task hiện được lưu an toàn trong IndexedDB trên thiết bị này. Khi bạn muốn đồng bộ giữa nhiều thiết bị (Android, iPhone, máy tính), nhận Push Notification và chạy Google Apps Script 24/7, hãy làm theo hướng dẫn từng bước trong file <code className="text-sky-300">SETUP.md</code> (~10 phút, 0đ).
             </p>
           </div>
         ) : user ? (
@@ -1064,7 +1108,7 @@ export function SettingsPage({
                 • <strong>Không đăng nhập (Offline):</strong> 100% TKB, điểm GPA, ĐRL &amp; Task chỉ lưu cục bộ ngay trên máy bạn — không ai khác xem được.
               </p>
               <p>
-                • <strong>Đăng nhập tài khoản riêng (Cloud Sync):</strong> Đồng bộ Mac ↔ iPhone; dữ liệu mỗi tài khoản được cách ly tuyệt đối ở tầng cơ sở dữ liệu (Supabase RLS).
+                • <strong>Đăng nhập tài khoản riêng (Cloud Sync):</strong> Đồng bộ đa thiết bị (Máy tính ↔ Android / iPhone); dữ liệu mỗi tài khoản được cách ly tuyệt đối ở tầng cơ sở dữ liệu (Supabase RLS).
               </p>
             </div>
 
@@ -1184,34 +1228,57 @@ export function SettingsPage({
           </div>
         )}
       </section>
-      {/* 5. PWA Update Helper (especially helpful for iPhone Home Screen standalone mode) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+      {/* 5. PWA Install & Update Helper (Android, iPhone & Desktop) */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-sky-400" />
-              Cập nhật ứng dụng (iPhone / Mac PWA)
+              Cài đặt &amp; Cập nhật App (Android / iPhone / Máy tính)
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               Địa chỉ đang chạy:{' '}
               <code className="text-sky-300">{window.location.origin}</code>
+              {isInstalledPwa && (
+                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-300">
+                  <CheckCircle2 className="w-3 h-3" /> Đã cài dạng App
+                </span>
+              )}
             </p>
           </div>
 
-          <button
-            type="button"
-            disabled={appUpdating}
-            onClick={handleForceAppUpdate}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? 'animate-spin' : ''}`} />
-            {appUpdating ? 'Đang tải bản mới...' : 'Kiểm tra & tải bản mới ngay'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isInstalledPwa && (canInstallApp || isAndroid) && (
+              <button
+                type="button"
+                onClick={() => void handleInstallPwa()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {canInstallApp ? 'Cài App lên màn hình chính' : 'Hướng dẫn cài trên Android'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={appUpdating}
+              onClick={handleForceAppUpdate}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? 'animate-spin' : ''}`} />
+              {appUpdating ? 'Đang tải bản mới...' : 'Kiểm tra & tải bản mới ngay'}
+            </button>
+          </div>
         </div>
 
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          Nút này chỉ làm mới giao diện (không xóa TKB, Task hay đăng nhập). Từ giờ khi bạn mở lại app từ màn hình chính iPhone lúc có mạng, ứng dụng cũng sẽ tự động cập nhật giao diện mới.
+          • <strong>Android (Chrome / Edge / Samsung Internet):</strong> bấm nút <strong>Cài App lên màn hình chính</strong> (hoặc menu <strong>⋮ → Cài đặt ứng dụng</strong>) để cài biểu tượng Adaptive Icon, dùng toàn màn hình, hỗ trợ vuốt Back và nhấn giữ biểu tượng mở nhanh Lịch học / Tasks / GPA / ĐRL.
+          <br />• <strong>iPhone (Safari):</strong> bấm <strong>Chia sẻ (Share) → Thêm vào màn hình chính</strong>. Nút cập nhật chỉ làm mới giao diện (không xóa TKB, Task hay đăng nhập).
         </p>
+
+        {installMsg && (
+          <p className="text-xs text-emerald-300">{installMsg}</p>
+        )}
 
         {appUpdateMsg && (
           <p className="text-xs text-sky-300">{appUpdateMsg}</p>
