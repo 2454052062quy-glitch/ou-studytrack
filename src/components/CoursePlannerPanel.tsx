@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {
   CampusPresetId,
+  CustomCampus,
   CustomScheduleHours,
   GradeRecord,
   TimetablePalette,
@@ -52,6 +53,7 @@ interface CoursePlannerPanelProps {
   grades: GradeRecord[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   timetablePalette?: TimetablePalette;
 }
 
@@ -181,6 +183,7 @@ function PlannerTimetableGrid({
   groups,
   campusPreset,
   customHours,
+  customCampuses,
   showEvening,
   selectedWeekMonday,
   timetablePalette,
@@ -188,6 +191,7 @@ function PlannerTimetableGrid({
   groups: PlannerCourseGroup[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   showEvening: boolean;
   selectedWeekMonday: string; // 'all' or YYYY-MM-DD (Monday)
   timetablePalette?: TimetablePalette;
@@ -201,10 +205,16 @@ function PlannerTimetableGrid({
   const periodLabels = useMemo(() => {
     const map: Record<number, string> = {};
     for (let p = 1; p <= 16; p++) {
-      map[p] = resolvePeriodTimeRange(p, 1, campusPreset, customHours).start;
+      map[p] = resolvePeriodTimeRange(
+        p,
+        1,
+        campusPreset,
+        customHours,
+        customCampuses,
+      ).start;
     }
     return map;
-  }, [campusPreset, customHours]);
+  }, [campusPreset, customHours, customCampuses]);
 
   const courseColorMap = useMemo(() => {
     const codes = Array.from(new Set(groups.map((g) => g.courseCode))).sort();
@@ -441,6 +451,7 @@ export function CoursePlannerPanel({
   grades,
   campusPreset,
   customHours,
+  customCampuses = [],
   timetablePalette,
 }: CoursePlannerPanelProps) {
   const initial = useMemo(() => loadPlannerState(), []);
@@ -1459,6 +1470,7 @@ export function CoursePlannerPanel({
                         groups={currentResult.groups}
                         campusPreset={campusPreset}
                         customHours={customHours}
+                        customCampuses={customCampuses}
                         showEvening={showEveningGrid}
                         selectedWeekMonday={resultWeek}
                         timetablePalette={timetablePalette}
@@ -1738,6 +1750,7 @@ export function CoursePlannerPanel({
                   groups={activePlanGroups}
                   campusPreset={campusPreset}
                   customHours={customHours}
+                  customCampuses={customCampuses}
                   showEvening={showEveningGrid}
                   selectedWeekMonday={planWeek}
                   timetablePalette={timetablePalette}

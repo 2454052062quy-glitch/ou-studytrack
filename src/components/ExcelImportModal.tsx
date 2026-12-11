@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type {
   CampusPresetId,
+  CustomCampus,
   CustomScheduleHours,
   ParsedOuExcelResult,
 } from '../types/models';
@@ -22,6 +23,7 @@ import { formatDateShortVN, formatTimeHHMM } from '../lib/dateUtils';
 interface ExcelImportModalProps {
   defaultPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   onConfirmImport: (result: ParsedOuExcelResult, preset: CampusPresetId) => Promise<void>;
   onClose: () => void;
 }
@@ -29,6 +31,7 @@ interface ExcelImportModalProps {
 export function ExcelImportModal({
   defaultPreset,
   customHours,
+  customCampuses = [],
   onConfirmImport,
   onClose,
 }: ExcelImportModalProps) {
@@ -50,12 +53,14 @@ export function ExcelImportModal({
         const result = parseOuScheduleRows(SAMPLE_OU_TKB_ROWS, {
           campusPreset: nextPreset,
           customHours,
+          customCampuses,
         });
         setPreview(result);
       } else if (file) {
         const result = await parseOuExcelFile(file, {
           campusPreset: nextPreset,
           customHours,
+          customCampuses,
         });
         setPreview(result);
       }
@@ -141,6 +146,30 @@ export function ExcelImportModal({
                     </div>
                     <div className="text-[11px] text-slate-400">
                       Chiều: {p.afternoonSummary}
+                    </div>
+                  </button>
+                );
+              })}
+
+              {customCampuses.map((c) => {
+                const active = preset === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handlePresetChange(c.id)}
+                    className={`text-left p-3 rounded-xl border transition cursor-pointer ${
+                      active
+                        ? 'bg-sky-500/15 border-sky-500/50 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="text-sm font-semibold">{c.name}</div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      Sáng: {c.morningStart} – {c.morningEnd}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Chiều: {c.afternoonStart} – {c.afternoonEnd}
                     </div>
                   </button>
                 );

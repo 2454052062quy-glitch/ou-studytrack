@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Bell,
+  Building2,
   CheckCircle2,
   Clock,
   Cloud,
@@ -10,6 +11,8 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Pencil,
+  Plus,
   RefreshCw,
   Save,
   Send,
@@ -17,16 +20,21 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Trash2,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type {
   AppSettings,
   ClassSession,
+  CustomCampus,
   CustomScheduleHours,
   SyncLogItem,
   TaskItem,
 } from '../types/models';
-import { CAMPUS_PRESETS } from '../lib/campusPresets';
+import {
+  CAMPUS_PRESETS,
+  OU_EXTRA_CAMPUS_SUGGESTIONS,
+} from '../lib/campusPresets';
 import {
   isSupabaseConfigured,
   supabase,
@@ -134,6 +142,92 @@ export function SettingsPage({
   const [customHours, setCustomHours] = useState<CustomScheduleHours>(
     settings.customHours,
   );
+  const customCampuses = settings.customCampuses ?? [];
+
+  // Inline Add / Edit Custom Campus form state
+  const [campusFormOpen, setCampusFormOpen] = useState(false);
+  const [editingCampusId, setEditingCampusId] = useState<string | null>(null);
+  const [campusNameInput, setCampusNameInput] = useState('');
+  const [campusPrefixInput, setCampusPrefixInput] = useState('');
+  const [campusHoursInput, setCampusHoursInput] = useState<CustomScheduleHours>({
+    morningStart: '07:00',
+    morningEnd: '11:30',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  });
+  const [campusFormErr, setCampusFormErr] = useState<string | null>(null);
+
+  const openAddCampusForm = () => {
+    setEditingCampusId(null);
+    setCampusNameInput('');
+    setCampusPrefixInput('');
+    setCampusHoursInput({
+      morningStart: '07:00',
+      morningEnd: '11:30',
+      afternoonStart: '13:00',
+      afternoonEnd: '17:30',
+    });
+    setCampusFormErr(null);
+    setCampusFormOpen(true);
+  };
+
+  const openEditCampusForm = (campus: CustomCampus) => {
+    setEditingCampusId(campus.id);
+    setCampusNameInput(campus.name);
+    setCampusPrefixInput((campus.roomPrefixes ?? []).join(', '));
+    setCampusHoursInput({
+      morningStart: campus.morningStart,
+      morningEnd: campus.morningEnd,
+      afternoonStart: campus.afternoonStart,
+      afternoonEnd: campus.afternoonEnd,
+    });
+    setCampusFormErr(null);
+    setCampusFormOpen(true);
+  };
+
+  const handleSaveCustomCampus = async () => {
+    const trimmedName = campusNameInput.trim();
+    if (!trimmedName) {
+      setCampusFormErr('Hãy nhập tên cơ sở (ví dụ: 97 Võ Văn Tần, 35–37 Hồ Hảo Hớn...).');
+      return;
+    }
+    const prefixes = campusPrefixInput
+      .split(/[,;]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+
+    const campusId = editingCampusId ?? `campus-${crypto.randomUUID().slice(0, 8)}`;
+    const nextCampus: CustomCampus = {
+      id: campusId,
+      name: trimmedName,
+      roomPrefixes: prefixes.length > 0 ? prefixes : undefined,
+      ...campusHoursInput,
+    };
+
+    const nextList = editingCampusId
+      ? customCampuses.map((c) => (c.id === editingCampusId ? nextCampus : c))
+      : [...customCampuses, nextCampus];
+
+    await onUpdateSettings({
+      customCampuses: nextList,
+      campusPreset: campusId,
+    });
+    setCampusFormOpen(false);
+    setEditingCampusId(null);
+    setCampusFormErr(null);
+  };
+
+  const handleDeleteCustomCampus = async (id: string) => {
+    const nextList = customCampuses.filter((c) => c.id !== id);
+    await onUpdateSettings({
+      customCampuses: nextList,
+      ...(settings.campusPreset === id ? { campusPreset: 'nha_be' } : {}),
+    });
+    if (editingCampusId === id) {
+      setCampusFormOpen(false);
+      setEditingCampusId(null);
+    }
+  };
 
   const iosNeedsInstall = isIosNeedsInstallForPush();
 
@@ -299,13 +393,28 @@ export function SettingsPage({
         </div>
       </section>
 
-      {/* 1. Campus Time Preset */}
+      {/* 1. Campus Time Preset (Multi-Campus Support) */}
       <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-        <div className="flex items-center gap-2">
-          <Clock className="w-5 h-5 text-sky-400" />
-          <h3 className="text-base font-bold text-white">
-            Khung giờ tiết học mặc định (OU)
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-5 h-5 text-sky-400" />
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Khung giờ tiết học theo cơ sở (OU)
+              </h3>
+              <p className="text-[11px] text-slate-400">
+                Chọn cơ sở mặc định hoặc thêm nhiều cơ sở khác nhau (hỗ trợ tự khớp giờ theo ký hiệu phòng khi Import TKB).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={openAddCampusForm}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm cơ sở
+          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -334,6 +443,74 @@ export function SettingsPage({
             );
           })}
 
+          {customCampuses.map((c) => {
+            const active = settings.campusPreset === c.id;
+            return (
+              <div
+                key={c.id}
+                onClick={() => void onUpdateSettings({ campusPreset: c.id })}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    void onUpdateSettings({ campusPreset: c.id });
+                  }
+                }}
+                className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                  active
+                    ? 'bg-sky-500/15 border-sky-500/50 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm font-semibold leading-snug">{c.name}</div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditCampusForm(c);
+                      }}
+                      title="Sửa cơ sở"
+                      className="p-1 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteCustomCampus(c.id);
+                      }}
+                      title="Xóa cơ sở"
+                      className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-400 mt-1">
+                  Sáng (T1–5):{' '}
+                  <strong className="text-slate-200">
+                    {c.morningStart} – {c.morningEnd}
+                  </strong>
+                </div>
+                <div className="text-xs text-slate-400">
+                  Chiều (T7–11):{' '}
+                  <strong className="text-slate-200">
+                    {c.afternoonStart} – {c.afternoonEnd}
+                  </strong>
+                </div>
+                {c.roomPrefixes && c.roomPrefixes.length > 0 && (
+                  <div className="text-[10.5px] font-mono text-sky-400 mt-1">
+                    Phòng: {c.roomPrefixes.join(', ')}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
           <button
             type="button"
             onClick={() => void onUpdateSettings({ campusPreset: 'custom' })}
@@ -343,7 +520,7 @@ export function SettingsPage({
                 : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
             }`}
           >
-            <div className="text-sm font-semibold">Khung giờ tùy chỉnh</div>
+            <div className="text-sm font-semibold">Khung giờ tùy chỉnh nhanh</div>
             <div className="text-xs text-slate-400 mt-1">
               Sáng: {customHours.morningStart} – {customHours.morningEnd}
             </div>
@@ -352,6 +529,155 @@ export function SettingsPage({
             </div>
           </button>
         </div>
+
+        {/* Inline Add / Edit Custom Campus Form */}
+        {campusFormOpen && (
+          <div className="p-4 rounded-xl bg-slate-950 border border-sky-500/40 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-sky-400" />
+                {editingCampusId ? 'Chỉnh sửa cơ sở' : 'Thêm cơ sở mới'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCampusFormOpen(false);
+                  setEditingCampusId(null);
+                  setCampusFormErr(null);
+                }}
+                className="text-xs text-slate-400 hover:text-white cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+
+            {!editingCampusId && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-slate-400">Điền nhanh cơ sở OU khác:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {OU_EXTRA_CAMPUS_SUGGESTIONS.map((tpl) => (
+                    <button
+                      key={tpl.name}
+                      type="button"
+                      onClick={() => {
+                        setCampusNameInput(tpl.name);
+                        setCampusPrefixInput(tpl.roomPrefixes.join(', '));
+                        setCampusHoursInput({
+                          morningStart: tpl.morningStart,
+                          morningEnd: tpl.morningEnd,
+                          afternoonStart: tpl.afternoonStart,
+                          afternoonEnd: tpl.afternoonEnd,
+                        });
+                        setCampusFormErr(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer"
+                    >
+                      + {tpl.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Tên cơ sở *
+                </label>
+                <input
+                  type="text"
+                  value={campusNameInput}
+                  onChange={(e) => setCampusNameInput(e.target.value)}
+                  placeholder="Ví dụ: 97 Võ Văn Tần, 35–37 Hồ Hảo Hớn..."
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Ký hiệu phòng tự nhận diện (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={campusPrefixInput}
+                  onChange={(e) => setCampusPrefixInput(e.target.value)}
+                  placeholder="Ví dụ: VTT, MLA, HH (phân cách dấu phẩy)"
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm font-mono text-white placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Sáng bắt đầu</label>
+                <input
+                  type="time"
+                  value={campusHoursInput.morningStart}
+                  onChange={(e) =>
+                    setCampusHoursInput({ ...campusHoursInput, morningStart: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Sáng kết thúc</label>
+                <input
+                  type="time"
+                  value={campusHoursInput.morningEnd}
+                  onChange={(e) =>
+                    setCampusHoursInput({ ...campusHoursInput, morningEnd: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Chiều bắt đầu</label>
+                <input
+                  type="time"
+                  value={campusHoursInput.afternoonStart}
+                  onChange={(e) =>
+                    setCampusHoursInput({ ...campusHoursInput, afternoonStart: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Chiều kết thúc</label>
+                <input
+                  type="time"
+                  value={campusHoursInput.afternoonEnd}
+                  onChange={(e) =>
+                    setCampusHoursInput({ ...campusHoursInput, afternoonEnd: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                />
+              </div>
+            </div>
+
+            {campusFormErr && <p className="text-xs text-rose-400">{campusFormErr}</p>}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCampusFormOpen(false);
+                  setEditingCampusId(null);
+                  setCampusFormErr(null);
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveCustomCampus()}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {editingCampusId ? 'Cập nhật cơ sở' : 'Lưu & chọn cơ sở này'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {settings.campusPreset === 'custom' && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
@@ -399,7 +725,22 @@ export function SettingsPage({
                 className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
               />
             </div>
-            <div className="col-span-2 sm:col-span-4 flex justify-end">
+            <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCampusId(null);
+                  setCampusNameInput('');
+                  setCampusPrefixInput('');
+                  setCampusHoursInput({ ...customHours });
+                  setCampusFormErr(null);
+                  setCampusFormOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Lưu khung giờ này thành 1 cơ sở riêng
+              </button>
               <button
                 type="button"
                 onClick={handleSaveCustomHours}

@@ -1,12 +1,18 @@
-import type { CampusPresetId, CustomScheduleHours } from '../types/models';
+import type {
+  CampusPresetId,
+  CustomCampus,
+  CustomScheduleHours,
+} from '../types/models';
 
 export interface PeriodSlot {
   start: string; // HH:mm
   end: string; // HH:mm
 }
 
+export type BuiltInCampusId = 'nha_be' | 'ly_thuong_kiet';
+
 export interface CampusPreset {
-  id: CampusPresetId;
+  id: BuiltInCampusId;
   name: string;
   shortName: string;
   description: string;
@@ -14,6 +20,59 @@ export interface CampusPreset {
   afternoonSummary: string;
   periods: Record<number, PeriodSlot>;
 }
+
+export interface SuggestedCampusTemplate {
+  name: string;
+  roomPrefixes: string[];
+  morningStart: string;
+  morningEnd: string;
+  afternoonStart: string;
+  afternoonEnd: string;
+}
+
+/** Quick-fill templates for additional OU campuses so students can add them with 1 tap */
+export const OU_EXTRA_CAMPUS_SUGGESTIONS: SuggestedCampusTemplate[] = [
+  {
+    name: '97 Võ Văn Tần',
+    roomPrefixes: ['VTT'],
+    morningStart: '07:00',
+    morningEnd: '11:30',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  },
+  {
+    name: '35–37 Hồ Hảo Hớn',
+    roomPrefixes: ['HH', 'HHH'],
+    morningStart: '07:00',
+    morningEnd: '11:30',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  },
+  {
+    name: '02 Mai Thị Lựu',
+    roomPrefixes: ['ML', 'MLA', 'MLB'],
+    morningStart: '07:00',
+    morningEnd: '11:30',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  },
+  {
+    name: '371 Nguyễn Kiệm / Võ Thị Sáu',
+    roomPrefixes: ['VTS', 'NK'],
+    morningStart: '07:00',
+    morningEnd: '11:30',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  },
+  {
+    name: 'CS Long Bình Tân (Đồng Nai)',
+    roomPrefixes: ['LBT', 'DN'],
+    morningStart: '07:30',
+    morningEnd: '11:50',
+    afternoonStart: '13:00',
+    afternoonEnd: '17:30',
+  },
+];
 
 const AFTERNOON_AND_EVENING_PERIODS: Record<number, PeriodSlot> = {
   6: { start: '12:00', end: '12:50' },
@@ -31,7 +90,7 @@ const AFTERNOON_AND_EVENING_PERIODS: Record<number, PeriodSlot> = {
   16: { start: '21:15', end: '22:05' },
 };
 
-export const CAMPUS_PRESETS: Record<Exclude<CampusPresetId, 'custom'>, CampusPreset> = {
+export const CAMPUS_PRESETS: Record<BuiltInCampusId, CampusPreset> = {
   nha_be: {
     id: 'nha_be',
     name: 'Cơ sở Nhà Bè (Nhơn Đức)',
@@ -87,58 +146,145 @@ function minutesToHHMM(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function sanitizeCustomCampuses(raw: unknown): CustomCampus[] {
+  if (!Array.isArray(raw)) return [];
+  const list: CustomCampus[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<CustomCampus>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '';
+    if (!id || !name) continue;
+    const prefixes = Array.isArray(obj.roomPrefixes)
+      ? obj.roomPrefixes
+          .map((p) => String(p).trim().toUpperCase())
+          .filter(Boolean)
+      : [];
+    list.push({
+      id,
+      name,
+      roomPrefixes: prefixes.length > 0 ? prefixes : undefined,
+      morningStart: typeof obj.morningStart === 'string' && obj.morningStart ? obj.morningStart : '07:00',
+      morningEnd: typeof obj.morningEnd === 'string' && obj.morningEnd ? obj.morningEnd : '11:30',
+      afternoonStart: typeof obj.afternoonStart === 'string' && obj.afternoonStart ? obj.afternoonStart : '13:00',
+      afternoonEnd: typeof obj.afternoonEnd === 'string' && obj.afternoonEnd ? obj.afternoonEnd : '17:30',
+    });
+  }
+  return list;
+}
+
+/**
+ * Matches a room code (e.g. "VTT.301", "MLA.12") against user-configured custom campus prefixes.
+ * Returns the matched CustomCampus (longest prefix wins) or undefined.
+ */
+export function matchCustomCampusByRoom(
+  room: string,
+  customCampuses?: CustomCampus[],
+): CustomCampus | undefined {
+  if (!room || !customCampuses || customCampuses.length === 0) return undefined;
+  const upperRoom = room.trim().toUpperCase();
+  if (!upperRoom) return undefined;
+
+  let best: { campus: CustomCampus; len: number } | null = null;
+  for (const campus of customCampuses) {
+    if (!campus.roomPrefixes || campus.roomPrefixes.length === 0) continue;
+    for (const rawPref of campus.roomPrefixes) {
+      const pref = rawPref.trim().toUpperCase();
+      if (!pref) continue;
+      if (upperRoom.startsWith(pref)) {
+        if (!best || pref.length > best.len) {
+          best = { campus, len: pref.length };
+        }
+      }
+    }
+  }
+  return best?.campus;
+}
+
+function resolveCustomHoursRange(
+  startPeriod: number,
+  safeCount: number,
+  endPeriod: number,
+  hours: CustomScheduleHours,
+): PeriodSlot | null {
+  if (startPeriod === 1 && safeCount === 5) {
+    return { start: hours.morningStart, end: hours.morningEnd };
+  }
+  if (startPeriod === 7 && safeCount === 5) {
+    return { start: hours.afternoonStart, end: hours.afternoonEnd };
+  }
+
+  if (startPeriod >= 1 && endPeriod <= 5) {
+    const mStart = hhmmToMinutes(hours.morningStart);
+    const mEnd = hhmmToMinutes(hours.morningEnd);
+    const perPeriod = (mEnd - mStart) / 5;
+    return {
+      start: minutesToHHMM(mStart + (startPeriod - 1) * perPeriod),
+      end: minutesToHHMM(mStart + endPeriod * perPeriod),
+    };
+  }
+
+  if (startPeriod >= 7 && endPeriod <= 11) {
+    const aStart = hhmmToMinutes(hours.afternoonStart);
+    const aEnd = hhmmToMinutes(hours.afternoonEnd);
+    const perPeriod = (aEnd - aStart) / 5;
+    return {
+      start: minutesToHHMM(aStart + (startPeriod - 7) * perPeriod),
+      end: minutesToHHMM(aStart + (endPeriod - 6) * perPeriod),
+    };
+  }
+
+  return null;
+}
+
 /**
  * Resolves exact start/end HH:mm strings for a class block given OU startPeriod + periodCount.
+ * Supports built-in presets ('nha_be', 'ly_thuong_kiet'), legacy 'custom', AND user-added CustomCampus IDs.
  */
 export function resolvePeriodTimeRange(
   startPeriod: number,
   periodCount: number,
   presetId: CampusPresetId,
   customHours?: CustomScheduleHours,
+  customCampuses?: CustomCampus[],
 ): PeriodSlot {
   const safeCount = Math.max(1, periodCount);
   const endPeriod = startPeriod + safeCount - 1;
 
-  if (presetId === 'custom') {
-    const hours = customHours ?? DEFAULT_CUSTOM_HOURS;
+  // 1. User-added custom campus ID
+  const matchedCustomCampus =
+    presetId !== 'nha_be' && presetId !== 'ly_thuong_kiet' && presetId !== 'custom'
+      ? customCampuses?.find((c) => c.id === presetId)
+      : undefined;
 
-    // Exact match for standard 5-period morning & afternoon blocks
-    if (startPeriod === 1 && safeCount === 5) {
-      return { start: hours.morningStart, end: hours.morningEnd };
-    }
-    if (startPeriod === 7 && safeCount === 5) {
-      return { start: hours.afternoonStart, end: hours.afternoonEnd };
-    }
-
-    // Proportional interpolation within morning (1..5) or afternoon (7..11)
-    if (startPeriod >= 1 && endPeriod <= 5) {
-      const mStart = hhmmToMinutes(hours.morningStart);
-      const mEnd = hhmmToMinutes(hours.morningEnd);
-      const perPeriod = (mEnd - mStart) / 5;
-      return {
-        start: minutesToHHMM(mStart + (startPeriod - 1) * perPeriod),
-        end: minutesToHHMM(mStart + endPeriod * perPeriod),
-      };
-    }
-
-    if (startPeriod >= 7 && endPeriod <= 11) {
-      const aStart = hhmmToMinutes(hours.afternoonStart);
-      const aEnd = hhmmToMinutes(hours.afternoonEnd);
-      const perPeriod = (aEnd - aStart) / 5;
-      return {
-        start: minutesToHHMM(aStart + (startPeriod - 7) * perPeriod),
-        end: minutesToHHMM(aStart + (endPeriod - 6) * perPeriod),
-      };
-    }
+  if (matchedCustomCampus) {
+    const resolved = resolveCustomHoursRange(
+      startPeriod,
+      safeCount,
+      endPeriod,
+      matchedCustomCampus,
+    );
+    if (resolved) return resolved;
   }
 
-  const preset =
-    presetId === 'custom'
-      ? CAMPUS_PRESETS.ly_thuong_kiet
-      : CAMPUS_PRESETS[presetId];
+  // 2. Legacy generic 'custom' hours
+  if (presetId === 'custom') {
+    const resolved = resolveCustomHoursRange(
+      startPeriod,
+      safeCount,
+      endPeriod,
+      customHours ?? DEFAULT_CUSTOM_HOURS,
+    );
+    if (resolved) return resolved;
+  }
 
-  const firstSlot = preset.periods[startPeriod];
-  const lastSlot = preset.periods[endPeriod];
+  const builtIn: CampusPreset =
+    presetId === 'nha_be'
+      ? CAMPUS_PRESETS.nha_be
+      : CAMPUS_PRESETS.ly_thuong_kiet;
+
+  const firstSlot = builtIn.periods[startPeriod];
+  const lastSlot = builtIn.periods[endPeriod];
 
   if (firstSlot && lastSlot) {
     return { start: firstSlot.start, end: lastSlot.end };

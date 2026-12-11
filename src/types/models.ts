@@ -1,7 +1,7 @@
 export type TaskSource = 'lms' | 'manual' | 'drl' | 'mail';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 export type TaskPriority = 'low' | 'medium' | 'high';
-export type CampusPresetId = 'nha_be' | 'ly_thuong_kiet' | 'custom';
+export type CampusPresetId = 'nha_be' | 'ly_thuong_kiet' | 'custom' | (string & {});
 export type GCalSyncStatus = 'pending' | 'synced' | 'deleted';
 export type ThemeMode = 'dark' | 'light' | 'system';
 
@@ -10,6 +10,13 @@ export interface CustomScheduleHours {
   morningEnd: string; // HH:mm (Hết Tiết 5)
   afternoonStart: string; // HH:mm (Tiết 7)
   afternoonEnd: string; // HH:mm (Hết Tiết 11)
+}
+
+export interface CustomCampus extends CustomScheduleHours {
+  id: string;
+  name: string;
+  /** Optional room prefixes (e.g. ["VTT", "ML"]) to auto-apply this campus's hours when importing mixed-campus TKB */
+  roomPrefixes?: string[];
 }
 
 export interface TaskItem {
@@ -79,6 +86,7 @@ export interface AppSettings {
   id: 'default';
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   defaultReminderOffsets: number[];
   semesterKey: string;
   alertEmailLabel: string;

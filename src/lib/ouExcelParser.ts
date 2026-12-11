@@ -2,15 +2,20 @@ import type {
   CampusPresetId,
   ClassSession,
   CourseSummary,
+  CustomCampus,
   CustomScheduleHours,
   ParsedOuExcelResult,
   SkippedExcelRow,
 } from '../types/models';
-import { resolvePeriodTimeRange } from './campusPresets';
+import {
+  matchCustomCampusByRoom,
+  resolvePeriodTimeRange,
+} from './campusPresets';
 
 export interface ParseOuOptions {
   campusPreset: CampusPresetId;
   customHours?: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   semesterKey?: string;
 }
 
@@ -296,11 +301,14 @@ export function parseOuScheduleRows(
       continue;
     }
 
+    const roomMatchedCampus = matchCustomCampusByRoom(room, options.customCampuses);
+    const effectivePreset = roomMatchedCampus ? roomMatchedCampus.id : options.campusPreset;
     const timeRange = resolvePeriodTimeRange(
       startPeriod,
       periodCount,
-      options.campusPreset,
+      effectivePreset,
       options.customHours,
+      options.customCampuses,
     );
     const isOnline = /online/i.test(room);
 
@@ -320,7 +328,7 @@ export function parseOuScheduleRows(
         room: room || 'Chưa xếp phòng',
         isOnline,
         lecturer,
-        campusPreset: options.campusPreset,
+        campusPreset: effectivePreset,
         googleEventId: null,
         gcalSyncStatus: 'pending',
         updatedAt: nowIso,

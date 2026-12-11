@@ -20,6 +20,7 @@ import {
 import type {
   CampusPresetId,
   ClassSession,
+  CustomCampus,
   CustomScheduleHours,
   GradeRecord,
   TimetablePalette,
@@ -45,6 +46,7 @@ interface SchedulePageProps {
   grades?: GradeRecord[];
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
+  customCampuses?: CustomCampus[];
   semesterKey: string;
   courseLinks: Record<string, string>;
   timetablePalette?: TimetablePalette;
@@ -83,6 +85,7 @@ export function SchedulePage({
   grades = [],
   campusPreset,
   customHours,
+  customCampuses = [],
   semesterKey,
   courseLinks,
   timetablePalette,
@@ -195,10 +198,16 @@ export function SchedulePage({
   const periodStartLabels = useMemo(() => {
     const map: Record<number, string> = {};
     for (let p = 1; p <= 16; p++) {
-      map[p] = resolvePeriodTimeRange(p, 1, campusPreset, customHours).start;
+      map[p] = resolvePeriodTimeRange(
+        p,
+        1,
+        campusPreset,
+        customHours,
+        customCampuses,
+      ).start;
     }
     return map;
-  }, [campusPreset, customHours]);
+  }, [campusPreset, customHours, customCampuses]);
 
   // Precompute grid cell occupancy for each day (for clean rowSpan rendering)
   const gridOccupancy = useMemo(() => {
@@ -476,6 +485,7 @@ export function SchedulePage({
           grades={grades}
           campusPreset={campusPreset}
           customHours={customHours}
+          customCampuses={customCampuses}
           timetablePalette={safePalette}
         />
       ) : (

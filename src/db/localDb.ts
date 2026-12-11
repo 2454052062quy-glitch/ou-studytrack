@@ -48,6 +48,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   id: 'default',
   campusPreset: 'nha_be',
   customHours: DEFAULT_CUSTOM_HOURS,
+  customCampuses: [],
   defaultReminderOffsets: DEFAULT_REMINDER_OFFSETS,
   semesterKey: '20261',
   alertEmailLabel: 'Gmail cá nhân',

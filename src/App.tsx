@@ -361,6 +361,7 @@ export function App() {
       patch.eveningReportTime !== undefined ||
       patch.eveningReportEmail !== undefined ||
       patch.timetablePalette !== undefined ||
+      patch.customCampuses !== undefined ||
       patch.campusPreset !== undefined ||
       patch.semesterKey !== undefined;
     await updateSettings(needsCloud ? { ...patch, settingsDirty: true } : patch);
@@ -415,6 +416,7 @@ export function App() {
             grades={gradeRecords}
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
+            customCampuses={settings.customCampuses ?? []}
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             timetablePalette={settings.timetablePalette}
@@ -504,6 +506,7 @@ export function App() {
         <ExcelImportModal
           defaultPreset={settings.campusPreset}
           customHours={settings.customHours}
+          customCampuses={settings.customCampuses ?? []}
           onConfirmImport={handleConfirmExcelImport}
           onClose={() => setImportModalOpen(false)}
         />

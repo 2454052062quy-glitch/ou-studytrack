@@ -96,4 +96,55 @@ describe('parseOuScheduleRows (OU TKB Excel)', () => {
       result.sessions.map((s) => s.id),
     );
   });
+
+  it('supports user-added custom campuses and auto-matches room prefixes across mixed campuses', () => {
+    const customCampuses = [
+      {
+        id: 'campus-vtt',
+        name: '97 Võ Văn Tần',
+        roomPrefixes: ['VTT'],
+        morningStart: '07:00',
+        morningEnd: '11:30',
+        afternoonStart: '13:00',
+        afternoonEnd: '17:30',
+      },
+      {
+        id: 'campus-special',
+        name: 'CS Bình Dương',
+        morningStart: '07:15',
+        morningEnd: '11:45',
+        afternoonStart: '13:15',
+        afternoonEnd: '17:45',
+      },
+    ];
+
+    // 1. Direct selection of a custom campus ID
+    const directRes = parseOuScheduleRows(SAMPLE_OU_TKB_ROWS, {
+      campusPreset: 'campus-special',
+      customCampuses,
+    });
+    const directMorning = directRes.sessions.find(
+      (s) => s.courseCode === 'ITEC2303' && s.startPeriod === 1,
+    );
+    expect(directMorning?.startAt).toContain('T07:15:00+07:00');
+    expect(directMorning?.endAt).toContain('T11:45:00+07:00');
+
+    // 2. Mixed-campus TKB: default Nha Be (07:30-11:50) + room "VTT.301" auto-matched to 97 Vo Van Tan (07:00-11:30)
+    const mixedRows = [
+      ['Mã MH', 'Tên môn học', 'Nhóm tổ', 'Số tín chỉ', 'Lớp', 'Thứ', 'Tiết bắt đầu', 'Số tiết', 'Phòng', 'Giảng viên', 'Thời gian học'],
+      ['ITEC2303', 'Phân tích dữ liệu', 'IM2402', 3, 'DH24IM02', 2, 1, 5, 'NB.A209', 'H.H.Thiên', '05/10/26 đến 05/10/26'],
+      ['ECON1010', 'Kinh tế học', 'EC2401', 3, 'DH24IM02', 3, 1, 5, 'VTT.301', 'N.V.A', '06/10/26 đến 06/10/26'],
+    ];
+    const mixedRes = parseOuScheduleRows(mixedRows, {
+      campusPreset: 'nha_be',
+      customCampuses,
+    });
+    const nbClass = mixedRes.sessions.find((s) => s.room === 'NB.A209');
+    const vttClass = mixedRes.sessions.find((s) => s.room === 'VTT.301');
+    expect(nbClass?.startAt).toBe('2026-10-05T07:30:00+07:00');
+    expect(nbClass?.endAt).toBe('2026-10-05T11:50:00+07:00');
+    expect(vttClass?.startAt).toBe('2026-10-06T07:00:00+07:00');
+    expect(vttClass?.endAt).toBe('2026-10-06T11:30:00+07:00');
+    expect(vttClass?.campusPreset).toBe('campus-vtt');
+  });
 });
