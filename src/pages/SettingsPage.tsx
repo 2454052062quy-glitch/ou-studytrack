@@ -532,7 +532,7 @@ export function SettingsPage({
 
         {/* Inline Add / Edit Custom Campus Form */}
         {campusFormOpen && (
-          <div className="p-4 rounded-xl bg-slate-950 border border-sky-500/40 space-y-3">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-slate-950 border border-sky-500/40 space-y-3 overflow-hidden">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Building2 className="w-4 h-4 text-sky-400" />
@@ -606,8 +606,8 @@ export function SettingsPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="min-w-0">
                 <label className="block text-[11px] text-slate-400 mb-1">Sáng bắt đầu</label>
                 <input
                   type="time"
@@ -615,10 +615,10 @@ export function SettingsPage({
                   onChange={(e) =>
                     setCampusHoursInput({ ...campusHoursInput, morningStart: e.target.value })
                   }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                  className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] text-slate-400 mb-1">Sáng kết thúc</label>
                 <input
                   type="time"
@@ -626,10 +626,10 @@ export function SettingsPage({
                   onChange={(e) =>
                     setCampusHoursInput({ ...campusHoursInput, morningEnd: e.target.value })
                   }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                  className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] text-slate-400 mb-1">Chiều bắt đầu</label>
                 <input
                   type="time"
@@ -637,10 +637,10 @@ export function SettingsPage({
                   onChange={(e) =>
                     setCampusHoursInput({ ...campusHoursInput, afternoonStart: e.target.value })
                   }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                  className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-[11px] text-slate-400 mb-1">Chiều kết thúc</label>
                 <input
                   type="time"
@@ -648,7 +648,7 @@ export function SettingsPage({
                   onChange={(e) =>
                     setCampusHoursInput({ ...campusHoursInput, afternoonEnd: e.target.value })
                   }
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
+                  className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white"
                 />
               </div>
             </div>
@@ -679,9 +679,9 @@ export function SettingsPage({
           </div>
         )}
 
-        {settings.campusPreset === 'custom' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
-            <div>
+        {settings.campusPreset === 'custom' && !campusFormOpen && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-2 border-t border-slate-800">
+            <div className="min-w-0">
               <label className="block text-[11px] text-slate-400 mb-1">Sáng bắt đầu</label>
               <input
                 type="time"
@@ -689,10 +689,10 @@ export function SettingsPage({
                 onChange={(e) =>
                   setCustomHours({ ...customHours, morningStart: e.target.value })
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] text-slate-400 mb-1">Sáng kết thúc</label>
               <input
                 type="time"
@@ -700,10 +700,10 @@ export function SettingsPage({
                 onChange={(e) =>
                   setCustomHours({ ...customHours, morningEnd: e.target.value })
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] text-slate-400 mb-1">Chiều bắt đầu</label>
               <input
                 type="time"
@@ -711,10 +711,10 @@ export function SettingsPage({
                 onChange={(e) =>
                   setCustomHours({ ...customHours, afternoonStart: e.target.value })
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] text-slate-400 mb-1">Chiều kết thúc</label>
               <input
                 type="time"
@@ -722,7 +722,7 @@ export function SettingsPage({
                 onChange={(e) =>
                   setCustomHours({ ...customHours, afternoonEnd: e.target.value })
                 }
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+                className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white"
               />
             </div>
             <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2">
@@ -755,7 +755,7 @@ export function SettingsPage({
 
       {/* 2. Web Push Notification (Mac & iPhone) */}
       <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bell className="w-5 h-5 text-amber-400" />
             <h3 className="text-base font-bold text-white">

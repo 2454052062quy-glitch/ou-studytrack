@@ -23,6 +23,28 @@
     text-size-adjust: 100%;
   }
 
+  /* Fix iOS Safari intrinsic min-width overflow on native date/time pickers inside CSS Grid */
+  input[type="time"],
+  input[type="date"],
+  input[type="datetime-local"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 2.25rem;
+    line-height: 1.25rem;
+    text-align: left;
+  }
+
+  input[type="time"]::-webkit-date-and-time-value,
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="datetime-local"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
   select {
     appearance: none;
     -webkit-appearance: none;
