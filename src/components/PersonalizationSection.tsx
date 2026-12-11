@@ -1,0 +1,597 @@
+import { useEffect, useState, type ChangeEvent } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  ChevronDown,
+  ChevronUp,
+  Heart,
+  Image as ImageIcon,
+  Music,
+  Play,
+  Send,
+  Sparkles,
+  Square,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { db } from '../db/localDb';
+import {
+  DEFAULT_PERSONALIZATION,
+  deleteLocalMedia,
+  loadPersonalizationConfig,
+  playLocalVoice,
+  saveLocalMediaAudio,
+  saveLocalMediaImage,
+  savePersonalizationConfig,
+  stopActiveVoice,
+  subscribePersonalization,
+  type BackgroundPosition,
+  type PersonalizationConfig,
+} from '../lib/personalization';
+import { sendTestPushNotification } from '../lib/pushClient';
+
+interface PersonalizationSectionProps {
+  hasSignedInUser: boolean;
+}
+
+export function PersonalizationSection({ hasSignedInUser }: PersonalizationSectionProps) {
+  const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
+  const [expanded, setExpanded] = useState(() => cfg.bgEnabled || cfg.companionEnabled);
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [playingKey, setPlayingKey] = useState<'voice_remind' | 'voice_done' | null>(null);
+  const [testingPush, setTestingPush] = useState(false);
+
+  const bgMedia = useLiveQuery(() => db.localMedia.get('bg_image'), []);
+  const avatarMedia = useLiveQuery(() => db.localMedia.get('companion_avatar'), []);
+  const voiceRemindMedia = useLiveQuery(() => db.localMedia.get('voice_remind'), []);
+  const voiceDoneMedia = useLiveQuery(() => db.localMedia.get('voice_done'), []);
+
+  const [bgPreviewUrl, setBgPreviewUrl] = useState<string | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => subscribePersonalization((next) => setCfg(next)), []);
+
+  useEffect(() => {
+    if (!bgMedia?.blob) {
+      setBgPreviewUrl(null);
+      return;
+    }
+    const u = URL.createObjectURL(bgMedia.blob);
+    setBgPreviewUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [bgMedia]);
+
+  useEffect(() => {
+    if (!avatarMedia?.blob) {
+      setAvatarPreviewUrl(null);
+      return;
+    }
+    const u = URL.createObjectURL(avatarMedia.blob);
+    setAvatarPreviewUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [avatarMedia]);
+
+  useEffect(() => () => stopActiveVoice(), []);
+
+  const updateCfg = (patch: Partial<PersonalizationConfig>) => {
+    const next = savePersonalizationConfig(patch);
+    setCfg(next);
+  };
+
+  const handleImageUpload = async (
+    key: 'bg_image' | 'companion_avatar',
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setStatusMsg({ ok: false, text: 'Hãy chọn file hình ảnh hợp lệ (JPG, PNG, WebP...).' });
+      return;
+    }
+    try {
+      const info = await saveLocalMediaImage(key, file);
+      if (key === 'bg_image') {
+        updateCfg({ bgEnabled: true });
+        setStatusMsg({
+          ok: true,
+          text: `Đã đặt hình nền cục bộ (${info.sizeKb} KB — chỉ lưu riêng trên máy này).`,
+        });
+      } else {
+        updateCfg({ companionEnabled: true });
+        setStatusMsg({
+          ok: true,
+          text: `Đã cập nhật avatar nhân vật (${info.sizeKb} KB).`,
+        });
+      }
+    } catch (err) {
+      setStatusMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Không lưu được ảnh.',
+      });
+    }
+  };
+
+  const handleAudioUpload = async (
+    key: 'voice_remind' | 'voice_done',
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const info = await saveLocalMediaAudio(key, file);
+      updateCfg({ companionEnabled: true });
+      setStatusMsg({
+        ok: true,
+        text: `Đã lưu voice "${info.name}" (${info.sizeKb} KB) cục bộ trên máy này.`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Không lưu được file âm thanh.',
+      });
+    }
+  };
+
+  const handlePlaySample = async (key: 'voice_remind' | 'voice_done') => {
+    if (playingKey === key) {
+      stopActiveVoice();
+      setPlayingKey(null);
+      return;
+    }
+    setPlayingKey(key);
+    const ok = await playLocalVoice(key, () => setPlayingKey(null));
+    if (!ok) {
+      setPlayingKey(null);
+      setStatusMsg({
+        ok: false,
+        text: 'Không phát được file âm thanh này trên trình duyệt (hãy thử định dạng .mp3 hoặc .m4a).',
+      });
+    }
+  };
+
+  const handleTestPersonalizedPush = async () => {
+    setTestingPush(true);
+    setStatusMsg(null);
+    const name = cfg.companionName || 'OU StudyTrack';
+    const res = await sendTestPushNotification({
+      title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OU StudyTrack — Thử nghiệm thông báo',
+      body: cfg.remindQuote,
+      url: '/',
+      tag: `companion-test-${Date.now()}`,
+      image: cfg.notificationImageUrl || undefined,
+      icon: cfg.notificationImageUrl || undefined,
+    });
+    setStatusMsg({ ok: res.ok, text: res.message });
+    setTestingPush(false);
+  };
+
+  const handleResetAll = async () => {
+    stopActiveVoice();
+    setPlayingKey(null);
+    await Promise.all([
+      deleteLocalMedia('bg_image'),
+      deleteLocalMedia('companion_avatar'),
+      deleteLocalMedia('voice_remind'),
+      deleteLocalMedia('voice_done'),
+    ]);
+    updateCfg({ ...DEFAULT_PERSONALIZATION });
+    setStatusMsg({ ok: true, text: 'Đã đưa giao diện & âm thanh về mặc định ban đầu.' });
+  };
+
+  const activeFeatureCount =
+    (cfg.bgEnabled && bgMedia ? 1 : 0) + (cfg.companionEnabled ? 1 : 0);
+
+  return (
+    <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full p-5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Sparkles className="w-5 h-5 text-sky-400 shrink-0" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-bold text-white">
+                Cá nhân hóa (Hình nền, Idol &amp; Voice)
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-800 text-slate-300">
+                {activeFeatureCount > 0 ? `Đang bật (${activeFeatureCount})` : 'Tùy chọn • Mặc định tắt'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Đặt hình nền tùy thích, thêm avatar &amp; file voice (.mp3/.m4a) cổ vũ học tập. Lưu 100% riêng trên từng thiết bị.
+            </p>
+          </div>
+        </div>
+        {expanded ? (
+          <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 space-y-5 text-xs">
+          {/* PART A: Custom Background Image */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sm text-white flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4 text-sky-400" />
+                1. Hình nền ứng dụng (Custom Background)
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfg.bgEnabled}
+                  disabled={!bgMedia}
+                  onChange={(e) => updateCfg({ bgEnabled: e.target.checked })}
+                  className="rounded accent-sky-600"
+                />
+                {cfg.bgEnabled && bgMedia ? 'Đang bật' : 'Đang tắt'}
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {bgPreviewUrl ? (
+                <img
+                  src={bgPreviewUrl}
+                  alt="Hình nền đang chọn"
+                  className="w-20 h-14 rounded-xl object-cover border border-slate-700 shrink-0"
+                  style={{
+                    objectPosition:
+                      cfg.bgPosition === 'top'
+                        ? 'center top'
+                        : cfg.bgPosition === 'bottom'
+                          ? 'center bottom'
+                          : 'center center',
+                  }}
+                />
+              ) : (
+                <div className="w-20 h-14 rounded-xl bg-slate-900 border border-dashed border-slate-700 flex items-center justify-center text-slate-500 shrink-0">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {bgMedia ? 'Đổi hình nền' : 'Chọn ảnh từ máy'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleImageUpload('bg_image', e)}
+                    className="hidden"
+                  />
+                </label>
+
+                {bgMedia && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteLocalMedia('bg_image');
+                      updateCfg({ bgEnabled: false });
+                      setStatusMsg({ ok: true, text: 'Đã xóa hình nền về mặc định.' });
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 font-medium cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Xóa ảnh
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {bgMedia && (
+              <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                      <span>Độ phủ làm nổi chữ</span>
+                      <span className="font-mono text-slate-200">{cfg.bgOverlayOpacity}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={85}
+                      step={5}
+                      value={cfg.bgOverlayOpacity}
+                      onChange={(e) => updateCfg({ bgOverlayOpacity: Number(e.target.value) })}
+                      className="w-full progress-slider cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                      <span>Độ mờ nền (Blur)</span>
+                      <span className="font-mono text-slate-200">{cfg.bgBlur}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={16}
+                      step={1}
+                      value={cfg.bgBlur}
+                      onChange={(e) => updateCfg({ bgBlur: Number(e.target.value) })}
+                      className="w-full progress-slider cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Căn ảnh:</span>
+                    {(
+                      [
+                        ['top', 'Trên (giữ mặt)'],
+                        ['center', 'Giữa'],
+                        ['bottom', 'Dưới'],
+                      ] as [BackgroundPosition, string][]
+                    ).map(([pos, label]) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => updateCfg({ bgPosition: pos })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                          cfg.bgPosition === pos
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-slate-900 text-slate-300 border border-slate-800'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cfg.bgGlassCards}
+                      onChange={(e) => updateCfg({ bgGlassCards: e.target.checked })}
+                      className="rounded accent-sky-600"
+                    />
+                    Thẻ kính mờ (Glassmorphism)
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* PART B: Companion / Idol Widget + Voice Clips */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sm text-white flex items-center gap-1.5">
+                <Heart className="w-4 h-4 text-rose-400" />
+                2. Nhân vật đồng hành &amp; Voice (.mp3 / .m4a)
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfg.companionEnabled}
+                  onChange={(e) => updateCfg({ companionEnabled: e.target.checked })}
+                  className="rounded accent-sky-600"
+                />
+                {cfg.companionEnabled ? 'Đang hiện trên Hôm nay' : 'Đang tắt'}
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {avatarPreviewUrl ? (
+                <img
+                  src={avatarPreviewUrl}
+                  alt="Avatar nhân vật"
+                  className="w-12 h-12 rounded-2xl object-cover object-top ring-2 ring-sky-500/40 shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-dashed border-slate-700 flex items-center justify-center text-slate-500 shrink-0">
+                  <Heart className="w-5 h-5" />
+                </div>
+              )}
+
+              <div className="flex-1 min-w-[160px]">
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Tên nhân vật / Idol
+                </label>
+                <input
+                  type="text"
+                  value={cfg.companionName}
+                  onChange={(e) => updateCfg({ companionName: e.target.value })}
+                  placeholder="Ví dụ: Hanni, Gojo, Người yêu..."
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-4 sm:pt-5">
+                <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  Avatar
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleImageUpload('companion_avatar', e)}
+                    className="hidden"
+                  />
+                </label>
+                {avatarMedia && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteLocalMedia('companion_avatar')}
+                    title="Xóa avatar"
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Câu nhắc deadline / cổ vũ
+                </label>
+                <input
+                  type="text"
+                  value={cfg.remindQuote}
+                  onChange={(e) => updateCfg({ remindQuote: e.target.value })}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Câu khen khi hoàn thành việc / tan học
+                </label>
+                <input
+                  type="text"
+                  value={cfg.doneQuote}
+                  onChange={(e) => updateCfg({ doneQuote: e.target.value })}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            {/* Audio Voice Uploads (.mp3 / .m4a / .wav) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              {(
+                [
+                  ['voice_remind', 'Voice nhắc nhở / cổ vũ', voiceRemindMedia],
+                  ['voice_done', 'Voice khen khi tick xong Task', voiceDoneMedia],
+                ] as const
+              ).map(([key, label, media]) => (
+                <div
+                  key={key}
+                  className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-200 flex items-center gap-1.5 text-[11px]">
+                      <Music className="w-3.5 h-3.5 text-indigo-400" />
+                      {label}
+                    </span>
+                    {media && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteLocalMedia(key)}
+                        className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                        title="Xóa file âm thanh"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {media ? media.name : 'Chưa tải file (.mp3, .m4a, .wav ≤ 5MB)'}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
+                      <Upload className="w-3 h-3" />
+                      {media ? 'Đổi file' : 'Tải âm thanh'}
+                      <input
+                        type="file"
+                        accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                        onChange={(e) => void handleAudioUpload(key, e)}
+                        className="hidden"
+                      />
+                    </label>
+                    {media && (
+                      <button
+                        type="button"
+                        onClick={() => void handlePlaySample(key)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {playingKey === key ? (
+                          <Square className="w-3 h-3" />
+                        ) : (
+                          <Play className="w-3 h-3" />
+                        )}
+                        {playingKey === key ? 'Dừng' : 'Nghe thử'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cfg.autoPlayDoneVoice}
+                onChange={(e) => updateCfg({ autoPlayDoneVoice: e.target.checked })}
+                className="rounded accent-sky-600"
+              />
+              Tự phát Voice khen ngợi khi đánh dấu hoàn thành Task (100%)
+            </label>
+
+            {/* Optional Push Notification personalization (Android/Desktop image + Persona prefix) */}
+            <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfg.personalizePush}
+                  onChange={(e) => updateCfg({ personalizePush: e.target.checked })}
+                  className="rounded accent-sky-600"
+                />
+                Gắn tên nhân vật &amp; ảnh vào thanh thông báo Push (khi bật)
+              </label>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Link ảnh hiện trên thanh thông báo Android / Chrome (tùy chọn, https://...)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={cfg.notificationImageUrl}
+                    onChange={(e) => updateCfg({ notificationImageUrl: e.target.value })}
+                    placeholder="https://... (dán link ảnh trực tiếp để hiện khi kéo thanh thông báo)"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500"
+                  />
+                  {hasSignedInUser && (
+                    <button
+                      type="button"
+                      disabled={testingPush}
+                      onClick={() => void handleTestPersonalizedPush()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {testingPush ? 'Đang gửi...' : 'Thử Push Idol'}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10.5px] text-slate-500 mt-1.5 leading-relaxed">
+                  • <strong>Android:</strong> hiện ảnh lớn trên thanh thông báo; muốn kêu đúng file voice <code>.mp3</code> khi khóa màn hình, vào <em>Cài đặt điện thoại → Ứng dụng → OU Track → Thông báo → Âm thanh</em> rồi chọn file <code>.mp3</code> trong máy.
+                  <br />• <strong>iPhone:</strong> do giới hạn iOS Web Push không đổi được icon/chuông ngoài màn hình khóa, app sẽ giữ tên nhân vật trên tiêu đề và phát voice ngay khi bạn thao tác trong app.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {statusMsg && (
+            <p
+              className={`text-xs p-2.5 rounded-xl border ${
+                statusMsg.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              {statusMsg.text}
+            </p>
+          )}
+
+          {(bgMedia || avatarMedia || voiceRemindMedia || voiceDoneMedia || cfg.bgEnabled || cfg.companionEnabled) && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void handleResetAll()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Xóa toàn bộ ảnh/voice &amp; về mặc định
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

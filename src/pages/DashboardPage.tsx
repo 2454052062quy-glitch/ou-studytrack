@@ -20,6 +20,7 @@ import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
 import { analyzeTodaySchedule, type TodaySessionWithStatus } from '../lib/dayStatus';
 import { buildEveningReport } from '../lib/eveningReport';
+import { CompanionBanner } from '../components/CompanionBanner';
 import { TaskCard } from '../components/TaskCard';
 
 interface DashboardPageProps {
@@ -218,6 +219,13 @@ export function DashboardPage({
           </button>
         </div>
       </div>
+
+      {/* Optional Idol / Companion Banner (renders null unless user turns it ON in Settings) */}
+      <CompanionBanner
+        urgentCount={urgentTasks.length}
+        allClassesFinished={todayState.allFinished}
+        doneTodayCount={eveningReport.doneToday.length}
+      />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

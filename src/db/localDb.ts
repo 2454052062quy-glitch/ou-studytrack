@@ -11,6 +11,14 @@ import type {
 import { DEFAULT_CUSTOM_HOURS } from '../lib/campusPresets';
 import { DEFAULT_REMINDER_OFFSETS } from '../lib/reminderLogic';
 
+export interface LocalMediaItem {
+  key: string; // 'bg_image' | 'companion_avatar' | 'voice_remind' | 'voice_done'
+  blob: Blob;
+  mimeType: string;
+  name: string;
+  updatedAt: string;
+}
+
 export class OUStudyTrackDB extends Dexie {
   tasks!: EntityTable<TaskItem, 'id'>;
   classSessions!: EntityTable<ClassSession, 'id'>;
@@ -19,6 +27,7 @@ export class OUStudyTrackDB extends Dexie {
   gradeRecords!: EntityTable<GradeRecord, 'id'>;
   semesterSummaries!: EntityTable<SemesterSummary, 'id'>;
   drlActivities!: EntityTable<DrlActivity, 'id'>;
+  localMedia!: EntityTable<LocalMediaItem, 'key'>;
 
   constructor() {
     super('OUStudyTrackDB');
@@ -38,6 +47,17 @@ export class OUStudyTrackDB extends Dexie {
       gradeRecords: 'id, semesterOrder, courseCode, inProgress, isExcludedFromGpa, dirty, deletedAt',
       semesterSummaries: 'id, semesterOrder, dirty',
       drlActivities: 'id, semesterKey, article, status, eventType, format, dirty, deletedAt',
+    });
+    this.version(3).stores({
+      tasks: 'id, externalId, source, status, dueAt, courseCode, dirty, deletedAt',
+      classSessions:
+        'id, semesterKey, courseCode, date, startAt, isOnline, gcalSyncStatus, dirty, deletedAt',
+      settings: 'id',
+      syncLogs: 'id, createdAt, source',
+      gradeRecords: 'id, semesterOrder, courseCode, inProgress, isExcludedFromGpa, dirty, deletedAt',
+      semesterSummaries: 'id, semesterOrder, dirty',
+      drlActivities: 'id, semesterKey, article, status, eventType, format, dirty, deletedAt',
+      localMedia: 'key',
     });
   }
 }

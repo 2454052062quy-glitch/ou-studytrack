@@ -33,6 +33,8 @@ export interface WebPushPayload {
   body: string;
   url?: string;
   tag?: string;
+  icon?: string;
+  image?: string;
   requireInteraction?: boolean;
 }
 

@@ -41,7 +41,26 @@ interface PushPayload {
   url?: string;
   tag?: string;
   badge?: string;
+  icon?: string;
+  image?: string;
   requireInteraction?: boolean;
+}
+
+interface SwPersonalization {
+  enabled?: boolean;
+  companionName?: string;
+  notificationImageUrl?: string;
+}
+
+async function readLocalSwPersonalization(): Promise<SwPersonalization | null> {
+  try {
+    const cache = await caches.open('ou-personalization-v1');
+    const res = await cache.match('/__ou_personalization.json');
+    if (!res) return null;
+    return (await res.json()) as SwPersonalization;
+  } catch {
+    return null;
+  }
 }
 
 self.addEventListener('push', (event: PushEvent) => {
@@ -59,22 +78,46 @@ self.addEventListener('push', (event: PushEvent) => {
     }
   }
 
-  // Extended options include Android vibrate & renotify for crisp native heads-up alerts
-  const options: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
-    body: payload.body ?? 'Kiểm tra tiến độ học tập ngay.',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    tag: payload.tag ?? `ou-track-${Date.now()}`,
-    renotify: true,
-    vibrate: [160, 80, 160],
-    requireInteraction: payload.requireInteraction ?? false,
-    data: {
-      url: payload.url ?? '/',
-    },
-  };
-
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? 'OU StudyTrack', options),
+    (async () => {
+      const localPers = await readLocalSwPersonalization();
+      let title = payload.title ?? 'OU StudyTrack';
+      let icon = payload.icon || '/icons/icon-192.png';
+      let image = payload.image;
+
+      if (localPers?.enabled) {
+        const name = (localPers.companionName || '').trim();
+        if (name && !title.includes(name)) {
+          title = `💌 ${name} • ${title}`;
+        }
+        const localImg = (localPers.notificationImageUrl || '').trim();
+        if (localImg && /^https:\/\//i.test(localImg)) {
+          if (!image) image = localImg;
+          if (!payload.icon) icon = localImg;
+        }
+      }
+
+      // Extended options include Android vibrate, renotify & optional image banner
+      const options: NotificationOptions & {
+        vibrate?: number[];
+        renotify?: boolean;
+        image?: string;
+      } = {
+        body: payload.body ?? 'Kiểm tra tiến độ học tập ngay.',
+        icon,
+        badge: '/icons/icon-192.png',
+        ...(image ? { image } : {}),
+        tag: payload.tag ?? `ou-track-${Date.now()}`,
+        renotify: true,
+        vibrate: [160, 80, 160],
+        requireInteraction: payload.requireInteraction ?? false,
+        data: {
+          url: payload.url ?? '/',
+        },
+      };
+
+      await self.registration.showNotification(title, options);
+    })(),
   );
 });
 

@@ -159,6 +159,8 @@ export async function sendTestPushNotification(customPayload?: {
   body?: string;
   url?: string;
   tag?: string;
+  icon?: string;
+  image?: string;
 }): Promise<{ ok: boolean; message: string }> {
   const token = await getAccessToken();
   if (!token) {

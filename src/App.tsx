@@ -30,6 +30,7 @@ import type {
 import { getCurrentUser, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
 import { formatOuSemesterShort, normalizeOuSemesterKey } from './lib/ouDrlParser';
+import { loadPersonalizationConfig, playLocalVoice } from './lib/personalization';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
@@ -275,12 +276,25 @@ export function App() {
   };
 
   const handleToggleDone = async (task: TaskItem) => {
+    const becomingDone = task.status !== 'done';
     await toggleTaskDoneLocal(task);
+    if (becomingDone) {
+      const pCfg = loadPersonalizationConfig();
+      if (pCfg.companionEnabled && pCfg.autoPlayDoneVoice) {
+        void playLocalVoice('voice_done');
+      }
+    }
     if (navigator.onLine) void syncWithCloud();
   };
 
   const handleProgressChange = async (id: string, progress: number) => {
     await updateTaskProgressLocal(id, progress);
+    if (progress >= 100) {
+      const pCfg = loadPersonalizationConfig();
+      if (pCfg.companionEnabled && pCfg.autoPlayDoneVoice) {
+        void playLocalVoice('voice_done');
+      }
+    }
     if (navigator.onLine) void syncWithCloud();
   };
 

@@ -58,6 +58,7 @@ import {
 import { buildEveningReport } from '../lib/eveningReport';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
+import { PersonalizationSection } from '../components/PersonalizationSection';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -427,6 +428,9 @@ export function SettingsPage({
           })}
         </div>
       </section>
+
+      {/* 0B. Optional Local Personalization (Wallpaper, Idol Companion & Voice — Default OFF) */}
+      <PersonalizationSection hasSignedInUser={Boolean(user)} />
 
       {/* 1. Campus Time Preset (Multi-Campus Support) */}
       <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">

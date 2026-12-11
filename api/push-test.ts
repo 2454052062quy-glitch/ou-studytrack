@@ -22,8 +22,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             body?: string;
             url?: string;
             tag?: string;
+            icon?: string;
+            image?: string;
           })
         : {};
+
+    const safeHttps = (v?: string) =>
+      typeof v === 'string' && /^https:\/\//i.test(v.trim()) ? v.trim() : undefined;
 
     const result = await sendPushToUser(user.id, {
       title: body.title?.trim() || 'OU StudyTrack — Kết nối thành công!',
@@ -32,6 +37,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         'Thông báo đẩy trên thiết bị này đã sẵn sàng báo deadline LMS & ĐRL tức thì.',
       url: body.url?.trim() || '/',
       tag: body.tag?.trim() || 'ou-track-test',
+      icon: safeHttps(body.icon),
+      image: safeHttps(body.image),
     });
 
     if (result.sent === 0) {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Award,
   CalendarDays,
@@ -13,12 +14,18 @@ import {
   Sun,
   Wifi,
 } from 'lucide-react';
+import { db } from '../db/localDb';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import {
   canPromptNativeInstall,
   subscribePwaInstall,
   triggerNativePwaInstall,
 } from '../lib/pwaInstall';
+import {
+  loadPersonalizationConfig,
+  subscribePersonalization,
+  type PersonalizationConfig,
+} from '../lib/personalization';
 
 export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'settings';
 
@@ -66,12 +73,47 @@ export function Layout({
 }: LayoutProps) {
   const [refreshingApp, setRefreshingApp] = useState(false);
   const [canInstallApp, setCanInstallApp] = useState(() => canPromptNativeInstall());
+  const [pConfig, setPConfig] = useState<PersonalizationConfig>(() =>
+    loadPersonalizationConfig(),
+  );
+  const bgMedia = useLiveQuery(() => db.localMedia.get('bg_image'), []);
+  const [bgObjectUrl, setBgObjectUrl] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribePwaInstall(() => {
       setCanInstallApp(canPromptNativeInstall());
     });
   }, []);
+
+  useEffect(() => {
+    return subscribePersonalization((next) => setPConfig(next));
+  }, []);
+
+  useEffect(() => {
+    if (!pConfig.bgEnabled || !bgMedia?.blob) {
+      setBgObjectUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(bgMedia.blob);
+    setBgObjectUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [pConfig.bgEnabled, bgMedia]);
+
+  const hasCustomBg = Boolean(pConfig.bgEnabled && bgObjectUrl);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (hasCustomBg) {
+      root.dataset.customBg = pConfig.bgGlassCards ? 'glass' : 'solid';
+    } else {
+      delete root.dataset.customBg;
+    }
+    return () => {
+      delete root.dataset.customBg;
+    };
+  }, [hasCustomBg, pConfig.bgGlassCards]);
 
   const handleLogoRefresh = () => {
     if (refreshingApp) return;
@@ -84,9 +126,41 @@ export function Layout({
   };
 
   return (
-    <div className="min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+    <div className="ou-app-shell relative min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+      {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
+      {hasCustomBg && bgObjectUrl && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+        >
+          <img
+            src={bgObjectUrl}
+            alt=""
+            className="w-full h-full object-cover transition-all duration-300"
+            style={{
+              objectPosition:
+                pConfig.bgPosition === 'top'
+                  ? 'center top'
+                  : pConfig.bgPosition === 'bottom'
+                    ? 'center bottom'
+                    : 'center center',
+              filter: pConfig.bgBlur > 0 ? `blur(${pConfig.bgBlur}px)` : undefined,
+              transform: pConfig.bgBlur > 0 ? 'scale(1.04)' : undefined,
+            }}
+          />
+          <div
+            className="absolute inset-0 transition-opacity duration-200"
+            style={{
+              backgroundColor:
+                effectiveTheme === 'light' ? 'rgba(241, 245, 249, 1)' : 'rgba(2, 6, 23, 1)',
+              opacity: pConfig.bgOverlayOpacity / 100,
+            }}
+          />
+        </div>
+      )}
+
       {/* Desktop Sidebar (Mac) */}
-      <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 border-r border-slate-800/80 bg-slate-900/70 backdrop-blur-xl">
+      <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 z-20 border-r border-slate-800/80 bg-slate-900/70 backdrop-blur-xl">
         <div className="p-5 flex items-center justify-between gap-2 border-b border-slate-800/70">
           <button
             type="button"
@@ -284,7 +358,7 @@ export function Layout({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-64 pb-24 md:pb-8">
+      <main className="relative z-10 flex-1 md:pl-64 pb-24 md:pb-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
       </main>
 
