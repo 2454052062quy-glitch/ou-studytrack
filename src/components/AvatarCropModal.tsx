@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Crop, Move, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface AvatarCropModalProps {
@@ -132,8 +133,8 @@ export function AvatarCropModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -257,6 +258,7 @@ export function AvatarCropModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

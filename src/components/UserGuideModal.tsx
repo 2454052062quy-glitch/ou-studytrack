@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   Bell,
@@ -42,35 +43,36 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-3xl max-h-[90dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm">
+      <div className="w-full max-w-3xl max-h-[88dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-800 flex items-start justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0 mt-0.5">
               <BookOpen className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-white">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
                 Hướng dẫn sử dụng OU StudyTrack
               </h3>
-              <p className="text-[11px] text-slate-400">
-                Toàn bộ cách nhập TKB, xếp ĐKMH, quét LMS, tính GPA/ĐRL, cài App &amp; đồng bộ — dùng 100% offline.
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                Cách nhập TKB, xếp ĐKMH, quét LMS, tính GPA/ĐRL, cài App &amp; đồng bộ — dùng 100% offline.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hướng dẫn"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Section Tabs */}
-        <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex items-center gap-1.5 overflow-x-auto shrink-0">
+        {/* Section Tabs (clean wrapped pills so all 7 sections are immediately visible on mobile without awkward clipping) */}
+        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center gap-1.5 shrink-0">
           {GUIDE_TABS.map((t) => {
             const Icon = t.icon;
             const active = section === t.id;
@@ -79,13 +81,13 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 key={t.id}
                 type="button"
                 onClick={() => setSection(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                   active
                     ? 'bg-sky-600 text-white shadow'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 {t.label}
               </button>
             );
@@ -93,7 +95,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
         </div>
 
         {/* Content */}
-        <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-300 leading-relaxed">
+        <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden space-y-4 text-xs text-slate-300 leading-relaxed break-words">
           {section === 'start' && (
             <div className="space-y-3.5">
               <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
@@ -249,19 +251,20 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-800 flex items-center justify-between gap-2 bg-slate-900 shrink-0">
-          <span className="text-[11px] text-slate-400">
-            Mẹo: Bấm vào logo <strong>OU StudyTrack</strong> bất cứ lúc nào để tải bản cập nhật mới nhất.
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-800 flex items-center justify-between gap-3 bg-slate-900 shrink-0">
+          <span className="text-[11px] text-slate-400 leading-snug min-w-0">
+            Mẹo: Bấm vào logo <strong>OU StudyTrack</strong> để tải bản mới nhất.
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             Đã hiểu
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

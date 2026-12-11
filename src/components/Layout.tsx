@@ -126,12 +126,12 @@ export function Layout({
   };
 
   return (
-    <div className="ou-app-shell relative min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+    <div className="ou-app-shell relative isolate min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
       {hasCustomBg && bgObjectUrl && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+          className="fixed inset-0 -z-10 pointer-events-none overflow-hidden"
         >
           <img
             src={bgObjectUrl}
@@ -357,8 +357,8 @@ export function Layout({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 md:pl-64 pb-24 md:pb-8">
+      {/* Main Content (NO z-index here so modals rendered inside pages never get trapped under header/nav!) */}
+      <main className="flex-1 md:pl-64 pb-24 md:pb-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
       </main>
 
