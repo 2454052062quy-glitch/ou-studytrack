@@ -607,47 +607,47 @@ export function GradesPage({
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-950/60 text-slate-400 border-b border-slate-800/80">
                             <tr>
-                              <th className="py-2.5 px-4 font-semibold">Môn học</th>
-                              <th className="py-2.5 px-2 font-semibold text-center">TC</th>
-                              <th className="py-2.5 px-2 font-semibold text-center hidden sm:table-cell">QT</th>
-                              <th className="py-2.5 px-2 font-semibold text-center hidden sm:table-cell">Thi</th>
-                              <th className="py-2.5 px-2 font-semibold text-center">Hệ 10</th>
-                              <th className="py-2.5 px-2 font-semibold text-center">Hệ 4</th>
-                              <th className="py-2.5 px-4 font-semibold text-right">Điểm chữ</th>
+                              <th className="py-2.5 pl-3 pr-2 sm:px-4 font-semibold">Môn học</th>
+                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">TC</th>
+                              <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap hidden sm:table-cell">QT</th>
+                              <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap hidden sm:table-cell">Thi</th>
+                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">Hệ 10</th>
+                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">Hệ 4</th>
+                              <th className="py-2.5 pl-1.5 pr-3 sm:px-4 font-semibold text-right whitespace-nowrap">Điểm chữ</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/60">
                             {sem.courses.map((c) => (
                               <tr key={c.id} className="hover:bg-slate-800/30">
-                                <td className="py-2.5 px-4">
-                                  <div className="font-medium text-slate-100">{c.courseName}</div>
-                                  <div className="text-[11px] font-mono text-slate-500 flex items-center gap-1.5 mt-0.5">
+                                <td className="py-2.5 pl-3 pr-2 sm:px-4">
+                                  <div className="font-medium text-slate-100 leading-snug">{c.courseName}</div>
+                                  <div className="text-[11px] font-mono text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                                     <span>{c.courseCode}</span>
                                     {c.isExcludedFromGpa && !c.isExempt && (
-                                      <span className="font-sans px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 text-[10px]">
+                                      <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
                                         Không tính GPA
                                       </span>
                                     )}
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-mono text-slate-300">
+                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono text-slate-300 whitespace-nowrap">
                                   {c.credits}
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 hidden sm:table-cell">
+                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap hidden sm:table-cell">
                                   {c.processScore ?? '—'}
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 hidden sm:table-cell">
+                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap hidden sm:table-cell">
                                   {c.examScore ?? '—'}
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-mono font-semibold text-slate-200">
+                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono font-semibold text-slate-200 whitespace-nowrap">
                                   {c.isExempt ? 'M' : c.score10 ?? '—'}
                                 </td>
-                                <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300">
+                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
                                   {c.isExempt ? '—' : c.score4 !== null ? c.score4.toFixed(1) : '—'}
                                 </td>
-                                <td className="py-2.5 px-4 text-right">
+                                <td className="py-2.5 pl-1.5 pr-3 sm:px-4 text-right whitespace-nowrap">
                                   <span
-                                    className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-bold ${getLetterBadgeClass(
+                                    className={`inline-flex items-center justify-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
                                       c.letterGrade,
                                       c.isExcludedFromGpa,
                                       c.inProgress,

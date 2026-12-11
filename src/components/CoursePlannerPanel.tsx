@@ -376,12 +376,12 @@ function PlannerTimetableGrid({
                                   {b.courseName}
                                 </div>
                                 {b.isLab && !b.isOnline && (
-                                  <span className="px-1 py-0.2 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
+                                  <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
                                     LAB
                                   </span>
                                 )}
                                 {b.isOnline && (
-                                  <span className="px-1 py-0.2 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
+                                  <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
                                     ONL
                                   </span>
                                 )}
@@ -1075,7 +1075,7 @@ export function CoursePlannerPanel({
                                   <span>{req.courseCode}</span>
                                   <span>• {cObj?.groups.length ?? 0} nhóm mở</span>
                                   {retake && (
-                                    <span className="font-sans px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 text-[10px]">
+                                    <span className="font-sans px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
                                       Cải thiện ({retake.letter})
                                     </span>
                                   )}
@@ -1126,7 +1126,7 @@ export function CoursePlannerPanel({
                         filters.campusMode !== 'any' ||
                         filters.halfDayMode !== 'any' ||
                         filters.maxGapPeriods !== null) && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-sky-600 text-white text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px]">
                           Đang bật
                         </span>
                       )}
