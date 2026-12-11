@@ -1231,7 +1231,7 @@ export function CoursePlannerPanel({
                         <option value="only_nha_be">Chỉ CS Nhà Bè (+ Online)</option>
                         <option value="only_trung_tam">Chỉ CS Trung tâm / LTK (+ Online)</option>
                         <option value="only_vo_van_tan">Chỉ 97 Võ Văn Tần (+ Online)</option>
-                        <option value="only_vo_thi_sau">Chỉ Võ Thị Sáu (+ Online)</option>
+                        <option value="only_vo_thi_sau">Chỉ 35–37 Hồ Hảo Hớn (+ Online)</option>
                         <option value="only_mai_thi_luu">Chỉ Mai Thị Lựu (+ Online)</option>
                       </select>
                     </div>

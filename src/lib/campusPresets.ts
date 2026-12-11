@@ -57,14 +57,6 @@ export const OU_EXTRA_CAMPUS_SUGGESTIONS: SuggestedCampusTemplate[] = [
     afternoonEnd: '17:30',
   },
   {
-    name: '371 Nguyễn Kiệm / Võ Thị Sáu',
-    roomPrefixes: ['VTS', 'NK'],
-    morningStart: '07:00',
-    morningEnd: '11:30',
-    afternoonStart: '13:00',
-    afternoonEnd: '17:30',
-  },
-  {
     name: 'CS Long Bình Tân (Đồng Nai)',
     roomPrefixes: ['LBT', 'DN'],
     morningStart: '07:30',

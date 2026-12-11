@@ -123,7 +123,7 @@ export const OU_CAMPUS_LABELS: Record<OuCampusId, string> = {
   nha_be: 'CS Nhà Bè',
   trung_tam: 'CS Trung tâm / LTK',
   vo_van_tan: '97 Võ Văn Tần',
-  vo_thi_sau: 'Võ Thị Sáu / HHH',
+  vo_thi_sau: '35–37 Hồ Hảo Hớn',
   mai_thi_luu: 'Mai Thị Lựu',
   online: 'Online',
   other: 'Cơ sở khác',

@@ -274,6 +274,70 @@ export function SchedulePage({
     );
   }, [activeSessions]);
 
+  const filteredCourseGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        courseCode: string;
+        courseName: string;
+        credits: number;
+        lecturer: string;
+        className: string;
+        sessions: ClassSession[];
+      }
+    >();
+    for (const s of filteredSessions) {
+      const existing = map.get(s.courseCode);
+      if (!existing) {
+        map.set(s.courseCode, {
+          courseCode: s.courseCode,
+          courseName: s.courseName,
+          credits: s.credits,
+          lecturer: s.lecturer,
+          className: s.className,
+          sessions: [s],
+        });
+      } else {
+        existing.sessions.push(s);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.courseCode.localeCompare(b.courseCode),
+    );
+  }, [filteredSessions]);
+
+  const onlineTotalCount = useMemo(
+    () => activeSessions.filter((s) => s.isOnline).length,
+    [activeSessions],
+  );
+  const offlineTotalCount = activeSessions.length - onlineTotalCount;
+
+  const handleModeFilterChange = (nextMode: 'all' | 'offline' | 'online') => {
+    setModeFilter(nextMode);
+    if (viewMode === 'courses') return;
+
+    const matching = activeSessions.filter((s) => {
+      if (nextMode === 'online') return s.isOnline;
+      if (nextMode === 'offline') return !s.isOnline;
+      return true;
+    });
+    if (matching.length === 0) return;
+
+    // If current visible week already has matching sessions, stay on this week
+    const hasInCurrentWeek = matching.some(
+      (s) => s.date >= weekStartKey && s.date <= weekEndKey,
+    );
+    if (hasInCurrentWeek) return;
+
+    // Otherwise auto-jump to the nearest week that DOES have matching sessions
+    const sortedDates = Array.from(new Set(matching.map((s) => s.date))).sort();
+    const upcoming = sortedDates.find((d) => d >= weekStartKey);
+    const targetDate = upcoming ?? sortedDates[sortedDates.length - 1];
+    if (targetDate) {
+      setAnchorDate(parseYmdToLocalDate(targetDate));
+    }
+  };
+
   const shiftWeek = (deltaWeeks: number) => {
     setAnchorDate((prev) => {
       const next = new Date(prev);
@@ -526,7 +590,7 @@ export function SchedulePage({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Theo môn ({courseGroups.length})
+            Theo môn ({filteredCourseGroups.length})
           </button>
         </div>
 
@@ -563,14 +627,18 @@ export function SchedulePage({
               <button
                 key={m}
                 type="button"
-                onClick={() => setModeFilter(m)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                onClick={() => handleModeFilterChange(m)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                   modeFilter === m
                     ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {m === 'all' ? 'Tất cả' : m === 'online' ? 'Online' : 'Tại phòng'}
+                {m === 'all'
+                  ? `Tất cả (${activeSessions.length})`
+                  : m === 'online'
+                    ? `Online (${onlineTotalCount})`
+                    : `Tại phòng (${offlineTotalCount})`}
               </button>
             ))}
           </div>
@@ -1089,9 +1157,25 @@ export function SchedulePage({
           </div>
         </div>
       ) : (
-        /* VIEW 3: COURSES OVERVIEW */
+        /* VIEW 3: COURSES OVERVIEW (filtered by Tất cả / Tại phòng / Online) */
         <div className="space-y-3">
-          {courseGroups.map((course) => {
+          {filteredCourseGroups.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-slate-900/60 border border-dashed border-slate-800 text-center space-y-2">
+              <p className="text-sm text-slate-300 font-medium">
+                {modeFilter === 'online'
+                  ? 'Học kỳ này không có buổi học Online nào.'
+                  : 'Học kỳ này không có buổi học Tại phòng nào.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => handleModeFilterChange('all')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              >
+                Xem tất cả ({activeSessions.length} buổi)
+              </button>
+            </div>
+          ) : (
+            filteredCourseGroups.map((course) => {
             const sorted = [...course.sessions].sort((a, b) =>
               a.date.localeCompare(b.date),
             );
@@ -1166,7 +1250,8 @@ export function SchedulePage({
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       )}
         </>
