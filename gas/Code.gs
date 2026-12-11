@@ -1359,10 +1359,18 @@ function checkEveningBriefing_(cfg, forceSend) {
       '&order=due_at.asc'
   );
 
-  var title =
-    tomorrowClasses.length > 0
-      ? 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') có ' + tomorrowClasses.length + ' buổi học'
-      : 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') trống lịch học';
+  var todayIsoDow = Utilities.formatDate(now, TIMEZONE, 'u'); // '5'=Fri, '6'=Sat, '7'=Sun
+  var isFridayNightFree = todayIsoDow === '5' && tomorrowClasses.length === 0;
+  var isSaturdayNightFree = todayIsoDow === '6' && tomorrowClasses.length === 0;
+  var isSundayNight = todayIsoDow === '7';
+
+  var title = isFridayNightFree
+    ? 'Chúc cuối tuần vui vẻ • Ngày mai (' + tomorrowWeekday + ') trống lịch'
+    : isSaturdayNightFree
+      ? 'Chúc Chủ Nhật thật chill • Ngày mai trống lịch học'
+      : tomorrowClasses.length > 0
+        ? 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') có ' + tomorrowClasses.length + ' buổi học'
+        : 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') trống lịch học';
 
   var lines = [];
   if (doneToday.length > 0) {
@@ -1393,6 +1401,14 @@ function checkEveningBriefing_(cfg, forceSend) {
     lines.push(
       '⏰ Hạn nộp ngày mai (' + tomorrowDeadlines.length + '): ' + firstDue.title + ' (' + dueHm + ')'
     );
+  }
+
+  if (isFridayNightFree) {
+    lines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
+  } else if (isSaturdayNightFree) {
+    lines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');
+  } else if (isSundayNight) {
+    lines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
   var bodyText = lines.join('\n');

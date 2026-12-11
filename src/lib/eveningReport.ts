@@ -67,11 +67,19 @@ export function buildEveningReport(
     })
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 
-  // Build crisp Push Notification title & body for iPhone / Mac lock screen
-  const pushTitle =
-    tomorrowClasses.length > 0
-      ? `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) có ${tomorrowClasses.length} buổi học`
-      : `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) trống lịch học`;
+  // Build crisp Push Notification title & body for lock screen (with warm weekend wishes!)
+  const todayDow = now.getDay(); // 5=Fri, 6=Sat, 0=Sun
+  const isFridayNightFree = todayDow === 5 && tomorrowClasses.length === 0;
+  const isSaturdayNightFree = todayDow === 6 && tomorrowClasses.length === 0;
+  const isSundayNight = todayDow === 0;
+
+  const pushTitle = isFridayNightFree
+    ? `Chúc cuối tuần vui vẻ • Ngày mai (${tomorrowWeekdayLabel}) trống lịch`
+    : isSaturdayNightFree
+      ? `Chúc Chủ Nhật thật chill • Ngày mai trống lịch học`
+      : tomorrowClasses.length > 0
+        ? `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) có ${tomorrowClasses.length} buổi học`
+        : `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) trống lịch học`;
 
   const bodyLines: string[] = [];
 
@@ -103,6 +111,14 @@ export function buildEveningReport(
     bodyLines.push(
       `⏰ Hạn nộp ngày mai (${tomorrowDeadlines.length}): ${firstDue.title} (${dueTime})`,
     );
+  }
+
+  if (isFridayNightFree) {
+    bodyLines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
+  } else if (isSaturdayNightFree) {
+    bodyLines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');
+  } else if (isSundayNight) {
+    bodyLines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
   return {

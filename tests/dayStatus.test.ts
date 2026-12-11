@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { analyzeTodaySchedule } from '../src/lib/dayStatus';
+import type { ClassSession } from '../src/types/models';
+
+function makeSession(date: string, startHHMM: string, endHHMM: string, id = 's1'): ClassSession {
+  return {
+    id,
+    semesterKey: '20261',
+    courseCode: 'ITEC2303',
+    courseName: 'Phân tích dữ liệu',
+    groupCode: 'IM2402',
+    credits: 3,
+    className: 'DH24IM02',
+    dayOfWeek: 5,
+    startPeriod: 7,
+    periodCount: 5,
+    date,
+    startAt: `${date}T${startHHMM}:00+07:00`,
+    endAt: `${date}T${endHHMM}:00+07:00`,
+    room: 'NB.PMA408',
+    isOnline: false,
+    lecturer: 'H.H.Thiên',
+    campusPreset: 'nha_be',
+    gcalSyncStatus: 'synced',
+    updatedAt: `${date}T00:00:00+07:00`,
+    deletedAt: null,
+  };
+}
+
+describe('dayStatus (End-of-day completion & Weekend greetings)', () => {
+  it('shows completion rest card once all today classes pass their end time (e.g. past 17:30)', () => {
+    const sessions = [
+      makeSession('2026-12-10', '07:30', '11:50', 's1'),
+      makeSession('2026-12-10', '13:00', '17:30', 's2'),
+    ];
+    // Thursday Dec 10, 2026 at 18:00 GMT+7 -> both sessions finished
+    const res = analyzeTodaySchedule(sessions, new Date('2026-12-10T18:00:00+07:00'), 0, true);
+    expect(res.allFinished).toBe(true);
+    expect(res.finishedCount).toBe(2);
+    expect(res.lastEndTimeLabel).toBe('17:30');
+    expect(res.moodCard?.variant).toBe('done');
+    expect(res.moodCard?.headline).toContain('hoàn thành xong buổi học hôm nay');
+    expect(res.moodCard?.subline).toContain('17:30');
+  });
+
+  it('tracks live ongoing & mid-day mixed sessions before the last class ends', () => {
+    const sessions = [
+      makeSession('2026-12-10', '07:30', '11:50', 's1'),
+      makeSession('2026-12-10', '13:00', '17:30', 's2'),
+    ];
+    // 14:00 -> morning finished, afternoon ongoing
+    const res = analyzeTodaySchedule(sessions, new Date('2026-12-10T14:00:00+07:00'), 1, true);
+    expect(res.allFinished).toBe(false);
+    expect(res.finishedCount).toBe(1);
+    expect(res.ongoingCount).toBe(1);
+    expect(res.items[0].status).toBe('finished');
+    expect(res.items[1].status).toBe('ongoing');
+    expect(res.moodCard).toBeNull();
+  });
+
+  it('celebrates weekend on Friday evening after classes and shows friendly check-ins on Sat/Sun', () => {
+    const friSessions = [makeSession('2026-12-11', '13:00', '17:30', 's-fri')];
+    const friEvening = analyzeTodaySchedule(
+      friSessions,
+      new Date('2026-12-11T19:00:00+07:00'),
+      0,
+      true,
+    );
+    expect(friEvening.allFinished).toBe(true);
+    expect(friEvening.isFridayEveningDone).toBe(true);
+    expect(friEvening.moodCard?.variant).toBe('weekend');
+    expect(friEvening.moodCard?.headline).toContain('cuối tuần rồi');
+
+    const saturday = analyzeTodaySchedule([], new Date('2026-12-12T10:00:00+07:00'), 0, true);
+    expect(saturday.isWeekend).toBe(true);
+    expect(saturday.moodCard?.variant).toBe('weekend');
+    expect(saturday.moodCard?.badge).toContain('Thứ 7');
+
+    const sunday = analyzeTodaySchedule([], new Date('2026-12-13T10:00:00+07:00'), 0, true);
+    expect(sunday.isWeekend).toBe(true);
+    expect(sunday.moodCard?.variant).toBe('weekend');
+    expect(sunday.moodCard?.badge).toContain('Chủ Nhật');
+  });
+});

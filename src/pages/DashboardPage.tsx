@@ -1,18 +1,24 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   Building2,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Coffee,
   ExternalLink,
   FileSpreadsheet,
   Link2,
   Moon,
   Plus,
+  Sparkles,
   Wifi,
 } from 'lucide-react';
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
+import { analyzeTodaySchedule, type TodaySessionWithStatus } from '../lib/dayStatus';
 import { buildEveningReport } from '../lib/eveningReport';
 import { TaskCard } from '../components/TaskCard';
 
@@ -51,6 +57,7 @@ export function DashboardPage({
   onEditTask,
   onDeleteTask,
 }: DashboardPageProps) {
+  const [showFinishedToday, setShowFinishedToday] = useState(false);
   const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
   const defaultLmsUrl = `https://lms.ou.edu.vn/${shortSem}/`;
   const todayKey = toLocalDateKey(now);
@@ -71,6 +78,97 @@ export function DashboardPage({
   const doneCount = activeTasks.filter((t) => t.status === 'done').length;
   const inProgressCount = activeTasks.filter((t) => t.status === 'in_progress').length;
   const eveningReport = buildEveningReport(tasks, sessions, now);
+  const todayState = analyzeTodaySchedule(
+    todaySessions,
+    now,
+    urgentTasks.length,
+    sessions.some((s) => !s.deletedAt),
+  );
+
+  const renderSessionCard = ({ session: s, status, startsInMinutes }: TodaySessionWithStatus) => {
+    const isDone = status === 'finished';
+    const isLive = status === 'ongoing';
+    return (
+      <div
+        key={s.id}
+        className={`p-4 rounded-2xl border flex items-start justify-between gap-3 transition ${
+          isLive
+            ? 'bg-sky-500/10 border-sky-500/45 shadow-sm'
+            : isDone
+              ? 'bg-slate-900/50 border-slate-800/70 opacity-75'
+              : 'bg-slate-900/80 border-slate-800/90'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                s.isOnline
+                  ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30'
+                  : 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+              }`}
+            >
+              {s.isOnline ? <Wifi className="w-3 h-3" /> : <Building2 className="w-3 h-3" />}
+              {s.isOnline ? 'ONLINE' : s.room}
+            </span>
+            <span className="text-[11px] font-mono text-slate-400">{s.courseCode}</span>
+            {isLive && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
+                Đang học
+              </span>
+            )}
+            {isDone && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300">
+                <CheckCircle2 className="w-3 h-3" />
+                Đã xong
+              </span>
+            )}
+            {!isDone && !isLive && startsInMinutes !== null && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300">
+                Sau {startsInMinutes}p
+              </span>
+            )}
+          </div>
+          <h4 className="font-semibold text-sm text-white truncate">{s.courseName}</h4>
+          <p className="text-xs text-slate-400 mt-1">
+            Phòng: <strong className="text-slate-200">{s.room}</strong> • GV: {s.lecturer || '—'} • Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1}
+          </p>
+          {s.isOnline && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <a
+                href={courseLinks[s.courseCode]?.trim() || defaultLmsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white"
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                {courseLinks[s.courseCode]?.trim() ? 'Vào lớp Online' : 'Mở LMS Online'}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => onEditCourseLink(s.courseCode, s.courseName)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                {courseLinks[s.courseCode]?.trim() ? 'Sửa link' : 'Gắn link Meet'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="text-right shrink-0">
+          <div className="font-mono text-sm font-bold text-sky-300">
+            {formatTimeHHMM(s.startAt)}
+          </div>
+          <div className="font-mono text-xs text-slate-500">
+            {formatTimeHHMM(s.endAt)}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   const todayFormatted = now.toLocaleDateString('vi-VN', {
     weekday: 'long',
@@ -128,8 +226,14 @@ export function DashboardPage({
             <span>Lịch học hôm nay</span>
             <CalendarDays className="w-4 h-4 text-sky-400" />
           </div>
-          <div className="text-2xl font-bold text-white mt-1.5">{todaySessions.length}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">buổi học</div>
+          <div
+            className={`text-2xl font-bold mt-1.5 ${
+              todayState.allFinished ? 'text-emerald-400' : 'text-white'
+            }`}
+          >
+            {todayState.allFinished ? 'Xong' : todaySessions.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{todayState.kpiSubtext}</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
@@ -184,93 +288,105 @@ export function DashboardPage({
           </button>
         </div>
 
-        {todaySessions.length === 0 ? (
+        {sessions.length === 0 ? (
           <div className="p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
             <p className="text-sm text-slate-400">
-              {sessions.length === 0
-                ? 'Bạn chưa nhập thời khóa biểu học kỳ này.'
-                : 'Hôm nay bạn không có tiết học nào. Tranh thủ xử lý deadline nhé!'}
+              Bạn chưa nhập thời khóa biểu học kỳ này.
             </p>
-            {sessions.length === 0 && (
-              <button
-                type="button"
-                onClick={onOpenImport}
-                className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                Import file Excel TKB OU ngay
-              </button>
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Import file Excel TKB OU ngay
+            </button>
+          </div>
+        ) : todayState.allFinished && todayState.moodCard ? (
+          <div className="space-y-3">
+            <div
+              className={`p-5 rounded-2xl border space-y-2.5 ${
+                todayState.moodCard.variant === 'weekend'
+                  ? 'bg-indigo-500/10 border-indigo-500/30'
+                  : 'bg-emerald-500/10 border-emerald-500/30'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                    todayState.moodCard.variant === 'weekend'
+                      ? 'bg-indigo-500/20 text-indigo-300'
+                      : 'bg-emerald-500/20 text-emerald-300'
+                  }`}
+                >
+                  {todayState.moodCard.variant === 'weekend' ? (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  ) : (
+                    <Coffee className="w-3.5 h-3.5" />
+                  )}
+                  {todayState.moodCard.badge}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowFinishedToday((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showFinishedToday
+                    ? 'Ẩn lịch đã học'
+                    : `Xem lại ${todaySessions.length} buổi đã học hôm nay`}
+                  {showFinishedToday ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="text-sm sm:text-base font-bold text-white leading-snug">
+                {todayState.moodCard.headline}
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {todayState.moodCard.subline}
+              </p>
+            </div>
+
+            {showFinishedToday && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {todayState.items.map((item) => renderSessionCard(item))}
+              </div>
             )}
+          </div>
+        ) : todaySessions.length === 0 && todayState.moodCard ? (
+          <div
+            className={`p-5 rounded-2xl border space-y-2 ${
+              todayState.moodCard.variant === 'weekend'
+                ? 'bg-indigo-500/10 border-indigo-500/30'
+                : 'bg-slate-900/60 border-slate-800'
+            }`}
+          >
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                todayState.moodCard.variant === 'weekend'
+                  ? 'bg-indigo-500/20 text-indigo-300'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              {todayState.moodCard.variant === 'weekend' ? (
+                <Sparkles className="w-3.5 h-3.5" />
+              ) : (
+                <Coffee className="w-3.5 h-3.5" />
+              )}
+              {todayState.moodCard.badge}
+            </span>
+            <div className="text-sm sm:text-base font-bold text-white leading-snug">
+              {todayState.moodCard.headline}
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {todayState.moodCard.subline}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {todaySessions.map((s) => (
-              <div
-                key={s.id}
-                className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                        s.isOnline
-                          ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/30'
-                          : 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-                      }`}
-                    >
-                      {s.isOnline ? (
-                        <Wifi className="w-3 h-3" />
-                      ) : (
-                        <Building2 className="w-3 h-3" />
-                      )}
-                      {s.isOnline ? 'ONLINE' : s.room}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {s.courseCode}
-                    </span>
-                  </div>
-                  <h4 className="font-semibold text-sm text-white truncate">
-                    {s.courseName}
-                  </h4>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Phòng: <strong className="text-slate-200">{s.room}</strong> • GV: {s.lecturer || '—'} • Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1}
-                  </p>
-                  {s.isOnline && (
-                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                      <a
-                        href={courseLinks[s.courseCode]?.trim() || defaultLmsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white"
-                      >
-                        <Wifi className="w-3.5 h-3.5" />
-                        {courseLinks[s.courseCode]?.trim()
-                          ? 'Vào lớp Online'
-                          : 'Mở LMS Online'}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => onEditCourseLink(s.courseCode, s.courseName)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-                      >
-                        <Link2 className="w-3.5 h-3.5" />
-                        {courseLinks[s.courseCode]?.trim() ? 'Sửa link' : 'Gắn link Meet'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-right shrink-0">
-                  <div className="font-mono text-sm font-bold text-sky-300">
-                    {formatTimeHHMM(s.startAt)}
-                  </div>
-                  <div className="font-mono text-xs text-slate-500">
-                    {formatTimeHHMM(s.endAt)}
-                  </div>
-                </div>
-              </div>
-            ))}
+            {todayState.items.map((item) => renderSessionCard(item))}
           </div>
         )}
       </section>
