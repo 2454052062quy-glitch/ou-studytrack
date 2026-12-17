@@ -155,7 +155,8 @@ html[data-theme="light"] :is(
   .bg-cyan-600,
   .bg-blue-700,
   .bg-gradient-to-br,
-  .ou-period-cell
+  .ou-period-cell,
+  .ou-exam-btn
 ),
 html[data-theme="light"] :is(
   .bg-sky-600,
@@ -173,9 +174,140 @@ html[data-theme="light"] :is(
   .bg-cyan-600,
   .bg-blue-700,
   .bg-gradient-to-br,
-  .ou-period-cell
+  .ou-period-cell,
+  .ou-exam-btn
 ) .text-white {
   color: #ffffff;
+}
+
+/* Soft muted terracotta-rose tokens for Exam schedules (calm, readable, never glaring red) */
+.ou-exam-surface {
+  background-color: rgba(180, 92, 104, 0.08);
+  border-color: rgba(210, 134, 144, 0.28);
+}
+.ou-exam-card {
+  background-color: rgba(15, 23, 42, 0.88);
+  border-color: rgba(210, 134, 144, 0.24);
+}
+.ou-exam-card-urgent {
+  background-color: rgba(180, 92, 104, 0.11);
+  border-color: rgba(210, 134, 144, 0.36);
+}
+.ou-exam-badge {
+  background-color: rgba(190, 100, 112, 0.2);
+  color: #f0bcc3;
+  border: 1px solid rgba(210, 134, 144, 0.32);
+}
+.ou-exam-btn {
+  background-color: #a65560;
+  color: #ffffff;
+}
+.ou-exam-btn:hover {
+  background-color: #934954;
+}
+.ou-exam-accent {
+  color: #e2a2ab;
+}
+
+html[data-theme="light"] .ou-exam-surface {
+  background-color: #fbf5f5;
+  border-color: #e7c9cd;
+}
+html[data-theme="light"] .ou-exam-card {
+  background-color: #ffffff;
+  border-color: #ead3d6;
+}
+html[data-theme="light"] .ou-exam-card-urgent {
+  background-color: #fdf6f6;
+  border-color: #dfb4ba;
+}
+html[data-theme="light"] .ou-exam-badge {
+  background-color: #f5e2e4;
+  color: #8b3d48;
+  border: 1px solid #e3c1c6;
+}
+html[data-theme="light"] .ou-exam-accent {
+  color: #9b4753;
+}
+
+/* Gentle pure-CSS animations for Pomodoro Study Buddies (100% offline, 60fps) */
+@keyframes ouBuddyBob {
+  0%, 100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  45% {
+    transform: translateY(-5px) scale(0.98, 1.03);
+  }
+  70% {
+    transform: translateY(0.5px) scale(1.02, 0.97);
+  }
+}
+@keyframes ouBuddySway {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+@keyframes ouBuddyBlink {
+  0%, 90%, 100% {
+    transform: scaleY(1);
+  }
+  94%, 96% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes ouBuddyCelebrate {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  30% {
+    transform: translateY(-9px) rotate(-4deg) scale(1.06);
+  }
+  65% {
+    transform: translateY(-4px) rotate(4deg) scale(1.03);
+  }
+}
+@keyframes ouBuddyFloat {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+
+.ou-buddy-bob {
+  animation: ouBuddyBob 1.9s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.ou-buddy-sway {
+  animation: ouBuddySway 2.4s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.ou-buddy-blink {
+  animation: ouBuddyBlink 4.2s ease-in-out infinite;
+  transform-origin: center center;
+}
+.ou-buddy-celebrate {
+  animation: ouBuddyCelebrate 1.1s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+.ou-buddy-float {
+  animation: ouBuddyFloat 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ou-buddy-bob,
+  .ou-buddy-sway,
+  .ou-buddy-blink,
+  .ou-buddy-celebrate,
+  .ou-buddy-float {
+    animation: none !important;
+  }
 }
 
 /* Subtle elevation on light cards & modals */

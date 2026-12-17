@@ -41,6 +41,30 @@ describe('dayStatus (End-of-day completion & Weekend greetings)', () => {
     expect(res.moodCard?.variant).toBe('done');
     expect(res.moodCard?.headline).toContain('hoàn thành xong buổi học hôm nay');
     expect(res.moodCard?.subline).toContain('17:30');
+    expect(res.moodCard?.subline).toContain('ăn tối ngon miệng');
+
+    // Midday (12:30) after morning-only class -> must greet lunch, NEVER dinner!
+    const morningOnly = [makeSession('2026-12-10', '07:30', '11:50', 's-am')];
+    const midday = analyzeTodaySchedule(
+      morningOnly,
+      new Date('2026-12-10T12:30:00+07:00'),
+      0,
+      true,
+    );
+    expect(midday.allFinished).toBe(true);
+    expect(midday.moodCard?.headline).toContain('nghỉ trưa');
+    expect(midday.moodCard?.subline).toContain('ăn trưa ngon miệng');
+    expect(midday.moodCard?.subline).not.toContain('ăn tối');
+
+    // Afternoon (15:30) -> afternoon greeting
+    const afternoon = analyzeTodaySchedule(
+      morningOnly,
+      new Date('2026-12-10T15:30:00+07:00'),
+      0,
+      true,
+    );
+    expect(afternoon.moodCard?.subline).toContain('buổi chiều');
+    expect(afternoon.moodCard?.subline).not.toContain('ăn tối');
   });
 
   it('tracks live ongoing & mid-day mixed sessions before the last class ends', () => {

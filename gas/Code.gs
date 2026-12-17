@@ -2,7 +2,7 @@
  * ============================================================================
  * OUMate — Google Apps Script 24/7 Sync & Alert Engine
  * ============================================================================
- * Chạy trực tiếp trên tài khoản Google trường (2454052062quy@ou.edu.vn)
+ * Chạy trực tiếp trên tài khoản Google của bạn (VD: tài khoản Google trường hoặc Gmail)
  * tại https://script.google.com — Miễn phí 0đ, không bị hết hạn OAuth 7 ngày.
  *
  * CHỨC NĂNG:
@@ -1676,10 +1676,10 @@ function buildTomorrowWeatherSummaryGas_(meteo, campusShortName, tomorrowYmd) {
   if (found === 0) return '';
 
   var tip = 'thời tiết dễ chịu.';
-  if (peakRainProb >= 45 || peakPrecip >= 0.4) {
+  if (peakPrecip >= 0.8 || (peakRainProb >= 65 && peakPrecip >= 0.2)) {
     var hh = (peakRainHour < 10 ? '0' : '') + peakRainHour + ':00';
     tip = 'có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ' — nhớ để sẵn áo mưa!';
-  } else if (maxUv >= 8 || maxT >= 35) {
+  } else if (maxUv >= 9 || maxT >= 36) {
     tip = 'nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
   } else if (minT <= 23) {
     tip = 'sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
@@ -1804,14 +1804,14 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
   }
 
   var tips = [];
-  if (maxRainProb >= 45 || maxPrecip >= 0.4) {
+  if (maxPrecip >= 0.8 || (maxRainProb >= 65 && maxPrecip >= 0.2)) {
     var rHr = (maxRainHour < 10 ? '0' : '') + maxRainHour + ':00';
     tips.push('☔ Mưa ' + Math.round(maxRainProb) + '% lúc ' + rHr + ' — nhớ mang áo mưa!');
   }
-  if (maxUv >= 8 || maxAppTemp >= 36) {
+  if (maxUv >= 9 || maxAppTemp >= 37) {
     tips.push('☀️ Nắng gắt (' + Math.round(maxAppTemp) + '°C, UV ' + Math.round(maxUv) + ') — mang áo khoác chống nắng & nước!');
   }
-  if (minTemp <= 23.5) {
+  if (minTemp <= 23) {
     tips.push('🧥 Trời mát (~' + Math.round(minTemp) + '°C) — nên mang áo khoác nhẹ!');
   }
 

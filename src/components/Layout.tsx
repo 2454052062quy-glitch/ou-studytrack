@@ -321,30 +321,35 @@ export function Layout({
               Cài App lên máy
             </button>
           )}
+          <div className="pt-1 text-center text-[10.5px] text-slate-500 leading-snug">
+            Phát triển bởi <span className="font-semibold text-slate-400">Nhan Pham</span>
+          </div>
         </div>
       </aside>
 
       {/* Mobile Header (Android & iPhone) */}
       <header className="md:hidden sticky top-0 z-30 safe-top bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80">
-        <div className="px-4 py-3 flex items-center justify-between">
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleLogoRefresh}
             disabled={refreshingApp}
             aria-label="Tải lại & cập nhật bản mới OUMate"
-            className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer"
+            className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer min-w-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-sm">
               {refreshingApp ? (
                 <RefreshCw className="w-4 h-4 text-white animate-spin" />
               ) : (
                 <CheckSquare className="w-4 h-4 text-white" />
               )}
             </div>
-            <div>
-              <h1 className="font-bold text-sm text-white leading-tight">OUMate</h1>
+            <div className="flex flex-col justify-center min-w-0">
+              <h1 className="font-extrabold text-base tracking-tight text-white leading-none truncate">
+                OUMate
+              </h1>
               <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                className={`mt-1 inline-flex items-center gap-1 text-[11px] font-medium leading-none truncate ${
                   refreshingApp
                     ? 'text-sky-400'
                     : isOnline
@@ -356,9 +361,11 @@ export function Layout({
                   'Đang làm mới...'
                 ) : (
                   <>
-                    {isOnline ? <Wifi className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
-                    {isOnline ? 'Online' : 'Offline • Dữ liệu cục bộ'}
-                    {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+                    {isOnline ? <Wifi className="w-3 h-3 shrink-0" /> : <CloudOff className="w-3 h-3 shrink-0" />}
+                    <span className="truncate">
+                      {isOnline ? 'Online' : 'Offline'}
+                      {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+                    </span>
                   </>
                 )}
               </span>
@@ -428,8 +435,14 @@ export function Layout({
       </header>
 
       {/* Main Content (min-w-0 prevents wide tables from stretching flex layout on 1024px Mac; NO z-index so modals never trap!) */}
-      <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
+      <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8 flex flex-col">
+        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+          {children}
+          <footer className="mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
+            Ứng dụng được phát triển bởi{' '}
+            <span className="font-semibold text-slate-400">Nhan Pham</span>
+          </footer>
+        </div>
       </main>
 
       {/* Mobile Bottom Nav Bar (Android Material & iPhone PWA — 5 clean primary tabs) */}

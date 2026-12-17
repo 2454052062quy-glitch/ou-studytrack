@@ -61,13 +61,17 @@ import {
 } from './lib/ouExamParser';
 import {
   loadAttendanceMap,
+  loadCourseNotes,
   loadSessionMarkers,
+  saveCourseNote,
   saveSessionMarker,
   SESSION_MARKER_META,
   subscribeAttendance,
+  subscribeCourseNotes,
   subscribeSessionMarkers,
   updateCourseAttendance,
   type AttendanceRecord,
+  type CourseNote,
   type SessionMarker,
   type SessionMarkerKind,
 } from './lib/studyExtras';
@@ -127,6 +131,9 @@ export function App() {
   );
   const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceRecord>>(() =>
     loadAttendanceMap(),
+  );
+  const [courseNotes, setCourseNotes] = useState<Record<string, CourseNote>>(() =>
+    loadCourseNotes(),
   );
   const [focusModalOpen, setFocusModalOpen] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
@@ -356,11 +363,13 @@ export function App() {
     const unsubExams = subscribeExams((next) => setExams(next));
     const unsubMarkers = subscribeSessionMarkers((next) => setSessionMarkers(next));
     const unsubAtt = subscribeAttendance((next) => setAttendanceMap(next));
+    const unsubNotes = subscribeCourseNotes((next) => setCourseNotes(next));
     return () => {
       unsubHome();
       unsubExams();
       unsubMarkers();
       unsubAtt();
+      unsubNotes();
     };
   }, []);
 
@@ -514,6 +523,16 @@ export function App() {
   ) => {
     const next = updateCourseAttendance(semKey, courseCode, absentCount);
     setAttendanceMap(next);
+  };
+
+  const handleSaveCourseNote = (courseCode: string, text: string) => {
+    const next = saveCourseNote(courseCode, text);
+    setCourseNotes(next);
+    showToast(
+      text.trim()
+        ? `Đã lưu ghi chú cho môn ${courseCode.toUpperCase()}!`
+        : `Đã xóa ghi chú môn ${courseCode.toUpperCase()}.`,
+    );
   };
 
   const unreadNotifCount = useMemo(
@@ -779,6 +798,7 @@ export function App() {
             exams={exams}
             sessionMarkers={sessionMarkers}
             attendanceMap={attendanceMap}
+            courseNotes={courseNotes}
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
             customCampuses={settings.customCampuses ?? []}
@@ -794,6 +814,7 @@ export function App() {
             onClearExams={handleClearExams}
             onSaveSessionMarker={handleSaveSessionMarker}
             onUpdateAttendance={handleUpdateAttendance}
+            onSaveCourseNote={handleSaveCourseNote}
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })
             }

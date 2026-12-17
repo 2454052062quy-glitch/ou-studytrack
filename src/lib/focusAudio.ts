@@ -1,4 +1,5 @@
 export type AmbientSoundKind = 'off' | 'rain' | 'brown' | 'breeze';
+export type FocusBuddyKind = 'sprout' | 'mochi' | 'tomato' | 'none';
 
 export interface FocusPreferences {
   defaultMinutes: number;
@@ -7,6 +8,7 @@ export interface FocusPreferences {
   youtubeLoop: boolean;
   ambientSound: AmbientSoundKind;
   ambientVolume: number; // 0.05..1.0
+  buddy: FocusBuddyKind;
   completedSessions: number;
 }
 
@@ -19,6 +21,7 @@ export const DEFAULT_FOCUS_PREFS: FocusPreferences = {
   youtubeLoop: true,
   ambientSound: 'off',
   ambientVolume: 0.35,
+  buddy: 'sprout',
   completedSessions: 0,
 };
 
@@ -49,6 +52,10 @@ export function loadFocusPreferences(): FocusPreferences {
         typeof obj.ambientVolume === 'number' && Number.isFinite(obj.ambientVolume)
           ? Math.max(0.05, Math.min(1, obj.ambientVolume))
           : 0.35,
+      buddy:
+        obj.buddy === 'mochi' || obj.buddy === 'tomato' || obj.buddy === 'none'
+          ? obj.buddy
+          : 'sprout',
       completedSessions:
         typeof obj.completedSessions === 'number' && obj.completedSessions >= 0
           ? Math.floor(obj.completedSessions)

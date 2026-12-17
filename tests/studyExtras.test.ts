@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { computeAttendanceStatus } from '../src/lib/studyExtras';
+import { computeAttendanceStatus, extractUrlsFromText } from '../src/lib/studyExtras';
 
-describe('studyExtras (OU 30% Attendance Ban Threshold)', () => {
+describe('studyExtras (OU 30% Attendance Ban Threshold & Course Notes)', () => {
   it('enforces OU >30% exam ban rule accurately across typical session counts', () => {
     // 10 sessions: max allowed = 3 (30.0%), 4 = 40% (>30% danger!)
     const ok10 = computeAttendanceStatus(1, 10);
@@ -31,5 +31,15 @@ describe('studyExtras (OU 30% Attendance Ban Threshold)', () => {
     const ban9 = computeAttendanceStatus(3, 9);
     expect(ban9.absentPercent).toBe(33.3);
     expect(ban9.status).toBe('danger');
+  });
+
+  it('extracts clean clickable URLs from short per-course notes without trailing punctuation', () => {
+    const urls = extractUrlsFromText(
+      'Nhóm Zalo lớp: https://zalo.me/g/ou2026, Drive bài giảng (https://drive.google.com/drive/folders/abc123). Tỉ lệ 40-60.',
+    );
+    expect(urls).toEqual([
+      'https://zalo.me/g/ou2026',
+      'https://drive.google.com/drive/folders/abc123',
+    ]);
   });
 });

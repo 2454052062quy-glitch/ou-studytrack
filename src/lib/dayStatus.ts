@@ -96,9 +96,23 @@ export function analyzeTodaySchedule(
 
   // Warm contextual message card
   if (allFinished) {
+    const restByHour =
+      hour < 11
+        ? 'tận hưởng thời gian rảnh thật thoải mái nhé!'
+        : hour < 14
+          ? 'ăn trưa ngon miệng và chợp mắt nghỉ trưa nhé!'
+          : hour < 18
+            ? 'nghỉ ngơi hoặc nạp lại năng lượng buổi chiều nhé!'
+            : 'ăn tối ngon miệng và thư giãn nhé!';
+
+    const doneHeadline =
+      hour >= 11 && hour < 14
+        ? 'Bạn đã hoàn thành xong buổi học hôm nay rồi, nghỉ trưa thôi!'
+        : 'Bạn đã hoàn thành xong buổi học hôm nay rồi, nghỉ ngơi thôi!';
+
     const deadlineNote =
       urgentCount === 0
-        ? 'Không có deadline gấp trong 48h tới — ăn tối ngon miệng và thư giãn nhé!'
+        ? `Không có deadline gấp trong 48h tới — ${restByHour}`
         : `Nghỉ tay một lát rồi nhớ để mắt tới ${urgentCount} deadline sắp hạn nhé!`;
 
     if (day === 5) {
@@ -137,7 +151,7 @@ export function analyzeTodaySchedule(
         moodCard: {
           variant: 'weekend',
           badge: 'Xong lịch cuối tuần',
-          headline: 'Bạn đã hoàn thành xong buổi học hôm nay rồi, nghỉ ngơi thôi!',
+          headline: doneHeadline,
           subline: `Đã xong ${todaySessions.length}/${todaySessions.length} buổi (kết thúc lúc ${lastEndTimeLabel}). Tận hưởng phần còn lại của cuối tuần thật vui và nhẹ nhàng nhé!`,
         },
       };
@@ -156,7 +170,7 @@ export function analyzeTodaySchedule(
       moodCard: {
         variant: 'done',
         badge: 'Đã xong lịch học hôm nay',
-        headline: 'Bạn đã hoàn thành xong buổi học hôm nay rồi, nghỉ ngơi thôi!',
+        headline: doneHeadline,
         subline: `Đã hoàn tất ${todaySessions.length}/${todaySessions.length} buổi học (kết thúc lúc ${lastEndTimeLabel}). ${deadlineNote}`,
       },
     };

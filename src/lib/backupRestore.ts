@@ -16,10 +16,13 @@ import {
 } from './personalization';
 import {
   loadAttendanceMap,
+  loadCourseNotes,
   loadSessionMarkers,
   saveAttendanceMap,
+  saveCourseNotesMap,
   saveSessionMarkersMap,
   type AttendanceRecord,
+  type CourseNote,
   type SessionMarker,
 } from './studyExtras';
 
@@ -39,6 +42,7 @@ export interface OumateBackupPayload {
     exams: ExamRecord[];
     sessionMarkers: Record<string, SessionMarker>;
     attendance: Record<string, AttendanceRecord>;
+    courseNotes?: Record<string, CourseNote>;
     homeAddress: string;
     personalization: PersonalizationConfig;
   };
@@ -71,6 +75,7 @@ export async function exportOumateBackup(): Promise<OumateBackupPayload> {
       exams: loadExams(),
       sessionMarkers: loadSessionMarkers(),
       attendance: loadAttendanceMap(),
+      courseNotes: loadCourseNotes(),
       homeAddress: loadHomeAddress(),
       personalization: loadPersonalizationConfig(),
     },
@@ -136,6 +141,7 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
   if (exams.length > 0) saveExams(exams);
   if (payload.extras?.sessionMarkers) saveSessionMarkersMap(payload.extras.sessionMarkers);
   if (payload.extras?.attendance) saveAttendanceMap(payload.extras.attendance);
+  if (payload.extras?.courseNotes) saveCourseNotesMap(payload.extras.courseNotes);
   if (typeof payload.extras?.homeAddress === 'string') {
     saveHomeAddress(payload.extras.homeAddress);
   }

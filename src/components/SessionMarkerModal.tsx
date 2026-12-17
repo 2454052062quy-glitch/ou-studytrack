@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, Calendar, Flag, Trash2, X } from 'lucide-react';
+import { Bell, Calendar, Flag, StickyNote, Trash2, X } from 'lucide-react';
 import type { ClassSession } from '../types/models';
 import { formatDateShortVN, formatTimeHHMM } from '../lib/dateUtils';
 import {
@@ -12,6 +12,8 @@ import {
 interface SessionMarkerModalProps {
   session: ClassSession | null;
   currentMarker?: SessionMarker | null;
+  courseNoteText?: string;
+  onSaveCourseNote?: (courseCode: string, text: string) => void;
   onSave: (
     session: ClassSession,
     kind: SessionMarkerKind,
@@ -25,8 +27,8 @@ const CHOICES: { kind: SessionMarkerKind; label: string; desc: string; swatch: s
   {
     kind: 'exam',
     label: 'Kiểm tra giữa kỳ / Quiz',
-    desc: 'Đổi thẻ sang màu ĐỎ nổi bật trên TKB & Hôm nay',
-    swatch: '#dc2626',
+    desc: 'Đổi thẻ sang tông ĐỎ DỊU nổi bật trên TKB & Hôm nay',
+    swatch: '#b34c58',
   },
   {
     kind: 'presentation',
@@ -57,11 +59,14 @@ const CHOICES: { kind: SessionMarkerKind; label: string; desc: string; swatch: s
 export function SessionMarkerModal({
   session,
   currentMarker,
+  courseNoteText = '',
+  onSaveCourseNote,
   onSave,
   onClose,
 }: SessionMarkerModalProps) {
   const [kind, setKind] = useState<SessionMarkerKind>(currentMarker?.kind ?? 'exam');
   const [note, setNote] = useState(currentMarker?.note ?? '');
+  const [courseNoteDraft, setCourseNoteDraft] = useState(courseNoteText);
   const [createTask, setCreateTask] = useState(!currentMarker?.linkedTaskId);
   const [saving, setSaving] = useState(false);
 
@@ -69,8 +74,9 @@ export function SessionMarkerModal({
     if (!session) return;
     setKind(currentMarker?.kind ?? 'exam');
     setNote(currentMarker?.note ?? '');
+    setCourseNoteDraft(courseNoteText);
     setCreateTask(!currentMarker?.linkedTaskId);
-  }, [session, currentMarker]);
+  }, [session, currentMarker, courseNoteText]);
 
   if (!session) return null;
 
@@ -80,6 +86,9 @@ export function SessionMarkerModal({
     e.preventDefault();
     setSaving(true);
     try {
+      if (onSaveCourseNote && courseNoteDraft.trim() !== courseNoteText.trim()) {
+        onSaveCourseNote(session.courseCode, courseNoteDraft);
+      }
       await onSave(session, kind, note, canCreateTask && createTask);
       onClose();
     } finally {
@@ -108,7 +117,7 @@ export function SessionMarkerModal({
       >
         <div className="shrink-0 flex items-center justify-between px-5 py-4 bg-slate-900 border-b border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
-            <Flag className="w-4 h-4 text-rose-400 shrink-0" />
+            <Flag className="w-4 h-4 ou-exam-accent shrink-0" />
             <h2 className="text-sm sm:text-base font-bold text-white truncate">
               Đánh dấu buổi học đặc biệt
             </h2>
@@ -187,11 +196,11 @@ export function SessionMarkerModal({
               </div>
             </div>
 
-            {/* Optional Note */}
+            {/* Optional Note for this specific session */}
             {kind !== 'normal' && (
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Ghi chú chi tiết (tùy chọn)
+                  Ghi chú riêng cho buổi này (tùy chọn)
                 </label>
                 <input
                   type="text"
@@ -222,6 +231,23 @@ export function SessionMarkerModal({
                   </span>
                 </span>
               </label>
+            )}
+
+            {/* General Course Note (persists for the whole subject across sessions) */}
+            {onSaveCourseNote && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <StickyNote className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  Ghi chú chung của môn {session.courseCode}
+                </label>
+                <textarea
+                  rows={2}
+                  value={courseNoteDraft}
+                  onChange={(e) => setCourseNoteDraft(e.target.value)}
+                  placeholder="VD: Tỉ lệ 40/60, link nhóm Zalo, mật khẩu LMS..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500 resize-none"
+                />
+              </div>
             )}
           </div>
 

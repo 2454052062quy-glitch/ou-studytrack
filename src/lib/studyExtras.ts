@@ -26,8 +26,8 @@ export const SESSION_MARKER_META: Record<
     kind: 'exam',
     label: 'Kiểm tra giữa kỳ / Quiz',
     shortBadge: 'KIỂM TRA',
-    bgHex: '#dc2626',
-    borderHex: '#ef4444',
+    bgHex: '#b34c58',
+    borderHex: '#d47984',
     textHex: '#ffffff',
   },
   presentation: {
@@ -72,14 +72,23 @@ export interface AttendanceStatus {
   summaryText: string;
 }
 
+export interface CourseNote {
+  courseCode: string;
+  text: string;
+  updatedAt: string;
+}
+
 const MARKERS_KEY = 'ou-track-session-markers-v1';
 const ATTENDANCE_KEY = 'ou-track-attendance-v1';
+const COURSE_NOTES_KEY = 'ou-track-course-notes-v1';
 
 type MarkersListener = (map: Record<string, SessionMarker>) => void;
 type AttendanceListener = (map: Record<string, AttendanceRecord>) => void;
+type CourseNotesListener = (map: Record<string, CourseNote>) => void;
 
 const markerListeners = new Set<MarkersListener>();
 const attendanceListeners = new Set<AttendanceListener>();
+const courseNotesListeners = new Set<CourseNotesListener>();
 let extrasStorageBound = false;
 
 function ensureExtrasStorageSync(): void {
@@ -92,6 +101,9 @@ function ensureExtrasStorageSync(): void {
     } else if (ev.key === ATTENDANCE_KEY) {
       const latest = loadAttendanceMap();
       for (const l of attendanceListeners) l(latest);
+    } else if (ev.key === COURSE_NOTES_KEY) {
+      const latest = loadCourseNotes();
+      for (const l of courseNotesListeners) l(latest);
     }
   });
 }
@@ -259,4 +271,77 @@ export function computeAttendanceStatus(
     status,
     summaryText,
   };
+}
+
+export function normalizeCourseNoteCode(courseCode: string): string {
+  return courseCode.trim().toUpperCase();
+}
+
+export function loadCourseNotes(): Record<string, CourseNote> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(COURSE_NOTES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, CourseNote>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveCourseNotesMap(map: Record<string, CourseNote>): Record<string, CourseNote> {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(COURSE_NOTES_KEY, JSON.stringify(map));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  for (const fn of courseNotesListeners) fn(map);
+  return map;
+}
+
+export function saveCourseNote(courseCode: string, rawText: string): Record<string, CourseNote> {
+  const code = normalizeCourseNoteCode(courseCode);
+  const next = { ...loadCourseNotes() };
+  const clean = rawText.trim().slice(0, 600);
+  if (!code) return next;
+  if (!clean) {
+    delete next[code];
+  } else {
+    next[code] = {
+      courseCode: code,
+      text: clean,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return saveCourseNotesMap(next);
+}
+
+export function subscribeCourseNotes(fn: CourseNotesListener): () => void {
+  ensureExtrasStorageSync();
+  courseNotesListeners.add(fn);
+  return () => {
+    courseNotesListeners.delete(fn);
+  };
+}
+
+/**
+ * Extracts up to 3 clean http/https URLs from a course note (e.g. Zalo group, Drive, LMS Quiz).
+ */
+export function extractUrlsFromText(text: string): string[] {
+  if (!text) return [];
+  const matches = text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/gi);
+  if (!matches) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;!?]+$/, '');
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+      if (out.length >= 3) break;
+    }
+  }
+  return out;
 }

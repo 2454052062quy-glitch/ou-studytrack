@@ -26,8 +26,10 @@ import {
   playPomodoroCompleteChime,
   saveFocusPreferences,
   type AmbientSoundKind,
+  type FocusBuddyKind,
 } from '../lib/focusAudio';
 import { loadPersonalizationConfig, playLocalVoice } from '../lib/personalization';
+import { FocusBuddy } from './FocusBuddy';
 
 interface FocusModeModalProps {
   open: boolean;
@@ -49,6 +51,13 @@ const AMBIENT_CHOICES: { kind: AmbientSoundKind; label: string }[] = [
   { kind: 'rain', label: 'Mưa rơi' },
   { kind: 'brown', label: 'Brown Noise' },
   { kind: 'breeze', label: 'Gió dịu' },
+];
+
+const BUDDY_CHOICES: { kind: FocusBuddyKind; label: string }[] = [
+  { kind: 'sprout', label: 'Cây mầm' },
+  { kind: 'mochi', label: 'Mochi' },
+  { kind: 'tomato', label: 'Cà chua' },
+  { kind: 'none', label: 'Tắt' },
 ];
 
 interface WakeLockSentinelLike {
@@ -238,6 +247,11 @@ export function FocusModeModal({
     setPrefs(next);
   };
 
+  const handleSelectBuddy = (buddy: FocusBuddyKind) => {
+    const next = saveFocusPreferences({ buddy });
+    setPrefs(next);
+  };
+
   // Hold 3 seconds to unlock & exit while Focus Lock is active
   const startHoldToExit = () => {
     if (!running) {
@@ -400,6 +414,35 @@ export function FocusModeModal({
                 </button>
               );
             })}
+          </div>
+
+          {/* Animated Cute Focus Buddy + Compact Selector */}
+          <div className="space-y-2.5">
+            <FocusBuddy
+              kind={prefs.buddy}
+              running={running}
+              finished={finished}
+              progressPct={pctDone}
+            />
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {BUDDY_CHOICES.map((b) => {
+                const active = prefs.buddy === b.kind;
+                return (
+                  <button
+                    key={b.kind}
+                    type="button"
+                    onClick={() => handleSelectBuddy(b.kind)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                      active
+                        ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-slate-950/70 text-slate-400 hover:text-slate-200 border border-slate-800'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Big Clock */}

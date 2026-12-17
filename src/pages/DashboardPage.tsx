@@ -386,18 +386,18 @@ export function DashboardPage({
         onRefresh={onRefreshWeather}
       />
 
-      {/* Upcoming Exam Countdown Strip (shown when exam schedule is imported) */}
+      {/* Upcoming Exam Countdown Strip (soft muted terracotta-rose styling) */}
       {upcomingExams.length > 0 && (
-        <section className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 space-y-2.5">
+        <section className="p-4 rounded-2xl border ou-exam-surface space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-              <CalendarClock className="w-4 h-4 text-rose-400 shrink-0" />
+              <CalendarClock className="w-4 h-4 ou-exam-accent shrink-0" />
               Đếm ngược Lịch thi sắp tới
             </h3>
             <button
               type="button"
               onClick={onGoSchedule}
-              className="text-xs font-medium text-rose-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Xem lịch thi →
             </button>
@@ -408,13 +408,13 @@ export function DashboardPage({
               return (
                 <div
                   key={ex.id}
-                  className="p-3 rounded-xl bg-slate-950/90 border border-rose-500/25 space-y-1"
+                  className="p-3 rounded-xl border ou-exam-card space-y-1"
                 >
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-rose-600 text-white">
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-exam-badge">
                       {cd.label}
                     </span>
-                    <span className="font-mono text-[11px] font-bold text-rose-300">
+                    <span className="font-mono text-[11px] font-bold ou-exam-accent">
                       {d}/{m} • {ex.startTime}
                     </span>
                   </div>

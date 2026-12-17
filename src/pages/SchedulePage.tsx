@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  StickyNote,
   Trash2,
   Wifi,
 } from 'lucide-react';
@@ -51,9 +52,12 @@ import { SessionMarkerModal } from '../components/SessionMarkerModal';
 import { formatExamCountdown, type ExamRecord } from '../lib/ouExamParser';
 import {
   computeAttendanceStatus,
+  extractUrlsFromText,
   makeAttendanceKey,
+  normalizeCourseNoteCode,
   SESSION_MARKER_META,
   type AttendanceRecord,
+  type CourseNote,
   type SessionMarker,
   type SessionMarkerKind,
 } from '../lib/studyExtras';
@@ -65,6 +69,7 @@ interface SchedulePageProps {
   exams: ExamRecord[];
   sessionMarkers: Record<string, SessionMarker>;
   attendanceMap: Record<string, AttendanceRecord>;
+  courseNotes: Record<string, CourseNote>;
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
@@ -83,6 +88,7 @@ interface SchedulePageProps {
     createTask: boolean,
   ) => Promise<void> | void;
   onUpdateAttendance: (semesterKey: string, courseCode: string, absentCount: number) => void;
+  onSaveCourseNote: (courseCode: string, text: string) => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
 }
 
@@ -118,6 +124,7 @@ export function SchedulePage({
   exams,
   sessionMarkers,
   attendanceMap,
+  courseNotes,
   campusPreset,
   customHours,
   customCampuses = [],
@@ -131,11 +138,14 @@ export function SchedulePage({
   onClearExams,
   onSaveSessionMarker,
   onUpdateAttendance,
+  onSaveCourseNote,
   onEditCourseLink,
 }: SchedulePageProps) {
   const [sectionTab, setSectionTab] = useState<'official' | 'exams' | 'planner'>('official');
   const [paletteModalOpen, setPaletteModalOpen] = useState(false);
   const [markingSession, setMarkingSession] = useState<ClassSession | null>(null);
+  const [editingNoteCourse, setEditingNoteCourse] = useState<string | null>(null);
+  const [courseNoteDraft, setCourseNoteDraft] = useState<string>('');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
@@ -559,7 +569,7 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={onOpenExamImport}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold ou-exam-btn whitespace-nowrap shrink-0 transition cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 shrink-0" />
                 Nhập Lịch thi .xlsx
@@ -632,7 +642,7 @@ export function SchedulePage({
           onClick={() => setSectionTab('exams')}
           className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             sectionTab === 'exams'
-              ? 'bg-rose-600 text-white shadow'
+              ? 'ou-exam-btn shadow'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
           }`}
         >
@@ -643,7 +653,7 @@ export function SchedulePage({
               className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
                 sectionTab === 'exams'
                   ? 'bg-white/20 text-white'
-                  : 'bg-rose-500/20 text-rose-300'
+                  : 'ou-exam-badge'
               }`}
             >
               {upcomingExamsCount}
@@ -677,7 +687,7 @@ export function SchedulePage({
         <div className="space-y-4">
           {exams.length === 0 ? (
             <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-3">
-              <CalendarClock className="w-10 h-10 text-rose-400/75 mx-auto" />
+              <CalendarClock className="w-10 h-10 ou-exam-accent mx-auto opacity-80" />
               <div className="text-base font-bold text-white">Chưa có dữ liệu lịch thi</div>
               <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
                 Xuất file Excel từ <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
@@ -686,7 +696,7 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={onOpenExamImport}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold ou-exam-btn cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 Import file Excel Lịch thi (.xlsx)
@@ -700,9 +710,9 @@ export function SchedulePage({
                 const isPast = cd.urgency === 'past';
                 const badgeCls =
                   cd.urgency === 'today'
-                    ? 'bg-rose-600 text-white'
+                    ? 'ou-exam-btn'
                     : cd.urgency === 'soon'
-                      ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                      ? 'ou-exam-badge'
                       : cd.urgency === 'past'
                         ? 'bg-slate-800 text-slate-400'
                         : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35';
@@ -714,8 +724,8 @@ export function SchedulePage({
                       isPast
                         ? 'bg-slate-900/40 border-slate-800/70 opacity-65'
                         : cd.urgency === 'today' || cd.urgency === 'soon'
-                          ? 'bg-rose-950/20 border-rose-500/35'
-                          : 'bg-slate-900/80 border-slate-800'
+                          ? 'ou-exam-card-urgent'
+                          : 'ou-exam-card'
                     }`}
                   >
                     <div className="min-w-0 space-y-1.5">
@@ -727,12 +737,12 @@ export function SchedulePage({
                           {ex.courseCode}
                         </span>
                         {ex.examType && (
-                          <span className="px-2 py-0.5 rounded-md text-[11px] bg-rose-500/15 text-rose-300 font-medium">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] ou-exam-badge font-medium">
                             {ex.examType}
                           </span>
                         )}
                         {ex.isBanned && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ou-exam-btn">
                             <AlertTriangle className="w-3 h-3" /> Cấm thi
                           </span>
                         )}
@@ -744,7 +754,7 @@ export function SchedulePage({
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
                         <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
-                          <Building2 className="w-3.5 h-3.5 text-rose-400" />
+                          <Building2 className="w-3.5 h-3.5 ou-exam-accent" />
                           Phòng {ex.room || 'Chưa xếp'}
                         </span>
                         {ex.groupCode && <span>Nhóm: {ex.groupCode}</span>}
@@ -765,7 +775,7 @@ export function SchedulePage({
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-800/70">
                       <div className="sm:text-right font-mono">
-                        <div className="text-sm sm:text-base font-extrabold text-rose-400">
+                        <div className="text-sm sm:text-base font-extrabold ou-exam-accent">
                           {d}/{m}/{y}
                         </div>
                         <div className="text-xs font-bold text-white">
@@ -1000,8 +1010,8 @@ export function SchedulePage({
 
           {/* Exams occurring during this visible week */}
           {weekExams.length > 0 && (
-            <div className="p-3 rounded-2xl bg-rose-500/12 border border-rose-500/35 flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1 font-bold text-rose-300 shrink-0">
+            <div className="p-3 rounded-2xl border ou-exam-surface flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold ou-exam-accent shrink-0">
                 <CalendarClock className="w-4 h-4" />
                 Lịch thi tuần này:
               </span>
@@ -1010,7 +1020,7 @@ export function SchedulePage({
                 return (
                   <span
                     key={ex.id}
-                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold text-[11px]"
+                    className="px-2.5 py-1 rounded-lg ou-exam-badge font-semibold text-[11px]"
                   >
                     {d}/{m} {ex.startTime} • {ex.courseName} ({ex.room})
                   </span>
@@ -1364,17 +1374,17 @@ export function SchedulePage({
                       {dayExams.map((ex) => (
                         <div
                           key={ex.id}
-                          className="p-3 rounded-xl bg-rose-600 text-white space-y-1 shadow-sm"
+                          className="p-3 rounded-xl border border-l-4 ou-exam-surface border-l-[#b35c67] space-y-1 shadow-sm"
                         >
                           <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="px-1.5 py-0.5 rounded bg-black/25 font-bold">
+                            <span className="px-1.5 py-0.5 rounded ou-exam-badge font-bold">
                               THI CUỐI KỲ • {ex.courseCode}
                             </span>
-                            <span className="font-mono font-bold">{ex.startTime}</span>
+                            <span className="font-mono font-bold ou-exam-accent">{ex.startTime}</span>
                           </div>
-                          <div className="font-bold text-sm">{ex.courseName}</div>
-                          <div className="text-[11px] opacity-90">
-                            Phòng thi: <strong>{ex.room || '—'}</strong>
+                          <div className="font-bold text-sm text-white">{ex.courseName}</div>
+                          <div className="text-[11px] text-slate-300">
+                            Phòng thi: <strong className="text-white">{ex.room || '—'}</strong>
                             {ex.groupCode ? ` • Nhóm ${ex.groupCode}` : ''}
                           </div>
                         </div>
@@ -1689,6 +1699,134 @@ export function SchedulePage({
                   </div>
                 </div>
 
+                {/* Compact Inline Course Note (0 extra nav tabs, auto-detects clickable links) */}
+                {(() => {
+                  const normCode = normalizeCourseNoteCode(course.courseCode);
+                  const savedNote = courseNotes[normCode]?.text ?? '';
+                  const isEditingThisNote = editingNoteCourse === normCode;
+                  const detectedLinks = extractUrlsFromText(savedNote);
+
+                  if (isEditingThisNote) {
+                    return (
+                      <div className="p-3 rounded-xl bg-slate-950 border border-sky-500/40 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white inline-flex items-center gap-1.5">
+                            <StickyNote className="w-3.5 h-3.5 text-sky-400" />
+                            Ghi chú môn {course.courseCode}
+                          </span>
+                          <span className="text-[10.5px] text-slate-500">
+                            {courseNoteDraft.length}/600
+                          </span>
+                        </div>
+                        <textarea
+                          rows={3}
+                          maxLength={600}
+                          value={courseNoteDraft}
+                          onChange={(e) => setCourseNoteDraft(e.target.value)}
+                          placeholder="VD: Tỉ lệ điểm 40-60 • Link nhóm Zalo: https://zalo.me/... • Mật khẩu LMS: ..."
+                          className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 resize-y"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          {savedNote ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveCourseNote(course.courseCode, '');
+                                setEditingNoteCourse(null);
+                                setCourseNoteDraft('');
+                              }}
+                              className="text-xs font-medium text-rose-300 hover:underline cursor-pointer"
+                            >
+                              Xóa ghi chú
+                            </button>
+                          ) : (
+                            <div />
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingNoteCourse(null)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveCourseNote(course.courseCode, courseNoteDraft);
+                                setEditingNoteCourse(null);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer"
+                            >
+                              Lưu note
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (savedNote) {
+                    return (
+                      <div className="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <StickyNote className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                            <p className="text-slate-200 whitespace-pre-line break-words leading-relaxed">
+                              {savedNote}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteCourse(normCode);
+                              setCourseNoteDraft(savedNote);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-[11px] font-medium text-sky-400 shrink-0 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Sửa
+                          </button>
+                        </div>
+                        {detectedLinks.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                            {detectedLinks.map((url, idx) => (
+                              <a
+                                key={url}
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 text-[11px] font-medium max-w-full"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate max-w-[200px]">
+                                  {detectedLinks.length > 1 ? `Mở link ${idx + 1}` : 'Mở link nhanh'}
+                                </span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNoteCourse(normCode);
+                        setCourseNoteDraft('');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-dashed border-slate-800 hover:border-sky-500/40 bg-slate-950/50 hover:bg-slate-950 flex items-center gap-2 text-[11.5px] text-slate-400 hover:text-sky-300 transition cursor-pointer text-left"
+                    >
+                      <StickyNote className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        Thêm ghi chú môn (link nhóm Zalo, tỉ lệ điểm, mật khẩu LMS...)
+                      </span>
+                    </button>
+                  );
+                })()}
+
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {sorted.map((s) => {
                     const m = sessionMarkers[s.id];
@@ -1745,6 +1883,12 @@ export function SchedulePage({
       <SessionMarkerModal
         session={markingSession}
         currentMarker={markingSession ? sessionMarkers[markingSession.id] : null}
+        courseNoteText={
+          markingSession
+            ? (courseNotes[normalizeCourseNoteCode(markingSession.courseCode)]?.text ?? '')
+            : ''
+        }
+        onSaveCourseNote={onSaveCourseNote}
         onSave={onSaveSessionMarker}
         onClose={() => setMarkingSession(null)}
       />

@@ -154,4 +154,35 @@ describe('campusWeather (Campus Coordinates, Open-Meteo Forecast & Commute Advis
     expect(noHome).toContain(`@${campus.lat},${campus.lon}`);
     expect(noHome).toContain('!5m1!1e1');
   });
+
+  it('does NOT trigger false rain alarm on sunny HCMC afternoons with 45-55% probability and 0.0mm rain', () => {
+    const sunnyFalseAlarmForecast = parseOpenMeteoResponse('nha_be', {
+      current: {
+        temperature_2m: 32,
+        apparent_temperature: 34,
+        weather_code: 1,
+        precipitation: 0,
+        wind_speed_10m: 9,
+      },
+      hourly: {
+        time: ['2026-12-17T13:00', '2026-12-17T14:00', '2026-12-17T15:00'],
+        temperature_2m: [32, 33, 32],
+        apparent_temperature: [34, 35, 34],
+        precipitation_probability: [48, 52, 55],
+        precipitation: [0, 0, 0.1],
+        weather_code: [2, 80, 2],
+        uv_index: [7, 7, 5],
+        wind_speed_10m: [10, 11, 10],
+      },
+    });
+    const campus = resolveActiveCampusLocation({ campusPreset: 'nha_be' });
+    const insight = analyzeCampusWeatherAndCommute({
+      campus,
+      forecast: sunnyFalseAlarmForecast!,
+      sessions: [],
+      now: new Date('2026-12-17T13:00:00+07:00'),
+    });
+    expect(insight.advisories.some((a) => a.kind === 'rain')).toBe(false);
+    expect(insight.advisories.some((a) => a.kind === 'heat')).toBe(false);
+  });
 });

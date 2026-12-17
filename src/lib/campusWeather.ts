@@ -508,6 +508,18 @@ function getLocalHourMinute(iso: string): { hour: number; minute: number } {
 }
 
 /**
+ * Meaningful tropical rain filter (prevents false rain alarms in HCMC when Open-Meteo shows
+ * 45–55% convective probability with 0.0mm actual rainfall under bright sunshine).
+ */
+export function isMeaningfulRainPoint(
+  pt: Pick<HourlyWeatherPoint, 'rainProb' | 'precipMm' | 'weatherCode'>,
+): boolean {
+  if (pt.weatherCode >= 95) return true; // Thunderstorm
+  if (pt.precipMm >= 0.8) return true; // Real measurable rain (>= 0.8mm/h)
+  return pt.rainProb >= 65 && pt.precipMm >= 0.2;
+}
+
+/**
  * Pure schedule-aware weather & commute advisory engine.
  * Combines Open-Meteo hourly forecast with today's/tomorrow's in-person classes.
  */
@@ -547,6 +559,8 @@ export function analyzeCampusWeatherAndCommute(params: {
   const remainingTodayHours = forecast.hourly.filter(
     (pt) => pt.dateKey === todayKey && pt.hour >= currentHour,
   );
+  // When no in-person class today, only scan the near 6-hour window instead of late night
+  const nearTodayHours = remainingTodayHours.filter((pt) => pt.hour <= currentHour + 6);
 
   // Build commute target hours if student has in-person classes today (1h before start + 1h after dismissal)
   const commuteHourSet = new Set<number>();
@@ -576,45 +590,43 @@ export function analyzeCampusWeatherAndCommute(params: {
   const relevantTodayHours =
     todayInPerson.length > 0
       ? remainingTodayHours.filter((pt) => commuteHourSet.has(pt.hour))
-      : remainingTodayHours;
-  const checkPool = relevantTodayHours.length > 0 ? relevantTodayHours : remainingTodayHours;
+      : nearTodayHours;
+  const checkPool = relevantTodayHours.length > 0 ? relevantTodayHours : nearTodayHours;
 
   const advisories: WeatherCommuteAdvisory[] = [];
 
-  // 1. Rain Check (highest priority!)
-  const rainyHours = checkPool.filter(
-    (pt) => pt.rainProb >= 45 || pt.precipMm >= 0.4 || decodeWmoWeather(pt.weatherCode).isRainy,
-  );
+  // 1. Rain Check (highest priority, calibrated to avoid sunny false alarms!)
+  const rainyHours = checkPool.filter((pt) => isMeaningfulRainPoint(pt));
   let hasRainAlert = false;
   if (rainyHours.length > 0) {
     hasRainAlert = true;
     const peakRain = [...rainyHours].sort(
-      (a, b) => b.rainProb - a.rainProb || b.precipMm - a.precipMm,
+      (a, b) => b.precipMm - a.precipMm || b.rainProb - a.rainProb,
     )[0];
     const firstRain = rainyHours[0];
     const isStorm = peakRain.weatherCode >= 95 || peakRain.precipMm >= 4;
     const timeLabel =
       firstRain.hour === peakRain.hour
         ? `lúc ${formatHourLabel(peakRain.hour)}`
-        : `từ ${formatHourLabel(firstRain.hour)} (cao nhất ${formatHourLabel(peakRain.hour)})`;
+        : `từ ${formatHourLabel(firstRain.hour)} (mạnh nhất ${formatHourLabel(peakRain.hour)})`;
 
     advisories.push({
       id: `weather-rain-${todayKey}-${peakRain.hour}`,
       kind: 'rain',
-      severity: isStorm || peakRain.rainProb >= 65 ? 'alert' : 'warn',
+      severity: isStorm || peakRain.precipMm >= 2.5 ? 'alert' : 'warn',
       badge: `Mưa ${peakRain.rainProb}%`,
       title: isStorm
-        ? `Cảnh báo mưa giông ${timeLabel} — nhớ mang áo mưa!`
-        : `Trời sắp mưa (${peakRain.rainProb}%) ${timeLabel} — mang theo áo mưa`,
+        ? `Mưa giông ${timeLabel} — mang áo mưa`
+        : `Có thể mưa ${peakRain.rainProb}% ${timeLabel} — mang áo mưa`,
       detail:
         todayInPerson.length > 0
-          ? `Khung giờ đi/về tại ${campus.shortName}${peakRain.precipMm > 0 ? ` (~${peakRain.precipMm}mm)` : ''}. Nhớ bọc chống nước cho laptop/tài liệu.`
-          : `Khu vực ${campus.shortName}${peakRain.precipMm > 0 ? ` (~${peakRain.precipMm}mm)` : ''}. Nếu có việc ra ngoài nhớ đem áo mưa nhé.`,
+          ? `Khung giờ đi/về tại ${campus.shortName} (~${peakRain.precipMm}mm). Nhớ bọc chống nước laptop.`
+          : `Dự báo khu vực ${campus.shortName} (~${peakRain.precipMm}mm).`,
     });
   }
 
-  // 2. Heat / High UV Check
-  const hotHours = checkPool.filter((pt) => pt.uvIndex >= 8 || pt.apparentTemp >= 36);
+  // 2. Heat / High UV Check (only trigger on genuinely harsh UV >= 9 or apparent >= 37°C)
+  const hotHours = checkPool.filter((pt) => pt.uvIndex >= 9 || pt.apparentTemp >= 37);
   if (hotHours.length > 0) {
     const peakHeat = [...hotHours].sort(
       (a, b) => b.apparentTemp - a.apparentTemp || b.uvIndex - a.uvIndex,
@@ -623,14 +635,14 @@ export function analyzeCampusWeatherAndCommute(params: {
       id: `weather-heat-${todayKey}-${peakHeat.hour}`,
       kind: 'heat',
       severity: 'warn',
-      badge: peakHeat.uvIndex >= 8 ? `UV ${Math.round(peakHeat.uvIndex)}` : `${Math.round(peakHeat.apparentTemp)}°C`,
-      title: `Trời nắng gắt lúc ${formatHourLabel(peakHeat.hour)} — mang áo khoác chống nắng`,
-      detail: `Cảm giác khoảng ${Math.round(peakHeat.apparentTemp)}°C${peakHeat.uvIndex >= 7 ? `, chỉ số UV ${Math.round(peakHeat.uvIndex)}` : ''} tại ${campus.shortName}. Nhớ đem nước uống & che nắng khi di chuyển.`,
+      badge: peakHeat.uvIndex >= 9 ? `UV ${Math.round(peakHeat.uvIndex)}` : `${Math.round(peakHeat.apparentTemp)}°C`,
+      title: `Nắng gắt lúc ${formatHourLabel(peakHeat.hour)} — mang áo khoác chống nắng`,
+      detail: `Cảm giác ~${Math.round(peakHeat.apparentTemp)}°C${peakHeat.uvIndex >= 8 ? `, UV ${Math.round(peakHeat.uvIndex)}` : ''} tại ${campus.shortName}.`,
     });
   }
 
   // 3. Chilly / Strong Wind Check
-  const chillyHours = checkPool.filter((pt) => pt.temp <= 23.5 || pt.windKmh >= 28);
+  const chillyHours = checkPool.filter((pt) => pt.temp <= 23 || pt.windKmh >= 30);
   if (chillyHours.length > 0) {
     const coolest = [...chillyHours].sort((a, b) => a.temp - b.temp || b.windKmh - a.windKmh)[0];
     advisories.push({
@@ -638,8 +650,8 @@ export function analyzeCampusWeatherAndCommute(params: {
       kind: 'cold',
       severity: 'info',
       badge: `${Math.round(coolest.temp)}°C`,
-      title: `Trời mát / gió lớn lúc ${formatHourLabel(coolest.hour)} — nên mang áo khoác`,
-      detail: `Nhiệt độ ~${Math.round(coolest.temp)}°C${coolest.windKmh >= 25 ? `, gió ${coolest.windKmh} km/h` : ''} tại ${campus.shortName} (phòng máy lạnh càng dễ lạnh hơn).`,
+      title: `Trời mát / gió lớn lúc ${formatHourLabel(coolest.hour)} — mang áo khoác`,
+      detail: `~${Math.round(coolest.temp)}°C${coolest.windKmh >= 25 ? `, gió ${coolest.windKmh} km/h` : ''} tại ${campus.shortName}.`,
     });
   }
 
@@ -654,14 +666,12 @@ export function analyzeCampusWeatherAndCommute(params: {
       badge: rainPlusRush ? 'Dễ kẹt nặng' : isGoingHome ? 'Giờ tan tầm' : 'Giờ cao điểm',
       title: isGoingHome
         ? rainPlusRush
-          ? `Mưa trùng giờ tan tầm từ ${campus.shortName} — kiểm tra đường về tránh kẹt!`
-          : `Chiều về nhà giờ cao điểm (${campus.shortName}) — xem đường né kẹt trước khi đi`
+          ? `Mưa trùng giờ tan tầm (${campus.shortName}) — xem đường về`
+          : `Giờ tan tầm từ ${campus.shortName} — xem đường né kẹt`
         : rainPlusRush
-          ? `Mưa trùng giờ cao điểm — đi sớm 20–25 phút tới ${campus.shortName}`
-          : `Đi học giờ cao điểm (${campus.shortName}) — nên đi sớm 10–15 phút`,
-      detail: `${campus.rushNote} Bấm "${
-        isGoingHome ? (cleanHome ? 'Đường về nhà' : 'Kẹt xe quanh trường') : 'Tới trường'
-      }" để xem tuyến đỏ trực tiếp trên Google Maps.`,
+          ? `Mưa trùng giờ cao điểm — đi sớm 20p tới ${campus.shortName}`
+          : `Giờ cao điểm tới ${campus.shortName} — đi sớm 10–15p`,
+      detail: campus.rushNote,
     });
   }
 
@@ -673,15 +683,16 @@ export function analyzeCampusWeatherAndCommute(params: {
   if (tomorrowDayHours.length > 0) {
     const minT = Math.round(Math.min(...tomorrowDayHours.map((p) => p.temp)));
     const maxT = Math.round(Math.max(...tomorrowDayHours.map((p) => p.temp)));
-    const peakTomRain = [...tomorrowDayHours].sort(
-      (a, b) => b.rainProb - a.rainProb || b.precipMm - a.precipMm,
+    const tomorrowRainy = tomorrowDayHours.filter((p) => isMeaningfulRainPoint(p));
+    const peakTomRain = [...tomorrowRainy].sort(
+      (a, b) => b.precipMm - a.precipMm || b.rainProb - a.rainProb,
     )[0];
     const peakTomUv = Math.max(...tomorrowDayHours.map((p) => p.uvIndex));
 
     let tip = 'thời tiết dễ chịu.';
-    if (peakTomRain && (peakTomRain.rainProb >= 45 || peakTomRain.precipMm >= 0.4)) {
+    if (peakTomRain) {
       tip = `có khả năng mưa ${peakTomRain.rainProb}% lúc ${formatHourLabel(peakTomRain.hour)} — nhớ để sẵn áo mưa${tomorrowInPerson.length > 0 ? ' trong balo' : ''}!`;
-    } else if (peakTomUv >= 8 || maxT >= 35) {
+    } else if (peakTomUv >= 9 || maxT >= 36) {
       tip = 'nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
     } else if (minT <= 23) {
       tip = 'sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';

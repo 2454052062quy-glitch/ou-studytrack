@@ -253,7 +253,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 border-t border-slate-800 flex items-center justify-between gap-3 bg-slate-900 shrink-0">
           <span className="text-[11px] text-slate-400 leading-snug min-w-0">
-            Mẹo: Bấm vào logo <strong>OUMate</strong> để tải bản mới nhất.
+            <strong>OUMate</strong> • Phát triển bởi <strong>Nhan Pham</strong> (Bấm logo để tải bản mới).
           </span>
           <button
             type="button"
