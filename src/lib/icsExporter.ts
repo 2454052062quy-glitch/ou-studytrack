@@ -23,7 +23,7 @@ export function exportScheduleToIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//OU StudyTrack//TKB Export//VI',
+    'PRODID:-//OUMate//TKB Export//VI',
     'CALSCALE:GREGORIAN',
     `X-WR-CALNAME:${escapeIcsValue(calendarName)}`,
     'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
@@ -66,7 +66,7 @@ export function exportTasksToIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//OU StudyTrack//Deadlines Export//VI',
+    'PRODID:-//OUMate//Deadlines Export//VI',
     'CALSCALE:GREGORIAN',
     `X-WR-CALNAME:${escapeIcsValue(calendarName)}`,
     'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',

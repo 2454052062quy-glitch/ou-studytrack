@@ -20,6 +20,7 @@ import {
 import type {
   AppSettings,
   CampusPresetId,
+  ClassSession,
   DrlActivity,
   DrlActivityStatus,
   ParsedDrlResult,
@@ -52,9 +53,29 @@ import {
   loadReadNotificationIds,
   saveReadNotificationIds,
 } from './lib/notifications';
+import {
+  loadExams,
+  saveExams,
+  subscribeExams,
+  type ExamRecord,
+} from './lib/ouExamParser';
+import {
+  loadAttendanceMap,
+  loadSessionMarkers,
+  saveSessionMarker,
+  SESSION_MARKER_META,
+  subscribeAttendance,
+  subscribeSessionMarkers,
+  updateCourseAttendance,
+  type AttendanceRecord,
+  type SessionMarker,
+  type SessionMarkerKind,
+} from './lib/studyExtras';
 import { toLocalDateKey } from './lib/dateUtils';
 import { Layout, type NavTab } from './components/Layout';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
+import { ExamImportModal } from './components/ExamImportModal';
+import { FocusModeModal } from './components/FocusModeModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
@@ -99,6 +120,16 @@ export function App() {
   const [weatherForecast, setWeatherForecast] = useState<CampusWeatherForecast | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [homeAddress, setHomeAddress] = useState<string>(() => loadHomeAddress());
+  const [exams, setExams] = useState<ExamRecord[]>(() => loadExams());
+  const [examImportOpen, setExamImportOpen] = useState(false);
+  const [sessionMarkers, setSessionMarkers] = useState<Record<string, SessionMarker>>(() =>
+    loadSessionMarkers(),
+  );
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceRecord>>(() =>
+    loadAttendanceMap(),
+  );
+  const [focusModalOpen, setFocusModalOpen] = useState(false);
+  const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
@@ -321,7 +352,16 @@ export function App() {
   }, [loadWeather]);
 
   useEffect(() => {
-    return subscribeHomeAddress((next) => setHomeAddress(next));
+    const unsubHome = subscribeHomeAddress((next) => setHomeAddress(next));
+    const unsubExams = subscribeExams((next) => setExams(next));
+    const unsubMarkers = subscribeSessionMarkers((next) => setSessionMarkers(next));
+    const unsubAtt = subscribeAttendance((next) => setAttendanceMap(next));
+    return () => {
+      unsubHome();
+      unsubExams();
+      unsubMarkers();
+      unsubAtt();
+    };
   }, []);
 
   const handleSaveHomeAddress = useCallback(
@@ -353,11 +393,128 @@ export function App() {
       buildInAppNotifications({
         tasks,
         sessions,
+        exams,
         weather: weatherInsight,
         now,
       }),
-    [tasks, sessions, weatherInsight, now],
+    [tasks, sessions, exams, weatherInsight, now],
   );
+
+  const activeFocusTask = useMemo(
+    () => (focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null),
+    [focusTaskId, tasks],
+  );
+
+  const handleOpenFocus = useCallback((task?: TaskItem | null) => {
+    setFocusTaskId(task?.id ?? null);
+    setFocusModalOpen(true);
+  }, []);
+
+  const handleConfirmExamImport = async (
+    incoming: ExamRecord[],
+    createReminderTasks: boolean,
+  ) => {
+    // Merge with existing exams by ID
+    const merged = new Map<string, ExamRecord>();
+    for (const ex of exams) merged.set(ex.id, ex);
+    for (const ex of incoming) merged.set(ex.id, ex);
+    const saved = saveExams(Array.from(merged.values()));
+    setExams(saved);
+
+    if (createReminderTasks) {
+      const existingExt = new Set(tasks.filter((t) => !t.deletedAt && t.externalId).map((t) => t.externalId));
+      for (const ex of incoming) {
+        const extId = `oumate-exam-${ex.id}`;
+        if (existingExt.has(extId)) continue;
+        await saveTaskLocal({
+          externalId: extId,
+          title: `Thi ${ex.courseName} (${ex.room || 'Xem phòng'})`,
+          description: `${ex.examType}${ex.groupCode ? ` • Nhóm ${ex.groupCode}` : ''}${ex.location ? `\nĐịa điểm: ${ex.location}` : ''}${ex.note ? `\nGhi chú: ${ex.note}` : ''}`,
+          courseCode: ex.courseCode,
+          source: 'manual',
+          status: 'todo',
+          progress: 0,
+          priority: 'high',
+          dueAt: ex.startAt,
+          reminderOffsets: [1440, 120],
+          sentReminders: [],
+          deletedAt: null,
+        });
+      }
+      if (navigator.onLine) void syncWithCloud();
+    }
+
+    showToast(
+      createReminderTasks
+        ? `Đã lưu ${incoming.length} môn thi & tạo Task nhắc trước 24h / 2h!`
+        : `Đã lưu ${incoming.length} lịch thi!`,
+    );
+  };
+
+  const handleDeleteExam = (id: string) => {
+    const next = saveExams(exams.filter((e) => e.id !== id));
+    setExams(next);
+    showToast('Đã xóa lịch thi.');
+  };
+
+  const handleClearExams = () => {
+    saveExams([]);
+    setExams([]);
+    showToast('Đã xóa toàn bộ lịch thi.');
+  };
+
+  const handleSaveSessionMarker = async (
+    session: ClassSession,
+    kind: SessionMarkerKind,
+    note: string,
+    createTask: boolean,
+  ) => {
+    if (kind === 'normal') {
+      const next = saveSessionMarker(session.id, null);
+      setSessionMarkers(next);
+      showToast('Đã trả buổi học về màu mặc định.');
+      return;
+    }
+
+    let linkedTaskId = sessionMarkers[session.id]?.linkedTaskId;
+    if (createTask) {
+      const meta = SESSION_MARKER_META[kind];
+      const savedTask = await saveTaskLocal({
+        id: linkedTaskId,
+        externalId: `oumate-session-${session.id}`,
+        title: `[${meta.shortBadge}] ${session.courseName}${note.trim() ? ` — ${note.trim()}` : ''}`,
+        description: `Phòng: ${session.isOnline ? 'Online' : session.room} • Tiết ${session.startPeriod}–${session.startPeriod + session.periodCount - 1}${session.lecturer ? ` • GV: ${session.lecturer}` : ''}`,
+        courseCode: session.courseCode,
+        source: 'manual',
+        status: 'todo',
+        progress: 0,
+        priority: kind === 'exam' ? 'high' : 'medium',
+        dueAt: session.startAt,
+        reminderOffsets: settings.defaultReminderOffsets,
+        sentReminders: [],
+        deletedAt: null,
+      });
+      linkedTaskId = savedTask.id;
+      if (navigator.onLine) void syncWithCloud();
+    }
+
+    const next = saveSessionMarker(session.id, { kind, note, linkedTaskId });
+    setSessionMarkers(next);
+    showToast(
+      createTask
+        ? `Đã đánh dấu "${SESSION_MARKER_META[kind].label}" & tạo Task nhắc Deadline!`
+        : `Đã đánh dấu "${SESSION_MARKER_META[kind].label}" trên TKB!`,
+    );
+  };
+
+  const handleUpdateAttendance = (
+    semKey: string,
+    courseCode: string,
+    absentCount: number,
+  ) => {
+    const next = updateCourseAttendance(semKey, courseCode, absentCount);
+    setAttendanceMap(next);
+  };
 
   const unreadNotifCount = useMemo(
     () => inAppNotifications.filter((n) => !readNotifIds.has(n.id)).length,
@@ -581,6 +738,8 @@ export function App() {
             now={now}
             sessions={sessions}
             tasks={tasks}
+            exams={exams}
+            sessionMarkers={sessionMarkers}
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
@@ -595,6 +754,7 @@ export function App() {
               setDefaultTaskCategory(cat ?? 'study');
               setTaskModalOpen(true);
             }}
+            onOpenFocus={handleOpenFocus}
             onOpenImport={() => setImportModalOpen(true)}
             onGoSchedule={() => navigateTab('schedule')}
             onGoTasks={() => navigateTab('tasks')}
@@ -613,8 +773,12 @@ export function App() {
 
         {activeTab === 'schedule' && (
           <SchedulePage
+            now={now}
             sessions={sessions}
             grades={gradeRecords}
+            exams={exams}
+            sessionMarkers={sessionMarkers}
+            attendanceMap={attendanceMap}
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
             customCampuses={settings.customCampuses ?? []}
@@ -625,6 +789,11 @@ export function App() {
               void handleUpdateSettings({ timetablePalette })
             }
             onOpenImport={() => setImportModalOpen(true)}
+            onOpenExamImport={() => setExamImportOpen(true)}
+            onDeleteExam={handleDeleteExam}
+            onClearExams={handleClearExams}
+            onSaveSessionMarker={handleSaveSessionMarker}
+            onUpdateAttendance={handleUpdateAttendance}
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })
             }
@@ -640,6 +809,7 @@ export function App() {
               setDefaultTaskCategory(cat ?? 'study');
               setTaskModalOpen(true);
             }}
+            onOpenFocus={handleOpenFocus}
             onToggleDone={(t) => void handleToggleDone(t)}
             onProgressChange={(id, p) => void handleProgressChange(id, p)}
             onEditTask={(t) => {
@@ -700,6 +870,22 @@ export function App() {
         onMarkAllRead={handleMarkAllNotifsRead}
         onNavigateTab={navigateTab}
         onClose={() => setNotifOpen(false)}
+      />
+
+      <ExamImportModal
+        open={examImportOpen}
+        onConfirmExams={handleConfirmExamImport}
+        onClose={() => setExamImportOpen(false)}
+      />
+
+      <FocusModeModal
+        open={focusModalOpen}
+        task={activeFocusTask}
+        onUpdateTaskProgress={handleProgressChange}
+        onClose={() => {
+          setFocusModalOpen(false);
+          setFocusTaskId(null);
+        }}
       />
 
       {taskModalOpen && (

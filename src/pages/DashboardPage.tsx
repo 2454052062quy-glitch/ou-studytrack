@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  CalendarClock,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -10,10 +11,12 @@ import {
   Coffee,
   ExternalLink,
   FileSpreadsheet,
+  Flag,
   Link2,
   Moon,
   Plus,
   Sparkles,
+  Timer,
   Wifi,
 } from 'lucide-react';
 import type { ClassSession, TaskItem } from '../types/models';
@@ -29,6 +32,8 @@ import {
   type CampusLocation,
   type CampusWeatherInsight,
 } from '../lib/campusWeather';
+import { formatExamCountdown, type ExamRecord } from '../lib/ouExamParser';
+import { SESSION_MARKER_META, type SessionMarker } from '../lib/studyExtras';
 import { CampusWeatherCard } from '../components/CampusWeatherCard';
 import { CompanionBanner } from '../components/CompanionBanner';
 import { TaskCard } from '../components/TaskCard';
@@ -37,6 +42,8 @@ interface DashboardPageProps {
   now: Date;
   sessions: ClassSession[];
   tasks: TaskItem[];
+  exams: ExamRecord[];
+  sessionMarkers: Record<string, SessionMarker>;
   semesterKey: string;
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
@@ -47,6 +54,7 @@ interface DashboardPageProps {
   weatherLoading: boolean;
   onRefreshWeather: () => void;
   onAddTask: (defaultCategory?: TaskCategory) => void;
+  onOpenFocus: (task?: TaskItem | null) => void;
   onOpenImport: () => void;
   onGoSchedule: () => void;
   onGoTasks: () => void;
@@ -61,6 +69,8 @@ export function DashboardPage({
   now,
   sessions,
   tasks,
+  exams,
+  sessionMarkers,
   semesterKey,
   courseLinks,
   lastSyncedAt,
@@ -71,6 +81,7 @@ export function DashboardPage({
   weatherLoading,
   onRefreshWeather,
   onAddTask,
+  onOpenFocus,
   onOpenImport,
   onGoSchedule,
   onGoTasks,
@@ -123,22 +134,51 @@ export function DashboardPage({
     sessions.some((s) => !s.deletedAt),
   );
 
+  const upcomingExams = exams
+    .map((ex) => ({ ex, cd: formatExamCountdown(ex, now) }))
+    .filter((item) => item.cd.urgency !== 'past')
+    .slice(0, 3);
+
   const renderSessionCard = ({ session: s, status, startsInMinutes }: TodaySessionWithStatus) => {
     const isDone = status === 'finished';
     const isLive = status === 'ongoing';
+    const marker = sessionMarkers[s.id];
+    const markerMeta = marker ? SESSION_MARKER_META[marker.kind] : null;
     return (
       <div
         key={s.id}
+        style={
+          markerMeta && marker.kind !== 'cancelled'
+            ? {
+                borderColor: markerMeta.borderHex,
+                backgroundColor: `${markerMeta.bgHex}1f`,
+              }
+            : undefined
+        }
         className={`p-4 rounded-2xl border flex items-start justify-between gap-3 transition ${
-          isLive
-            ? 'bg-sky-500/10 border-sky-500/45 shadow-sm'
-            : isDone
-              ? 'bg-slate-900/50 border-slate-800/70 opacity-75'
-              : 'bg-slate-900/80 border-slate-800/90'
+          marker?.kind === 'cancelled'
+            ? 'bg-slate-900/40 border-slate-700 border-dashed opacity-65'
+            : isLive
+              ? 'bg-sky-500/10 border-sky-500/45 shadow-sm'
+              : isDone
+                ? 'bg-slate-900/50 border-slate-800/70 opacity-75'
+                : 'bg-slate-900/80 border-slate-800/90'
         }`}
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
+            {markerMeta && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold"
+                style={{
+                  backgroundColor: markerMeta.bgHex,
+                  color: markerMeta.textHex,
+                }}
+              >
+                <Flag className="w-3 h-3" />
+                {markerMeta.shortBadge}
+              </span>
+            )}
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                 s.isOnline
@@ -168,7 +208,18 @@ export function DashboardPage({
               </span>
             )}
           </div>
-          <h4 className="font-semibold text-sm text-white truncate">{s.courseName}</h4>
+          <h4
+            className={`font-semibold text-sm text-white truncate ${
+              marker?.kind === 'cancelled' ? 'line-through' : ''
+            }`}
+          >
+            {s.courseName}
+          </h4>
+          {marker?.note && (
+            <p className="text-[11px] text-amber-300 mt-0.5 font-medium">
+              Lưu ý: {marker.note}
+            </p>
+          )}
           <p className="text-xs text-slate-400 mt-1">
             Phòng: <strong className="text-slate-200">{s.room}</strong> • GV: {s.lecturer || '—'} • Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1}
           </p>
@@ -237,11 +288,19 @@ export function DashboardPage({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenFocus(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+          >
+            <Timer className="w-4 h-4" />
+            Tập trung
+          </button>
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 transition cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
             Import TKB
@@ -326,6 +385,49 @@ export function DashboardPage({
         onSaveHomeAddress={onSaveHomeAddress}
         onRefresh={onRefreshWeather}
       />
+
+      {/* Upcoming Exam Countdown Strip (shown when exam schedule is imported) */}
+      {upcomingExams.length > 0 && (
+        <section className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/35 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-rose-400 shrink-0" />
+              Đếm ngược Lịch thi sắp tới
+            </h3>
+            <button
+              type="button"
+              onClick={onGoSchedule}
+              className="text-xs font-medium text-rose-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Xem lịch thi →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {upcomingExams.map(({ ex, cd }) => {
+              const [, m, d] = ex.examDate.split('-');
+              return (
+                <div
+                  key={ex.id}
+                  className="p-3 rounded-xl bg-slate-950/90 border border-rose-500/25 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-rose-600 text-white">
+                      {cd.label}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-rose-300">
+                      {d}/{m} • {ex.startTime}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-white truncate">{ex.courseName}</div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {ex.courseCode} • Phòng <strong className="text-slate-200">{ex.room || '—'}</strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Today's Classes */}
       <section className="space-y-3">
@@ -622,6 +724,7 @@ export function DashboardPage({
                 now={now}
                 onToggleDone={onToggleTaskDone}
                 onProgressChange={onTaskProgressChange}
+                onStartFocus={(t) => onOpenFocus(t)}
                 onEdit={onEditTask}
                 onDelete={onDeleteTask}
               />

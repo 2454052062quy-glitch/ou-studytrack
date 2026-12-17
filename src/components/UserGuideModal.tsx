@@ -54,7 +54,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
-                Hướng dẫn sử dụng OU StudyTrack
+                Hướng dẫn sử dụng OUMate
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                 Cách nhập TKB, xếp ĐKMH, quét LMS, tính GPA/ĐRL, cài App &amp; đồng bộ — dùng 100% offline.
@@ -120,7 +120,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                     Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> với file in từ <code>renluyensv.ou.edu.vn</code> để theo dõi tiến độ từng Điều.
                   </li>
                   <li>
-                    Cài app ra màn hình chính điện thoại (Android / iPhone) để mở nhanh toàn màn hình. Khi có bản cập nhật mới, chỉ cần chạm vào <strong>logo OU StudyTrack</strong> góc trên trái để làm mới.
+                    Cài app ra màn hình chính điện thoại (Android / iPhone) để mở nhanh toàn màn hình. Khi có bản cập nhật mới, chỉ cần chạm vào <strong>logo OUMate</strong> góc trên trái để làm mới.
                   </li>
                 </ol>
               </div>
@@ -243,7 +243,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   <li>Mở mục <strong>Cá nhân hóa (Hình nền, Idol &amp; Voice)</strong> trong Cài đặt. Mọi ảnh và file âm thanh chỉ lưu riêng trên máy này.</li>
                   <li>Khi chọn ảnh <strong>Avatar</strong>, khung cắt ảnh sẽ tự mở cho phép bạn kéo căn mặt và phóng to/thu nhỏ; bất cứ lúc nào cũng bấm <strong>Chỉnh khung</strong> để căn lại.</li>
                   <li>Tải lên file <code>.mp3</code> / <code>.m4a</code> / <code>.wav</code> (≤ 5MB) để phát khi bấm <strong>Nghe voice</strong> trên trang Hôm nay hoặc tự động phát khen ngợi lúc bạn tick <strong>Hoàn thành Task</strong>.</li>
-                  <li><strong>Lưu ý về âm báo ngoài màn hình khóa:</strong> trình duyệt không cho Web App tự phát <code>.mp3</code> chạy ngầm khi khóa máy (iOS/macOS dùng chuông mặc định của hệ thống). Riêng trên <strong>Android</strong>, bạn có thể vào <em>Cài đặt điện thoại → Ứng dụng → OU Track → Thông báo → Âm thanh</em> để chọn thẳng file <code>.mp3</code> trong máy làm nhạc chuông riêng cho app!</li>
+                  <li><strong>Lưu ý về âm báo ngoài màn hình khóa:</strong> trình duyệt không cho Web App tự phát <code>.mp3</code> chạy ngầm khi khóa máy (iOS/macOS dùng chuông mặc định của hệ thống). Riêng trên <strong>Android</strong>, bạn có thể vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> để chọn thẳng file <code>.mp3</code> trong máy làm nhạc chuông riêng cho app!</li>
                 </ul>
               </div>
             </div>
@@ -253,7 +253,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 border-t border-slate-800 flex items-center justify-between gap-3 bg-slate-900 shrink-0">
           <span className="text-[11px] text-slate-400 leading-snug min-w-0">
-            Mẹo: Bấm vào logo <strong>OU StudyTrack</strong> để tải bản mới nhất.
+            Mẹo: Bấm vào logo <strong>OUMate</strong> để tải bản mới nhất.
           </span>
           <button
             type="button"

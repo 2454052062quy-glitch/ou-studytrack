@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * OU StudyTrack — Google Apps Script 24/7 Sync & Alert Engine (Phase 1)
+ * OUMate — Google Apps Script 24/7 Sync & Alert Engine
  * ============================================================================
  * Chạy trực tiếp trên tài khoản Google trường (2454052062quy@ou.edu.vn)
  * tại https://script.google.com — Miễn phí 0đ, không bị hết hạn OAuth 7 ngày.
@@ -128,10 +128,10 @@ function runScheduledSync() {
 function testAlertChannels() {
   var cfg = loadConfig_();
   notifyAllChannels_(cfg, {
-    title: 'OU StudyTrack — Kiểm tra cảnh báo thành công!',
-    body: 'Google Apps Script đã kết nối mượt với Gmail cá nhân và Push Notification Mac/iPhone.',
+    title: 'OUMate — Kiểm tra cảnh báo thành công!',
+    body: 'Google Apps Script đã kết nối mượt với Gmail cá nhân và Push Notification Mac/iPhone/Android.',
     htmlBody:
-      '<p>Xin chào,</p><p>Hệ thống tự động hóa <strong>OU StudyTrack (24/7)</strong> đã hoạt động ổn định. Mọi deadline mới từ LMS OU và lịch ĐRL sẽ được báo ngay tới Gmail này và thiết bị của bạn.</p>',
+      '<p>Xin chào,</p><p>Hệ thống tự động hóa <strong>OUMate (24/7)</strong> đã hoạt động ổn định. Mọi deadline mới từ LMS OU và lịch ĐRL sẽ được báo ngay tới Gmail này và thiết bị của bạn.</p>',
     url: cfg.appUrl,
     tag: 'gas-test-alert',
   });
@@ -187,7 +187,7 @@ function doPost(e) {
           error: 'Chưa cấu hình ALERT_EMAIL trong Script Properties trên script.google.com.',
         });
       }
-      var subject = body.title ? String(body.title) : 'OU StudyTrack • Báo cáo mỗi tối';
+      var subject = body.title ? String(body.title) : 'OUMate • Báo cáo mỗi tối';
       var plainBody = body.body ? String(body.body) : '';
       var htmlEmail = body.htmlBody ? String(body.htmlBody) : '';
       if (!plainBody && !htmlEmail) {
@@ -199,7 +199,7 @@ function doPost(e) {
         subject: subject,
         body: plainBody + (cfg.appUrl ? '\n\nMở nhanh: ' + cfg.appUrl : ''),
         htmlBody: htmlEmail || '<pre style="font-family:sans-serif;white-space:pre-wrap;">' + escapeHtml_(plainBody) + '</pre>',
-        name: 'OU StudyTrack',
+        name: 'OUMate',
       });
       writeSyncLog_(cfg, 'ok', 'Gửi thử Báo cáo tối tới Gmail: ' + cfg.alertEmail, null);
       return jsonResponse_({
@@ -683,7 +683,7 @@ function syncPendingTkbToGcal_(cfg) {
   var getMinimalTkbCalendar_ = function (courseCode, room, isOnline) {
     var bucket = pickMinimalTkbBucket_(cfg.tkbCalendarName, courseCode, room, isOnline);
     if (!subCalCache[bucket.name]) {
-      var c = getOrCreateCalendar_(bucket.name, bucket.hex, 'OU StudyTrack — Minimal Workspace');
+      var c = getOrCreateCalendar_(bucket.name, bucket.hex, 'OUMate — Minimal Workspace');
       if (c.getColor().toLowerCase() !== bucket.hex.toLowerCase()) {
         c.setColor(bucket.hex);
         Utilities.sleep(250);
@@ -1534,7 +1534,7 @@ function buildEveningReportEmailHtml_(
 ) {
   var html =
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
-    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OU StudyTrack • Báo cáo mỗi tối</div>' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OUMate • Báo cáo mỗi tối</div>' +
     '<h2 style="margin:8px 0 12px;color:#0f172a;font-size:18px;">Tổng kết hôm nay &amp; Lịch ' + escapeHtml_(weekday) + ' (' + escapeHtml_(shortDate) + ')</h2>';
 
   if (doneToday.length > 0) {
@@ -1591,7 +1591,7 @@ function buildEveningReportEmailHtml_(
   }
 
   if (appUrl) {
-    html += '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OU StudyTrack</a>';
+    html += '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OUMate</a>';
   }
   html += '</div>';
   return html;
@@ -1851,7 +1851,7 @@ function notifyAllChannels_(cfg, msg) {
         subject: msg.title,
         body: msg.body + (msg.url ? '\n\nMở nhanh: ' + msg.url : ''),
         htmlBody: msg.htmlBody || '<p>' + msg.body + '</p>',
-        name: 'OU StudyTrack',
+        name: 'OUMate',
       });
     } catch (err) {
       Logger.log('MailApp error: ' + err.message);
@@ -1887,7 +1887,7 @@ function buildAlertEmailHtml_(heading, title, courseCode, dueDate, progress, not
   var safeNotes = notes ? '<p style="color:#475569;font-size:13px;white-space:pre-line;">' + escapeHtml_(notes) + '</p>' : '';
   return (
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
-    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;letter-spacing:0.05em;">OU StudyTrack • ' + escapeHtml_(heading) + '</div>' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;letter-spacing:0.05em;">OUMate • ' + escapeHtml_(heading) + '</div>' +
     '<h2 style="margin:8px 0 6px;color:#0f172a;font-size:18px;">' + escapeHtml_(title) + '</h2>' +
     (courseCode ? '<div style="display:inline-block;padding:2px 8px;background:#e0f2fe;color:#0369a1;border-radius:6px;font-size:12px;font-weight:600;margin-bottom:10px;">' + escapeHtml_(courseCode) + '</div>' : '') +
     '<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;margin:10px 0;">' +
@@ -1898,10 +1898,10 @@ function buildAlertEmailHtml_(heading, title, courseCode, dueDate, progress, not
     '<div style="margin-top:16px;">' +
     '<a href="' + escapeHtml_(actionUrl || appUrl) + '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở Deadline ngay</a> ' +
     (appUrl && actionUrl !== appUrl
-      ? '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 14px;background:#e2e8f0;color:#0f172a;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;margin-left:6px;">Mở App OU Track</a>'
+      ? '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 14px;background:#e2e8f0;color:#0f172a;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;margin-left:6px;">Mở App OUMate</a>'
       : '') +
     '</div>' +
-    '<p style="margin-top:16px;font-size:11px;color:#94a3b8;">Khi bạn đánh dấu Hoàn thành (Done) trong OU StudyTrack, hệ thống sẽ ngừng nhắc deadline này.</p>' +
+    '<p style="margin-top:16px;font-size:11px;color:#94a3b8;">Khi bạn đánh dấu Hoàn thành (Done) trong OUMate, hệ thống sẽ ngừng nhắc deadline này.</p>' +
     '</div>'
   );
 }

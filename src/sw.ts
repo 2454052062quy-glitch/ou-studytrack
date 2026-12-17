@@ -65,7 +65,7 @@ async function readLocalSwPersonalization(): Promise<SwPersonalization | null> {
 
 self.addEventListener('push', (event: PushEvent) => {
   let payload: PushPayload = {
-    title: 'OU StudyTrack',
+    title: 'OUMate',
     body: 'Bạn có cập nhật deadline mới!',
     url: '/',
   };
@@ -81,7 +81,7 @@ self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(
     (async () => {
       const localPers = await readLocalSwPersonalization();
-      let title = payload.title ?? 'OU StudyTrack';
+      let title = payload.title ?? 'OUMate';
       let icon = payload.icon || '/icons/icon-192.png';
       let image = payload.image;
 

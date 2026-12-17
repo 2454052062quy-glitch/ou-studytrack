@@ -6,6 +6,7 @@ import {
   Layers,
   Plus,
   Search,
+  Timer,
   User,
 } from 'lucide-react';
 import type { TaskItem, TaskSource } from '../types/models';
@@ -23,6 +24,7 @@ interface TasksPageProps {
   now: Date;
   tasks: TaskItem[];
   onAddTask: (defaultCategory?: TaskCategory) => void;
+  onOpenFocus: (task?: TaskItem | null) => void;
   onToggleDone: (task: TaskItem) => void;
   onProgressChange: (id: string, progress: number) => void;
   onEditTask: (task: TaskItem) => void;
@@ -38,6 +40,7 @@ export function TasksPage({
   now,
   tasks,
   onAddTask,
+  onOpenFocus,
   onToggleDone,
   onProgressChange,
   onEditTask,
@@ -137,7 +140,7 @@ export function TasksPage({
     if (exportList.length === 0) return;
     const calName =
       categoryTab === 'personal'
-        ? 'Việc cá nhân • OU StudyTrack'
+        ? 'Việc cá nhân • OUMate'
         : categoryTab === 'study'
           ? 'Học tập & LMS OU'
           : 'Deadlines & Tasks OU';
@@ -160,6 +163,14 @@ export function TasksPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenFocus(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Timer className="w-3.5 h-3.5 shrink-0" />
+            Tập trung
+          </button>
           {activeTasks.length > 0 && (
             <button
               type="button"
@@ -398,6 +409,7 @@ export function TasksPage({
               now={now}
               onToggleDone={onToggleDone}
               onProgressChange={onProgressChange}
+              onStartFocus={(t) => onOpenFocus(t)}
               onEdit={onEditTask}
               onDelete={onDeleteTask}
             />

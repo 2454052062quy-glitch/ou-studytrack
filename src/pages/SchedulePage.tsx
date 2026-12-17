@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,12 +11,17 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  Flag,
   LayoutGrid,
   Link2,
   List,
+  MapPin,
+  Minus,
   Palette,
   Pencil,
+  Plus,
   Sparkles,
+  Trash2,
   Wifi,
 } from 'lucide-react';
 import type {
@@ -40,10 +47,24 @@ import {
 } from '../lib/timetablePalette';
 import { CoursePlannerPanel } from '../components/CoursePlannerPanel';
 import { TimetablePaletteModal } from '../components/TimetablePaletteModal';
+import { SessionMarkerModal } from '../components/SessionMarkerModal';
+import { formatExamCountdown, type ExamRecord } from '../lib/ouExamParser';
+import {
+  computeAttendanceStatus,
+  makeAttendanceKey,
+  SESSION_MARKER_META,
+  type AttendanceRecord,
+  type SessionMarker,
+  type SessionMarkerKind,
+} from '../lib/studyExtras';
 
 interface SchedulePageProps {
+  now: Date;
   sessions: ClassSession[];
   grades?: GradeRecord[];
+  exams: ExamRecord[];
+  sessionMarkers: Record<string, SessionMarker>;
+  attendanceMap: Record<string, AttendanceRecord>;
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
@@ -52,6 +73,16 @@ interface SchedulePageProps {
   timetablePalette?: TimetablePalette;
   onUpdateTimetablePalette: (palette: TimetablePalette) => Promise<void> | void;
   onOpenImport: () => void;
+  onOpenExamImport: () => void;
+  onDeleteExam: (id: string) => void;
+  onClearExams: () => void;
+  onSaveSessionMarker: (
+    session: ClassSession,
+    kind: SessionMarkerKind,
+    note: string,
+    createTask: boolean,
+  ) => Promise<void> | void;
+  onUpdateAttendance: (semesterKey: string, courseCode: string, absentCount: number) => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
 }
 
@@ -81,8 +112,12 @@ function formatRoomDisplay(room: string, isOnline: boolean): string {
 }
 
 export function SchedulePage({
+  now,
   sessions,
   grades = [],
+  exams,
+  sessionMarkers,
+  attendanceMap,
   campusPreset,
   customHours,
   customCampuses = [],
@@ -91,10 +126,16 @@ export function SchedulePage({
   timetablePalette,
   onUpdateTimetablePalette,
   onOpenImport,
+  onOpenExamImport,
+  onDeleteExam,
+  onClearExams,
+  onSaveSessionMarker,
+  onUpdateAttendance,
   onEditCourseLink,
 }: SchedulePageProps) {
-  const [sectionTab, setSectionTab] = useState<'official' | 'planner'>('official');
+  const [sectionTab, setSectionTab] = useState<'official' | 'exams' | 'planner'>('official');
   const [paletteModalOpen, setPaletteModalOpen] = useState(false);
+  const [markingSession, setMarkingSession] = useState<ClassSession | null>(null);
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
@@ -407,6 +448,12 @@ export function SchedulePage({
   );
 
   const getSlotColorClass = (s: ClassSession): string => {
+    const marker = sessionMarkers[s.id];
+    if (marker) {
+      return marker.kind === 'cancelled'
+        ? 'ou-custom-slot opacity-60 border-dashed'
+        : 'ou-custom-slot';
+    }
     const idx = courseColorMap.get(s.courseCode) ?? 0;
     const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
     const customHex = resolveCustomSlotHex(safePalette, {
@@ -422,6 +469,15 @@ export function SchedulePage({
   };
 
   const getSlotInlineStyle = (s: ClassSession) => {
+    const marker = sessionMarkers[s.id];
+    if (marker) {
+      const meta = SESSION_MARKER_META[marker.kind];
+      return {
+        backgroundColor: meta.bgHex,
+        border: `1.5px ${marker.kind === 'cancelled' ? 'dashed' : 'solid'} ${meta.borderHex}`,
+        color: meta.textHex,
+      };
+    }
     const idx = courseColorMap.get(s.courseCode) ?? 0;
     const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
     const customHex = resolveCustomSlotHex(safePalette, {
@@ -433,9 +489,25 @@ export function SchedulePage({
     return buildCustomSlotStyle(customHex);
   };
 
-  const pendingGcalCount = activeSessions.filter(
-    (s) => s.gcalSyncStatus === 'pending',
-  ).length;
+  const upcomingExamsCount = useMemo(
+    () => exams.filter((ex) => formatExamCountdown(ex, now).urgency !== 'past').length,
+    [exams, now],
+  );
+
+  const examsByDate = useMemo(() => {
+    const map = new Map<string, ExamRecord[]>();
+    for (const ex of exams) {
+      const list = map.get(ex.examDate) ?? [];
+      list.push(ex);
+      map.set(ex.examDate, list);
+    }
+    return map;
+  }, [exams]);
+
+  const weekExams = useMemo(
+    () => exams.filter((ex) => ex.examDate >= weekStartKey && ex.examDate <= weekEndKey),
+    [exams, weekStartKey, weekEndKey],
+  );
 
   const getOnlineLink = (courseCode: string) =>
     courseLinks[courseCode]?.trim() || defaultLmsUrl;
@@ -455,92 +527,140 @@ export function SchedulePage({
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
             {sectionTab === 'official'
-              ? 'Thời khóa biểu dạng tuần (OU)'
-              : 'Xếp lịch Đăng ký môn học (ĐKMH)'}
+              ? 'Thời khóa biểu & Chuyên cần'
+              : sectionTab === 'exams'
+                ? 'Lịch thi & Đếm ngược (OU)'
+                : 'Xếp lịch Đăng ký môn học (ĐKMH)'}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {sectionTab === 'planner'
               ? 'Nạp file Excel TKB Khoa / Môn học từ tienichsv.ou.edu.vn để tự động ghép lịch tối ưu, tránh trùng giờ & lưu phương án dự phòng.'
-              : activeSessions.length > 0
-                ? `${courseGroups.length} môn • ${activeSessions.length} buổi học${
-                    pendingGcalCount > 0
-                      ? ` • ${pendingGcalCount} buổi chờ Apps Script đồng bộ Google Calendar`
-                      : ' • Đã đồng bộ Google Calendar'
-                  }`
-                : 'Nhập file Excel .xlsx từ tienichsv.ou.edu.vn để lưu offline & đồng bộ Google Calendar.'}
+              : sectionTab === 'exams'
+                ? 'Import file Excel "Xem lịch thi" từ tienichsv.ou.edu.vn để đếm ngược ngày thi & nhắc Push/Email trước giờ thi.'
+                : activeSessions.length > 0
+                  ? `${courseGroups.length} môn • ${activeSessions.length} buổi • Chạm vào buổi học bất kỳ để gắn nhãn Kiểm tra (Đỏ) / Thuyết trình / Báo cáo BTL.`
+                  : 'Nhập file Excel .xlsx từ tienichsv.ou.edu.vn để lưu offline & đồng bộ Google Calendar.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPaletteModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
-            title="Tùy chỉnh mã màu #HEX cho Thời khóa biểu"
-          >
-            <Palette className="w-3.5 h-3.5 text-sky-400" />
-            <span>Bảng màu</span>
-            <span className="inline-flex items-center gap-0.5 ml-0.5">
-              {safePalette.courses.slice(0, 3).map((hex, i) => (
-                <span
-                  key={`dot-${i}`}
-                  className="w-2.5 h-2.5 rounded-full border border-slate-600/60"
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
-            </span>
-          </button>
-
-          {sectionTab === 'official' && (
+          {sectionTab === 'exams' ? (
             <>
-              {activeSessions.length > 0 && (
+              {exams.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleExportIcs}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+                  onClick={onClearExams}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-rose-300 border border-slate-700/80 transition cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  Xuất .ics
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Xóa hết
                 </button>
               )}
               <button
                 type="button"
-                onClick={onOpenImport}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+                onClick={onOpenExamImport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                Import TKB .xlsx
+                Nhập Lịch thi .xlsx
               </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setPaletteModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+                title="Tùy chỉnh mã màu #HEX cho Thời khóa biểu"
+              >
+                <Palette className="w-3.5 h-3.5 text-sky-400" />
+                <span>Bảng màu</span>
+                <span className="inline-flex items-center gap-0.5 ml-0.5">
+                  {safePalette.courses.slice(0, 3).map((hex, i) => (
+                    <span
+                      key={`dot-${i}`}
+                      className="w-2.5 h-2.5 rounded-full border border-slate-600/60"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+              </button>
+
+              {sectionTab === 'official' && (
+                <>
+                  {activeSessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportIcs}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Xuất .ics
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenImport}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    Import TKB .xlsx
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
 
-      {/* Top-Level Mode Switcher: Official Timetable vs Course Registration Planner */}
-      <div className="flex gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+      {/* Top-Level 3-Way Switcher: Official TKB | Exam Countdown | Course Planner */}
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
         <button
           type="button"
           onClick={() => setSectionTab('official')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+          className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             sectionTab === 'official'
               ? 'bg-sky-600 text-white shadow'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
           }`}
         >
-          <Calendar className="w-4 h-4" />
-          TKB chính thức
+          <Calendar className="hidden sm:block w-4 h-4 shrink-0" />
+          <span>TKB chính</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionTab('exams')}
+          className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+            sectionTab === 'exams'
+              ? 'bg-rose-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+          }`}
+        >
+          <CalendarClock className="hidden sm:block w-4 h-4 shrink-0" />
+          <span>Lịch thi</span>
+          {upcomingExamsCount > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                sectionTab === 'exams'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-500/20 text-rose-300'
+              }`}
+            >
+              {upcomingExamsCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
           onClick={() => setSectionTab('planner')}
-          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+          className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             sectionTab === 'planner'
               ? 'bg-sky-600 text-white shadow'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
           }`}
         >
-          <Sparkles className="w-4 h-4" />
-          Xếp lịch ĐKMH
+          <Sparkles className="hidden sm:block w-4 h-4 shrink-0" />
+          <span>Xếp ĐKMH</span>
         </button>
       </div>
 
@@ -552,6 +672,121 @@ export function SchedulePage({
           customCampuses={customCampuses}
           timetablePalette={safePalette}
         />
+      ) : sectionTab === 'exams' ? (
+        /* SUB-TAB: EXAM SCHEDULE & COUNTDOWN */
+        <div className="space-y-4">
+          {exams.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-3">
+              <CalendarClock className="w-10 h-10 text-rose-400/75 mx-auto" />
+              <div className="text-base font-bold text-white">Chưa có dữ liệu lịch thi</div>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                Xuất file Excel từ <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
+                <strong>Xem lịch thi</strong> → <strong>Xuất Excel</strong> rồi nạp lên đây. OUMate sẽ tự đếm ngược ngày thi trên Trang chủ, Chuông thông báo &amp; tạo nhắc Push/Email trước giờ thi!
+              </p>
+              <button
+                type="button"
+                onClick={onOpenExamImport}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                Import file Excel Lịch thi (.xlsx)
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {exams.map((ex) => {
+                const cd = formatExamCountdown(ex, now);
+                const [y, m, d] = ex.examDate.split('-');
+                const isPast = cd.urgency === 'past';
+                const badgeCls =
+                  cd.urgency === 'today'
+                    ? 'bg-rose-600 text-white'
+                    : cd.urgency === 'soon'
+                      ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
+                      : cd.urgency === 'past'
+                        ? 'bg-slate-800 text-slate-400'
+                        : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35';
+
+                return (
+                  <div
+                    key={ex.id}
+                    className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                      isPast
+                        ? 'bg-slate-900/40 border-slate-800/70 opacity-65'
+                        : cd.urgency === 'today' || cd.urgency === 'soon'
+                          ? 'bg-rose-950/20 border-rose-500/35'
+                          : 'bg-slate-900/80 border-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeCls}`}>
+                          {cd.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-slate-800 text-slate-200">
+                          {ex.courseCode}
+                        </span>
+                        {ex.examType && (
+                          <span className="px-2 py-0.5 rounded-md text-[11px] bg-rose-500/15 text-rose-300 font-medium">
+                            {ex.examType}
+                          </span>
+                        )}
+                        {ex.isBanned && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
+                            <AlertTriangle className="w-3 h-3" /> Cấm thi
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                        {ex.courseName}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                        <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
+                          <Building2 className="w-3.5 h-3.5 text-rose-400" />
+                          Phòng {ex.room || 'Chưa xếp'}
+                        </span>
+                        {ex.groupCode && <span>Nhóm: {ex.groupCode}</span>}
+                        {ex.startPeriod && <span>Tiết bắt đầu: {ex.startPeriod}</span>}
+                        {ex.seatCount && <span>Sĩ số: {ex.seatCount}</span>}
+                      </div>
+
+                      {ex.location && (
+                        <div className="text-[11px] text-slate-400 flex items-start gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                          <span>{ex.location}</span>
+                        </div>
+                      )}
+                      {ex.note && (
+                        <div className="text-[11px] text-amber-300">Ghi chú: {ex.note}</div>
+                      )}
+                    </div>
+
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-800/70">
+                      <div className="sm:text-right font-mono">
+                        <div className="text-sm sm:text-base font-extrabold text-rose-400">
+                          {d}/{m}/{y}
+                        </div>
+                        <div className="text-xs font-bold text-white">
+                          Bắt đầu: {ex.startTime}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteExam(ex.id)}
+                        title="Xóa lịch thi này"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : (
         <>
       {/* Controls Bar */}
@@ -763,6 +998,27 @@ export function SchedulePage({
             </div>
           </div>
 
+          {/* Exams occurring during this visible week */}
+          {weekExams.length > 0 && (
+            <div className="p-3 rounded-2xl bg-rose-500/12 border border-rose-500/35 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold text-rose-300 shrink-0">
+                <CalendarClock className="w-4 h-4" />
+                Lịch thi tuần này:
+              </span>
+              {weekExams.map((ex) => {
+                const [, m, d] = ex.examDate.split('-');
+                return (
+                  <span
+                    key={ex.id}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold text-[11px]"
+                  >
+                    {d}/{m} {ex.startTime} • {ex.courseName} ({ex.room})
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
           {/* OU Timetable Grid Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
             <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
@@ -852,6 +1108,8 @@ export function SchedulePage({
                             className="flex flex-col gap-1"
                           >
                             {cell.sessions.map((s) => {
+                              const marker = sessionMarkers[s.id];
+                              const markerMeta = marker ? SESSION_MARKER_META[marker.kind] : null;
                               const slotClass = getSlotColorClass(s);
                               const onlineUrl = getOnlineLink(s.courseCode);
                               const customSet = hasCustomOnlineLink(s.courseCode);
@@ -861,22 +1119,39 @@ export function SchedulePage({
                                 <div
                                   key={s.id}
                                   style={getSlotInlineStyle(s)}
-                                  className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden ${slotClass}`}
+                                  onClick={() => setMarkingSession(s)}
+                                  title="Chạm để đánh dấu Kiểm tra / Thuyết trình / Báo cáo BTL"
+                                  className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden cursor-pointer hover:brightness-105 transition ${slotClass}`}
                                 >
                                   <div className="space-y-0.5 min-w-0">
+                                    {markerMeta && (
+                                      <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-black/25 text-white mb-0.5">
+                                        <Flag className="w-2.5 h-2.5 shrink-0" />
+                                        {markerMeta.shortBadge}
+                                      </div>
+                                    )}
                                     <div className="flex items-start justify-between gap-1">
-                                      <div className="font-bold text-slate-100 line-clamp-2">
+                                      <div
+                                        className={`font-bold text-slate-100 line-clamp-2 ${
+                                          marker?.kind === 'cancelled' ? 'line-through' : ''
+                                        }`}
+                                      >
                                         {s.courseName}{' '}
                                         <span className="font-mono font-semibold opacity-80">
                                           ({s.courseCode})
                                         </span>
                                       </div>
-                                      {isLab && !s.isOnline && (
+                                      {isLab && !s.isOnline && !markerMeta && (
                                         <span className="px-1 py-0.5 rounded text-[9px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
                                           LAB
                                         </span>
                                       )}
                                     </div>
+                                    {marker?.note && (
+                                      <div className="text-[10px] font-medium bg-black/20 px-1.5 py-0.5 rounded line-clamp-2">
+                                        {marker.note}
+                                      </div>
+                                    )}
                                     {s.groupCode && (
                                       <div className="text-slate-300 truncate">
                                         <span className="font-semibold">Nhóm:</span> {s.groupCode}
@@ -902,7 +1177,10 @@ export function SchedulePage({
                                   </div>
 
                                   {s.isOnline && (
-                                    <div className="flex items-center gap-1 pt-1.5 mt-0.5 border-t border-slate-500/30">
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="flex items-center gap-1 pt-1.5 mt-0.5 border-t border-slate-500/30"
+                                    >
                                       <a
                                         href={onlineUrl}
                                         target="_blank"
@@ -1044,6 +1322,7 @@ export function SchedulePage({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {weekInfo.days.map((day) => {
               const daySessions = sessionsByDate.get(day.dateKey) ?? [];
+              const dayExams = examsByDate.get(day.dateKey) ?? [];
               return (
                 <div
                   key={day.dateKey}
@@ -1074,43 +1353,116 @@ export function SchedulePage({
                       )}
                     </div>
                     <span className="text-[11px] text-slate-500">
-                      {daySessions.length} buổi
+                      {daySessions.length} buổi{dayExams.length > 0 ? ` • ${dayExams.length} thi` : ''}
                     </span>
                   </div>
 
-                  {daySessions.length === 0 ? (
+                  {daySessions.length === 0 && dayExams.length === 0 ? (
                     <p className="text-xs text-slate-500 py-2">Trống lịch</p>
                   ) : (
                     <div className="space-y-2.5">
-                      {daySessions.map((s) => (
+                      {dayExams.map((ex) => (
+                        <div
+                          key={ex.id}
+                          className="p-3 rounded-xl bg-rose-600 text-white space-y-1 shadow-sm"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="px-1.5 py-0.5 rounded bg-black/25 font-bold">
+                              THI CUỐI KỲ • {ex.courseCode}
+                            </span>
+                            <span className="font-mono font-bold">{ex.startTime}</span>
+                          </div>
+                          <div className="font-bold text-sm">{ex.courseName}</div>
+                          <div className="text-[11px] opacity-90">
+                            Phòng thi: <strong>{ex.room || '—'}</strong>
+                            {ex.groupCode ? ` • Nhóm ${ex.groupCode}` : ''}
+                          </div>
+                        </div>
+                      ))}
+
+                      {daySessions.map((s) => {
+                        const marker = sessionMarkers[s.id];
+                        const markerMeta = marker ? SESSION_MARKER_META[marker.kind] : null;
+                        return (
                         <div
                           key={s.id}
-                          className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2"
+                          style={
+                            markerMeta
+                              ? {
+                                  borderColor: markerMeta.borderHex,
+                                  backgroundColor:
+                                    marker.kind === 'cancelled'
+                                      ? undefined
+                                      : `${markerMeta.bgHex}22`,
+                                }
+                              : undefined
+                          }
+                          className={`p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2 ${
+                            marker?.kind === 'cancelled' ? 'opacity-65 border-dashed' : ''
+                          }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                                s.isOnline
-                                  ? 'bg-cyan-500/15 text-cyan-300'
-                                  : 'bg-emerald-500/15 text-emerald-300'
-                              }`}
-                            >
-                              {s.isOnline ? (
-                                <Wifi className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <Building2 className="w-3 h-3 shrink-0" />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {markerMeta && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold"
+                                  style={{
+                                    backgroundColor: markerMeta.bgHex,
+                                    color: markerMeta.textHex,
+                                  }}
+                                >
+                                  <Flag className="w-3 h-3" />
+                                  {markerMeta.shortBadge}
+                                </span>
                               )}
-                              {s.isOnline ? `ONLINE • ${s.room}` : formatRoomDisplay(s.room, false)}
-                            </span>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                                  s.isOnline
+                                    ? 'bg-cyan-500/15 text-cyan-300'
+                                    : 'bg-emerald-500/15 text-emerald-300'
+                                }`}
+                              >
+                                {s.isOnline ? (
+                                  <Wifi className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <Building2 className="w-3 h-3 shrink-0" />
+                                )}
+                                {s.isOnline ? `ONLINE • ${s.room}` : formatRoomDisplay(s.room, false)}
+                              </span>
+                            </div>
 
-                            <span className="font-mono text-xs font-semibold text-sky-300 whitespace-nowrap">
-                              {formatTimeHHMM(s.startAt)} – {formatTimeHHMM(s.endAt)}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs font-semibold text-sky-300 whitespace-nowrap">
+                                {formatTimeHHMM(s.startAt)} – {formatTimeHHMM(s.endAt)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setMarkingSession(s)}
+                                title="Gắn nhãn Kiểm tra / Thuyết trình / Báo cáo BTL"
+                                className={`p-1 rounded-lg border transition cursor-pointer ${
+                                  markerMeta
+                                    ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                <Flag className="w-3 h-3" />
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="font-semibold text-sm text-white">
+                          <div
+                            className={`font-semibold text-sm text-white ${
+                              marker?.kind === 'cancelled' ? 'line-through' : ''
+                            }`}
+                          >
                             {s.courseName}
                           </div>
+
+                          {marker?.note && (
+                            <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 rounded-lg">
+                              Ghi chú buổi học: {marker.note}
+                            </div>
+                          )}
 
                           <div className="flex items-center justify-between text-[11px] text-slate-400">
                             <span>
@@ -1153,7 +1505,8 @@ export function SchedulePage({
                             </div>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1187,6 +1540,14 @@ export function SchedulePage({
             const onlineCnt = sorted.filter((s) => s.isOnline).length;
             const offlineCnt = sorted.length - onlineCnt;
             const hasLink = hasCustomOnlineLink(course.courseCode);
+
+            const fullCourseTotal =
+              courseGroups.find((g) => g.courseCode === course.courseCode)?.sessions.length ??
+              sorted.length;
+            const attKey = makeAttendanceKey(effectiveSemester, course.courseCode);
+            const absentCount = attendanceMap[attKey]?.absentCount ?? 0;
+            const att = computeAttendanceStatus(absentCount, fullCourseTotal);
+            const attBarPct = Math.min(100, Math.round((att.absentPercent / 30) * 100));
 
             return (
               <div
@@ -1239,19 +1600,127 @@ export function SchedulePage({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800/70">
-                  {sorted.map((s) => (
-                    <span
-                      key={s.id}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-mono ${
-                        s.isOnline
-                          ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-500/25'
-                          : 'bg-slate-950 text-slate-300 border border-slate-800'
+                {/* OU 30% Attendance Tracker Bar */}
+                <div
+                  className={`p-3 rounded-xl border space-y-2 ${
+                    att.status === 'danger'
+                      ? 'bg-rose-500/12 border-rose-500/40'
+                      : att.status === 'warning'
+                        ? 'bg-amber-500/10 border-amber-500/35'
+                        : 'bg-slate-950 border-slate-800'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-slate-200">
+                        Chuyên cần (cấm thi &gt; 30%):{' '}
+                      </span>
+                      <span
+                        className={`font-mono font-bold ${
+                          att.status === 'danger'
+                            ? 'text-rose-300'
+                            : att.status === 'warning'
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                        }`}
+                      >
+                        Vắng {att.absentCount}/{att.totalSessions} buổi ({att.absentPercent}%)
+                      </span>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          att.status === 'danger'
+                            ? 'text-rose-300 font-semibold'
+                            : att.status === 'warning'
+                              ? 'text-amber-300'
+                              : 'text-slate-400'
+                        }`}
+                      >
+                        {att.summaryText}
+                      </div>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={absentCount <= 0}
+                        onClick={() =>
+                          onUpdateAttendance(
+                            effectiveSemester,
+                            course.courseCode,
+                            Math.max(0, absentCount - 1),
+                          )
+                        }
+                        aria-label={`Giảm số buổi vắng ${course.courseName}`}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="min-w-[28px] text-center font-mono text-xs font-bold text-white">
+                        {absentCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={absentCount >= fullCourseTotal}
+                        onClick={() =>
+                          onUpdateAttendance(
+                            effectiveSemester,
+                            course.courseCode,
+                            Math.min(fullCourseTotal, absentCount + 1),
+                          )
+                        }
+                        aria-label={`Tăng số buổi vắng ${course.courseName}`}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                    <div
+                      style={{ width: `${attBarPct}%` }}
+                      className={`h-full rounded-full transition-all ${
+                        att.status === 'danger'
+                          ? 'bg-rose-500'
+                          : att.status === 'warning'
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-500'
                       }`}
-                    >
-                      T{s.dayOfWeek} {formatDateShortVN(s.date)} • {s.room} ({formatTimeHHMM(s.startAt)})
-                    </span>
-                  ))}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {sorted.map((s) => {
+                    const m = sessionMarkers[s.id];
+                    const meta = m ? SESSION_MARKER_META[m.kind] : null;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setMarkingSession(s)}
+                        title="Chạm để đánh dấu Kiểm tra / Thuyết trình / Báo cáo"
+                        style={
+                          meta
+                            ? {
+                                backgroundColor: meta.bgHex,
+                                borderColor: meta.borderHex,
+                                color: meta.textHex,
+                              }
+                            : undefined
+                        }
+                        className={`px-2 py-1 rounded-lg text-[11px] font-mono border transition cursor-pointer ${
+                          meta
+                            ? 'font-bold shadow-sm'
+                            : s.isOnline
+                              ? 'bg-cyan-950/60 text-cyan-300 border-cyan-500/25 hover:border-cyan-400'
+                              : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        {meta ? `[${meta.shortBadge}] ` : ''}
+                        T{s.dayOfWeek} {formatDateShortVN(s.date)} • {s.room} ({formatTimeHHMM(s.startAt)})
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -1271,6 +1740,13 @@ export function SchedulePage({
         }))}
         onClose={() => setPaletteModalOpen(false)}
         onSave={onUpdateTimetablePalette}
+      />
+
+      <SessionMarkerModal
+        session={markingSession}
+        currentMarker={markingSession ? sessionMarkers[markingSession.id] : null}
+        onSave={onSaveSessionMarker}
+        onClose={() => setMarkingSession(null)}
       />
     </div>
   );

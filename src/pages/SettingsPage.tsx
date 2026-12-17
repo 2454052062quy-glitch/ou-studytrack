@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Bell,
   BookOpen,
@@ -10,6 +10,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  HardDrive,
   Link2,
   LogOut,
   Monitor,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type {
@@ -59,6 +61,12 @@ import {
 } from '../lib/pwaInstall';
 import { buildEveningReport } from '../lib/eveningReport';
 import type { CampusWeatherInsight } from '../lib/campusWeather';
+import {
+  exportOumateBackup,
+  restoreOumateBackup,
+  validateOumateBackup,
+} from '../lib/backupRestore';
+import { downloadTextFile } from '../lib/icsExporter';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 import { PersonalizationSection } from '../components/PersonalizationSection';
@@ -115,6 +123,8 @@ export function SettingsPage({
   const [eveningTestMsg, setEveningTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [weatherTestBusy, setWeatherTestBusy] = useState(false);
   const [weatherTestMsg, setWeatherTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const isAndroid = isAndroidDevice();
@@ -129,7 +139,7 @@ export function SettingsPage({
   const handleInstallPwa = async () => {
     const outcome = await triggerNativePwaInstall();
     if (outcome === 'accepted') {
-      setInstallMsg('Đã thêm OU StudyTrack lên màn hình chính! Bạn có thể mở như ứng dụng gốc.');
+      setInstallMsg('Đã thêm OUMate lên màn hình chính! Bạn có thể mở như ứng dụng gốc.');
     } else if (outcome === 'dismissed') {
       setInstallMsg('Bạn có thể cài đặt lại bất kỳ lúc nào từ đây hoặc menu trình duyệt.');
     } else {
@@ -155,7 +165,7 @@ export function SettingsPage({
     setWeatherTestMsg(null);
     const title =
       weatherInsight?.pushSummaryTitle ??
-      '🌦️ Cảnh báo thời tiết OU StudyTrack';
+      '🌦️ Cảnh báo thời tiết OUMate';
     const body =
       weatherInsight?.pushSummaryBody ??
       'Hệ thống cảnh báo mưa/nắng theo tọa độ cơ sở OU đã sẵn sàng! Trước buổi học tại phòng ~60 phút, app sẽ tự nhắc bạn mang áo mưa hoặc áo khoác nếu thời tiết xấu.';
@@ -167,6 +177,63 @@ export function SettingsPage({
     });
     setWeatherTestMsg({ ok: res.ok, msg: res.message });
     setWeatherTestBusy(false);
+  };
+
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const payload = await exportOumateBackup();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      downloadTextFile(
+        `OUMate-Backup-${dateStr}.json`,
+        JSON.stringify(payload, null, 2),
+        'application/json;charset=utf-8',
+      );
+      setBackupMsg({
+        ok: true,
+        msg: `Đã xuất file sao lưu (${payload.db.tasks.length} task, ${payload.db.classSessions.length} buổi TKB, ${payload.db.gradeRecords.length} môn điểm, ${payload.extras.exams.length} lịch thi)!`,
+      });
+    } catch (err) {
+      setBackupMsg({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Không xuất được file sao lưu.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const text = await file.text();
+      const parsed = validateOumateBackup(JSON.parse(text));
+      if (!parsed) {
+        setBackupMsg({
+          ok: false,
+          msg: 'File không đúng định dạng sao lưu OUMate (.json).',
+        });
+        return;
+      }
+      const counts = await restoreOumateBackup(parsed);
+      setBackupMsg({
+        ok: true,
+        msg: `Đã khôi phục thành công: ${counts.tasks} task, ${counts.sessions} buổi TKB, ${counts.grades} môn điểm, ${counts.drl} mục ĐRL, ${counts.exams} lịch thi!`,
+      });
+    } catch (err) {
+      setBackupMsg({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Không đọc được file JSON sao lưu.',
+      });
+    } finally {
+      input.value = '';
+      setBackupBusy(false);
+    }
   };
 
   const handleSendEveningReportPreview = async () => {
@@ -1365,6 +1432,57 @@ export function SettingsPage({
 
         {appUpdateMsg && (
           <p className="text-xs text-sky-300">{appUpdateMsg}</p>
+        )}
+      </section>
+
+      {/* 5B. Offline JSON Backup & Restore (Great for users without Cloud Login or switching devices!) */}
+      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-emerald-400" />
+              Sao lưu &amp; Khôi phục Offline (.json)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+              Xuất toàn bộ TKB, Lịch thi, Chuyên cần, GPA, ĐRL &amp; Task ra 1 file dự phòng duy nhất để lưu Google Drive / iCloud — cực tiện khi đổi điện thoại hoặc dùng chế độ Offline không cần đăng nhập.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Xuất file Sao lưu (.json)
+          </button>
+
+          <label className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            Khôi phục từ file .json
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={backupBusy}
+              onChange={(e) => void handleImportBackup(e)}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
+        {backupMsg && (
+          <p
+            className={`text-xs p-2.5 rounded-xl border ${
+              backupMsg.ok
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+            }`}
+          >
+            {backupMsg.msg}
+          </p>
         )}
       </section>
 

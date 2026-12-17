@@ -8,6 +8,7 @@ import {
   Lock,
   Pencil,
   RotateCcw,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import type { TaskItem } from '../types/models';
@@ -20,6 +21,7 @@ interface TaskCardProps {
   now: Date;
   onToggleDone: (task: TaskItem) => void;
   onProgressChange: (id: string, progress: number) => void;
+  onStartFocus?: (task: TaskItem) => void;
   onEdit: (task: TaskItem) => void;
   onDelete: (id: string) => void;
 }
@@ -53,6 +55,7 @@ export function TaskCard({
   now,
   onToggleDone,
   onProgressChange,
+  onStartFocus,
   onEdit,
   onDelete,
 }: TaskCardProps) {
@@ -254,6 +257,16 @@ export function TaskCard({
 
         {/* Actions */}
         <div className="flex flex-col sm:flex-row items-center gap-1 shrink-0">
+          {!isDone && onStartFocus && (
+            <button
+              type="button"
+              onClick={() => onStartFocus(task)}
+              title="Bật Pomodoro tập trung cho task này"
+              className="p-1.5 rounded-lg text-sky-400 hover:text-sky-300 hover:bg-sky-500/15 transition cursor-pointer"
+            >
+              <Timer className="w-4 h-4" />
+            </button>
+          )}
           {task.sourceUrl && (
             <a
               href={task.sourceUrl}

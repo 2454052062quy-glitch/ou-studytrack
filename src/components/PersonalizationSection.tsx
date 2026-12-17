@@ -282,9 +282,9 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     }
 
     try {
-      const name = cfg.companionName || 'OU StudyTrack';
+      const name = cfg.companionName || 'OUMate';
       const res = await sendTestPushNotification({
-        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OU StudyTrack — Thử nghiệm thông báo',
+        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OUMate — Thử nghiệm thông báo',
         body: cfg.remindQuote,
         url: '/',
         tag,
@@ -758,7 +758,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                   )}
                 </div>
                 <p className="text-[10.5px] text-slate-500 mt-1.5 leading-relaxed">
-                  • <strong>Android:</strong> hiện ảnh lớn trên thanh thông báo; muốn kêu đúng file voice <code>.mp3</code> khi khóa màn hình, vào <em>Cài đặt điện thoại → Ứng dụng → OU Track → Thông báo → Âm thanh</em> rồi chọn file <code>.mp3</code> trong máy.
+                  • <strong>Android:</strong> hiện ảnh lớn trên thanh thông báo; muốn kêu đúng file voice <code>.mp3</code> khi khóa màn hình, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> rồi chọn file <code>.mp3</code> trong máy.
                   <br />• <strong>iPhone:</strong> do giới hạn iOS Web Push không đổi được icon/chuông ngoài màn hình khóa, app sẽ giữ tên nhân vật trên tiêu đề và phát voice ngay khi bạn thao tác trong app.
                 </p>
               </div>

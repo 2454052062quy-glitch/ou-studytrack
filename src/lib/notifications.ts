@@ -2,6 +2,7 @@ import type { ClassSession, TaskItem } from '../types/models';
 import type { CampusWeatherInsight } from './campusWeather';
 import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { buildEveningReport } from './eveningReport';
+import { formatExamCountdown, type ExamRecord } from './ouExamParser';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
 
@@ -54,10 +55,11 @@ export function saveReadNotificationIds(ids: Set<string>): void {
 export function buildInAppNotifications(params: {
   tasks: TaskItem[];
   sessions: ClassSession[];
+  exams?: ExamRecord[];
   weather: CampusWeatherInsight | null;
   now?: Date;
 }): InAppNotificationItem[] {
-  const { tasks, sessions, weather, now = new Date() } = params;
+  const { tasks, sessions, exams = [], weather, now = new Date() } = params;
   const nowMs = now.getTime();
   const todayKey = toLocalDateKey(now);
   const items: InAppNotificationItem[] = [];
@@ -85,6 +87,24 @@ export function buildInAppNotifications(params: {
         sortWeight: adv.severity === 'alert' ? 10 : adv.severity === 'warn' ? 25 : 55,
       });
     }
+  }
+
+  // 1B. Upcoming exams within 7 days
+  for (const ex of exams) {
+    const cd = formatExamCountdown(ex, now);
+    if (cd.urgency === 'past' || cd.daysLeft > 7) continue;
+    const [, m, d] = ex.examDate.split('-');
+    items.push({
+      id: `exam-alert-${ex.id}-${cd.urgency}`,
+      category: 'class',
+      severity: cd.urgency === 'today' || cd.urgency === 'soon' ? 'critical' : 'warn',
+      title: `Lịch thi: ${ex.courseName} (${ex.courseCode})`,
+      body: `${d}/${m} lúc ${ex.startTime} • Phòng ${ex.room || 'Chưa xếp'}${ex.note ? ` • ${ex.note}` : ''}`,
+      badge: `Thi • ${cd.label}`,
+      actionTab: 'schedule',
+      actionLabel: 'Xem lịch thi',
+      sortWeight: cd.urgency === 'today' ? 4 : cd.urgency === 'soon' ? 14 : 30,
+    });
   }
 
   // 2. Upcoming or currently live classes today (within next 90 mins or ongoing)

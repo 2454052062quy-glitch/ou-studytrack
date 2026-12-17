@@ -19,10 +19,10 @@ export default defineConfig({
       },
       manifest: {
         id: '/',
-        name: 'OU StudyTrack — Lịch học & Deadline',
-        short_name: 'OU Track',
+        name: 'OUMate — Trợ lý sinh viên OU',
+        short_name: 'OUMate',
         description:
-          'Quản lý TKB OU, đồng bộ LMS & Google Calendar, theo dõi tiến độ task offline với cảnh báo Push & Email trên iPhone, Android và máy tính.',
+          'Trợ lý học tập & đời sống sinh viên OU: TKB, Lịch thi, Chuyên cần, LMS, GPA, ĐRL, Pomodoro, Thời tiết & Kẹt xe — chạy offline 0đ trên Android, iPhone và máy tính.',
         theme_color: '#0f172a',
         background_color: '#0b1120',
         display: 'standalone',

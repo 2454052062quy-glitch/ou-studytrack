@@ -201,7 +201,7 @@ export function Layout({
             onClick={handleLogoRefresh}
             disabled={refreshingApp}
             title="Bấm để tải lại & cập nhật bản mới nhất"
-            aria-label="Tải lại ứng dụng OU StudyTrack"
+            aria-label="Tải lại ứng dụng OUMate"
             className="flex items-center gap-3 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-slate-800/50 active:scale-95 transition cursor-pointer"
           >
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
@@ -213,10 +213,10 @@ export function Layout({
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base tracking-tight text-white truncate">
-                OU StudyTrack
+                OUMate
               </h1>
               <p className="text-[11px] text-slate-400 truncate">
-                {refreshingApp ? 'Đang làm mới...' : 'TKB • LMS • GPA • ĐRL'}
+                {refreshingApp ? 'Đang làm mới...' : 'Trợ lý sinh viên OU'}
               </p>
             </div>
           </button>
@@ -331,7 +331,7 @@ export function Layout({
             type="button"
             onClick={handleLogoRefresh}
             disabled={refreshingApp}
-            aria-label="Tải lại & cập nhật bản mới OU StudyTrack"
+            aria-label="Tải lại & cập nhật bản mới OUMate"
             className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer"
           >
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0">
@@ -342,7 +342,7 @@ export function Layout({
               )}
             </div>
             <div>
-              <h1 className="font-bold text-sm text-white leading-tight">OU StudyTrack</h1>
+              <h1 className="font-bold text-sm text-white leading-tight">OUMate</h1>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-medium ${
                   refreshingApp
@@ -370,7 +370,7 @@ export function Layout({
               <button
                 type="button"
                 onClick={handleQuickInstall}
-                aria-label="Cài đặt ứng dụng OU StudyTrack"
+                aria-label="Cài đặt ứng dụng OUMate"
                 className="inline-flex items-center gap-1 px-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />

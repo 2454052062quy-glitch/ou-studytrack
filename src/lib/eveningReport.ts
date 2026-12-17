@@ -55,7 +55,7 @@ export function buildEveningReportEmailHtml(params: {
 
   let html =
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
-    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OU StudyTrack • Báo cáo mỗi tối</div>' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OUMate • Báo cáo mỗi tối</div>' +
     `<h2 style="margin:8px 0 12px;color:#0f172a;font-size:18px;">Tổng kết hôm nay &amp; Lịch ${escapeHtml(tomorrowWeekdayLabel)} (${escapeHtml(tomorrowShortDate)})</h2>`;
 
   if (doneToday.length > 0) {
@@ -95,7 +95,7 @@ export function buildEveningReportEmailHtml(params: {
   }
 
   if (appUrl) {
-    html += `<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OU StudyTrack</a>`;
+    html += `<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OUMate</a>`;
   }
   html += '</div>';
   return html;
