@@ -130,7 +130,7 @@ export function SessionMarkerModal({
                 <span className="font-mono font-bold text-sky-400">{session.courseCode}</span>
                 <span className="inline-flex items-center gap-1 text-slate-400 font-mono">
                   <Calendar className="w-3 h-3" />
-                  {formatDateShortVN(session.startAt)} • {formatTimeHHMM(session.startAt)}–
+                  {formatDateShortVN(session.date)} • {formatTimeHHMM(session.startAt)}–
                   {formatTimeHHMM(session.endAt)}
                 </span>
               </div>

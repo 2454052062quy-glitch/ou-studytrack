@@ -29,8 +29,9 @@ export function formatDateTimeVN(iso: string): string {
 }
 
 export function formatDateShortVN(ymd: string): string {
-  const parts = ymd.split('-');
-  if (parts.length !== 3) return ymd;
+  const dateOnly = ymd.split('T')[0] ?? ymd;
+  const parts = dateOnly.split('-');
+  if (parts.length !== 3) return dateOnly;
   return `${parts[2]}/${parts[1]}`;
 }
 
