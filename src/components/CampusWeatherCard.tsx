@@ -208,28 +208,28 @@ export function CampusWeatherCard({
       {/* Expandable Detail Drawer */}
       {expanded && (
         <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
-          {/* Quick Meta + Home Area + Refresh */}
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span className="truncate min-w-0">
+          {/* Quick Meta + Home Area + Refresh (full unobstructed info line + balanced controls) */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11.5px] text-slate-300">
+            <div className="leading-snug">
               {insight
                 ? `${insight.forecast.current.conditionLabel} • Cảm giác ${insight.forecast.current.apparentTemp}°C • Gió ${insight.forecast.current.windKmh} km/h`
                 : 'Chưa có dữ liệu dự báo'}
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
+            </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleOpenHomeEditor}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sky-300 font-medium whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-sky-300 font-medium whitespace-nowrap cursor-pointer"
               >
                 <Home className="w-3 h-3 shrink-0" />
-                {cleanHome ? 'Đổi nhà' : 'Lưu nhà'}
+                {cleanHome ? 'Đổi khu vực nhà' : 'Lưu khu vực nhà'}
               </button>
               <button
                 type="button"
                 onClick={onRefresh}
                 disabled={loading}
                 aria-label="Cập nhật thời tiết"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <RefreshCw className={`w-3 h-3 shrink-0 ${loading ? 'animate-spin text-sky-400' : ''}`} />
                 Làm mới
@@ -238,7 +238,7 @@ export function CampusWeatherCard({
           </div>
 
           {cleanHome && !editingHome && (
-            <div className="text-[11px] text-slate-400 truncate">
+            <div className="text-[11px] text-slate-400 leading-snug break-words">
               Khu vực nhà đã lưu: <strong className="text-slate-200">{cleanHome}</strong>
             </div>
           )}
