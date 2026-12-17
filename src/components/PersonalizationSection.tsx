@@ -42,7 +42,7 @@ interface PersonalizationSectionProps {
 
 export function PersonalizationSection({ hasSignedInUser }: PersonalizationSectionProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
-  const [expanded, setExpanded] = useState(() => cfg.bgEnabled || cfg.companionEnabled);
+  const [expanded, setExpanded] = useState(false);
   const [bgStatus, setBgStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [bgBusy, setBgBusy] = useState(false);
@@ -353,21 +353,27 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="w-full p-5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+        className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <Sparkles className="w-5 h-5 text-sky-400 shrink-0" />
+          <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4 text-sky-400" />
+          </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-bold text-white">
-                Cá nhân hóa (Hình nền, Idol &amp; Voice)
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">
+                Cá nhân hóa &amp; Voice
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-800 text-slate-300">
-                {activeFeatureCount > 0 ? `Đang bật (${activeFeatureCount})` : 'Tùy chọn • Mặc định tắt'}
-              </span>
+              {activeFeatureCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 shrink-0">
+                  Đang bật ({activeFeatureCount})
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Đặt hình nền tùy thích, thêm avatar &amp; file voice (.mp3/.m4a) cổ vũ học tập. Lưu 100% riêng trên từng thiết bị.
+            <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+              {activeFeatureCount > 0
+                ? 'Hình nền / Avatar / Voice lưu riêng trên máy này'
+                : 'Tùy chọn • Hình nền, avatar cắt khung & file .mp3/.m4a'}
             </p>
           </div>
         </div>

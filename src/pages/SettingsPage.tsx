@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  Activity,
   Bell,
   BookOpen,
   Building2,
-  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Cloud,
   CloudRain,
@@ -126,6 +128,19 @@ export function SettingsPage({
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [openSections, setOpenSections] = useState<
+    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'logs', boolean>
+  >({
+    cloud: true,
+    notifications: true,
+    campus: false,
+    app_backup: false,
+    logs: false,
+  });
+
+  const toggleSection = (key: keyof typeof openSections) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const isAndroid = isAndroidDevice();
 
@@ -478,90 +493,623 @@ export function SettingsPage({
     });
   };
 
+  const activeCampusLabel = useMemo(() => {
+    if (settings.campusPreset === 'custom') {
+      return `Tùy chỉnh (${customHours.morningStart}–${customHours.afternoonEnd})`;
+    }
+    const builtIn = Object.values(CAMPUS_PRESETS).find((c) => c.id === settings.campusPreset);
+    if (builtIn) return `${builtIn.shortName} (${builtIn.periods[1]?.start ?? '07:30'})`;
+    const custom = customCampuses.find((c) => c.id === settings.campusPreset);
+    if (custom) return `${custom.name} (${custom.morningStart})`;
+    return 'CS Nhà Bè (07:30)';
+  }, [settings.campusPreset, customCampuses, customHours]);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold text-white tracking-tight">
+    <div className="space-y-3.5">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight truncate">
             Cài đặt &amp; Đồng bộ
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Quản lý khung giờ cơ sở OU, cài App &amp; bật Push Notification cho Android, iPhone, máy tính và kết nối Cloud Sync 24/7.
+          <p className="text-xs text-slate-400 mt-0.5">
+            Chạm từng mục bên dưới để tùy chỉnh.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setGuideOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600/15 hover:bg-sky-600/25 text-sky-300 border border-sky-500/35 transition cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600/15 hover:bg-sky-600/25 text-sky-300 border border-sky-500/35 whitespace-nowrap transition cursor-pointer shrink-0"
         >
-          <BookOpen className="w-4 h-4" />
-          Hướng dẫn sử dụng
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <span>Hướng dẫn</span>
         </button>
       </div>
 
-      {/* 0. Appearance Theme Selector (Light / Dark / System) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
-        <div className="flex items-center gap-2">
-          <Sun className="w-5 h-5 text-amber-400" />
-          <h3 className="text-base font-bold text-white">Giao diện hiển thị (Sáng / Tối)</h3>
+      {/* Compact 1-Row Appearance Switcher */}
+      <section className="px-4 py-3 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center shrink-0">
+            <Sun className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold text-white leading-snug">Giao diện hiển thị</h3>
+            <p className="text-[11px] text-slate-400 leading-snug">Chọn chế độ Sáng, Tối hoặc tự theo máy</p>
+          </div>
         </div>
-        <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 sm:w-auto shrink-0">
           {(
             [
-              ['light', 'Sáng', 'Nền trắng sắc nét', Sun],
-              ['dark', 'Tối', 'Dịu mắt ban đêm', Moon],
-              ['system', 'Theo máy', 'Tự đổi theo hệ thống', Monitor],
+              ['light', 'Sáng', Sun],
+              ['dark', 'Tối', Moon],
+              ['system', 'Theo máy', Monitor],
             ] as const
-          ).map(([mode, label, desc, Icon]) => {
+          ).map(([mode, label, Icon]) => {
             const active = (settings.theme ?? 'dark') === mode;
             return (
               <button
                 key={mode}
                 type="button"
                 onClick={() => void onUpdateSettings({ theme: mode })}
-                className={`text-left p-2 sm:p-3 rounded-xl border transition cursor-pointer min-w-0 ${
+                className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
                   active
-                    ? 'bg-sky-500/15 border-sky-500/50 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <div className="flex items-center gap-1 sm:gap-2 text-[11.5px] sm:text-sm font-semibold whitespace-nowrap">
-                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
-                  <span>{label}</span>
-                </div>
-                <div className="text-[10px] sm:text-[11px] text-slate-400 mt-1 leading-snug">{desc}</div>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* 0B. Optional Local Personalization (Wallpaper, Idol Companion & Voice — Default OFF) */}
-      <PersonalizationSection hasSignedInUser={Boolean(user)} />
-
-      {/* 1. Campus Time Preset (Multi-Campus Support) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-start sm:items-center gap-2 min-w-0">
-            <Clock className="w-5 h-5 text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
+      {/* Collapsible Group 1: Cloud Sync & LMS OU */}
+      <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleSection('cloud')}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center shrink-0">
+              <Cloud className="w-4 h-4 text-sky-400" />
+            </div>
             <div className="min-w-0">
-              <h3 className="text-base font-bold text-white">
-                Khung giờ tiết học theo cơ sở (OU)
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Chọn cơ sở mặc định hoặc thêm nhiều cơ sở khác nhau (hỗ trợ tự khớp giờ theo ký hiệu phòng khi Import TKB).
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Cloud Sync &amp; LMS OU
+                </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                    user
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {user ? 'Đã kết nối' : 'Offline'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                {user
+                  ? `${user.email}${settings.lmsIcsUrl ? ' • Đã gắn link LMS' : ''}`
+                  : 'Đăng nhập để đồng bộ Máy tính ↔ Điện thoại & quét lịch LMS'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={openAddCampusForm}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Thêm cơ sở
-          </button>
-        </div>
+          {openSections.cloud ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          )}
+        </button>
+
+        {openSections.cloud && (
+          <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4">
+            {!isSupabaseConfigured ? (
+              <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1.5">
+                <div className="font-semibold text-sky-400">
+                  Đang chạy chế độ Offline cục bộ (chưa gắn khóa Supabase)
+                </div>
+                <p className="text-slate-400 leading-relaxed">
+                  Mọi TKB và Task hiện được lưu an toàn trong IndexedDB trên thiết bị này. Khi bạn muốn đồng bộ giữa nhiều thiết bị, nhận Push Notification và chạy Google Apps Script 24/7, hãy làm theo hướng dẫn trong <code className="text-sky-300">SETUP.md</code> (~10 phút, 0đ).
+                </p>
+              </div>
+            ) : user ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+                  <div className="flex items-center gap-2.5 text-xs min-w-0">
+                    <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-emerald-200">
+                        Đã kết nối Cloud Sync
+                      </div>
+                      <div className="text-emerald-300/80 truncate">{user.email}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-rose-300 border border-slate-700 cursor-pointer shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Đăng xuất
+                  </button>
+                </div>
+
+                {/* LMS .ics URL Manager (works for future semesters without touching Vercel or Apps Script!) */}
+                <form
+                  onSubmit={handleSaveLmsUrl}
+                  className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-sky-400" />
+                      Link lịch LMS OU (.ics) — tự cập nhật mỗi học kỳ
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowLmsUrl((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                    >
+                      {showLmsUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showLmsUrl ? 'Ẩn' : 'Hiện'}
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type={showLmsUrl ? 'url' : 'password'}
+                      value={lmsUrlInput}
+                      onChange={(e) => setLmsUrlInput(e.target.value)}
+                      placeholder="https://lms.ou.edu.vn/262/calendar/export_execute.php?userid=...&authtoken=..."
+                      className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={lmsUrlSaving}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {lmsUrlSaving ? 'Đang lưu...' : 'Lưu link LMS'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Sang học kỳ mới (VD: <code>/262/</code>), bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — cả nút quét ngay lẫn Google Apps Script 24/7 sẽ tự dùng link mới.
+                  </p>
+                  {lmsUrlMsg && (
+                    <p
+                      className={`text-xs p-2.5 rounded-lg border ${
+                        lmsUrlMsg.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      }`}
+                    >
+                      {lmsUrlMsg.msg}
+                    </p>
+                  )}
+                </form>
+
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void onSyncNow()}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    Đồng bộ Cloud
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={lmsBusy}
+                    onClick={handleManualLmsSync}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 shrink-0 ${lmsBusy ? 'animate-spin' : ''}`} />
+                    {lmsBusy ? 'Đang quét...' : 'Quét LMS OU'}
+                  </button>
+                </div>
+
+                {lmsStatus && (
+                  <p
+                    className={`text-xs p-3 rounded-xl border ${
+                      lmsStatus.ok
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                    }`}
+                  >
+                    {lmsStatus.msg}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-slate-300 leading-relaxed space-y-1">
+                  <div className="font-semibold text-sky-300">
+                    Riêng tư tuyệt đối cho từng người dùng
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Mỗi tài khoản được tách biệt dữ liệu hoàn toàn bằng bảo mật <strong>Row-Level Security (RLS)</strong>. Không cần đăng nhập vẫn dùng được 100% tính năng Offline trên máy này.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 max-w-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setAuthStatus(null);
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'login'
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Đăng nhập
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signup');
+                      setAuthStatus(null);
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'signup'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Tạo tài khoản mới
+                  </button>
+                </div>
+
+                <form onSubmit={handleLogin} className="space-y-3 max-w-md">
+                  <p className="text-xs text-slate-400">
+                    {authMode === 'login'
+                      ? 'Đăng nhập tài khoản để đồng bộ TKB, Task, GPA & ĐRL giữa máy tính và điện thoại.'
+                      : 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'}
+                  </p>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email cá nhân của bạn"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      authMode === 'signup' ? 'Tạo mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
+                      authMode === 'signup'
+                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                        : 'bg-sky-600 hover:bg-sky-500'
+                    }`}
+                  >
+                    {authLoading
+                      ? authMode === 'signup'
+                        ? 'Đang tạo tài khoản...'
+                        : 'Đang đăng nhập...'
+                      : authMode === 'signup'
+                        ? 'Đăng ký tài khoản riêng'
+                        : 'Đăng nhập & Đồng bộ'}
+                  </button>
+                  {authStatus && (
+                    <div className="space-y-1">
+                      <p className="text-xs text-amber-300">{authStatus}</p>
+                      <p className="text-[10.5px] font-mono text-slate-500">
+                        Debug: URL={supabaseDebugInfo.url} | Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
+                      </p>
+                    </div>
+                  )}
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Group 2: Push Notification, Evening Briefing & Weather Alerts */}
+      <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleSection('notifications')}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center shrink-0">
+              <Bell className="w-4 h-4 text-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Thông báo &amp; Báo cáo tối
+                </h3>
+                {settings.pushEnabled && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 shrink-0">
+                    Push ON
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                {settings.pushEnabled ? 'Đã bật Push' : 'Chưa bật Push'} • Báo cáo tối{' '}
+                {eveningReportEnabled ? eveningReportTime : 'Tắt'} • Nhắc trước {settings.defaultReminderOffsets.length} mốc
+              </p>
+            </div>
+          </div>
+          {openSections.notifications ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          )}
+        </button>
+
+        {openSections.notifications && (
+          <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4">
+            {iosNeedsInstall && (
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2.5">
+                <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <div>
+                  <strong>Hướng dẫn riêng cho iPhone:</strong> Apple yêu cầu thêm app ra màn hình chính trước khi nhận Push. Hãy bấm nút <strong>Chia sẻ (Share)</strong> ở thanh dưới Safari -&gt; chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong> -&gt; mở app từ biểu tượng mới rồi bấm nút bật Push bên dưới.
+                </div>
+              </div>
+            )}
+
+            {isAndroid && !isInstalledPwa && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2.5">
+                <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                <div>
+                  <strong>Gợi ý cho Android:</strong> Bạn có thể bật Push ngay trên Chrome/Edge hoặc bấm <strong>Cài App lên màn hình chính</strong> (mục Ứng dụng bên dưới) để dùng toàn màn hình như ứng dụng gốc.
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={pushBusy || iosNeedsInstall}
+                onClick={handleEnablePush}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                {pushBusy
+                  ? 'Đang đăng ký Push...'
+                  : settings.pushEnabled
+                    ? 'Đăng ký lại Push trên máy này'
+                    : 'Bật Push trên máy này'}
+              </button>
+
+              <button
+                type="button"
+                disabled={pushBusy || !user}
+                onClick={handleTestPush}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Gửi Push thử nghiệm
+              </button>
+            </div>
+
+            {pushStatus && (
+              <p
+                className={`text-xs p-3 rounded-xl border ${
+                  pushStatus.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                }`}
+              >
+                {pushStatus.msg}
+              </p>
+            )}
+
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <div className="text-xs font-medium text-slate-300">
+                Các mốc nhắc mặc định trước deadline (Email cá nhân + Push)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {REMINDER_OPTIONS.map((mins) => {
+                  const active = settings.defaultReminderOffsets.includes(mins);
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => toggleDefaultReminder(mins)}
+                      className={`px-2.5 py-1 rounded-xl text-xs font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
+                          : 'bg-slate-950 text-slate-400 border border-slate-800'
+                      }`}
+                    >
+                      Trước {formatReminderLabel(mins)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Evening Daily Briefing Controls */}
+            <div className="pt-3.5 border-t border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                    <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
+                    Báo cáo mỗi tối (Việc đã xong + Lịch ngày mai)
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={eveningReportEnabled}
+                    onChange={(e) =>
+                      void onUpdateSettings({ eveningReportEnabled: e.target.checked })
+                    }
+                    className="rounded accent-sky-600"
+                  />
+                  {eveningReportEnabled ? 'Bật' : 'Tắt'}
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs">
+                  <label className="text-slate-400 font-medium">Giờ gửi:</label>
+                  <select
+                    value={eveningReportTime}
+                    disabled={!eveningReportEnabled}
+                    onChange={(e) =>
+                      void onUpdateSettings({ eveningReportTime: e.target.value })
+                    }
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono font-semibold text-white disabled:opacity-40"
+                  >
+                    {EVENING_TIME_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={eveningReportEmail}
+                    disabled={!eveningReportEnabled}
+                    onChange={(e) =>
+                      void onUpdateSettings({ eveningReportEmail: e.target.checked })
+                    }
+                    className="rounded accent-sky-600"
+                  />
+                  Gửi kèm Gmail
+                </label>
+
+                <button
+                  type="button"
+                  disabled={eveningTestBusy || !user}
+                  onClick={handleSendEveningReportPreview}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {eveningTestBusy ? 'Đang gửi...' : 'Gửi thử báo cáo tối'}
+                </button>
+              </div>
+
+              {eveningTestMsg && (
+                <p
+                  className={`text-xs p-2.5 rounded-xl border ${
+                    eveningTestMsg.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  }`}
+                >
+                  {eveningTestMsg.msg}
+                </p>
+              )}
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-xs">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-indigo-400">
+                  Xem trước bản tin tối ({eveningReportTime})
+                </div>
+                <div className="font-bold text-slate-100">{eveningPreview.pushTitle}</div>
+                <div className="text-slate-300 whitespace-pre-line leading-relaxed">
+                  {eveningPreview.pushBody}
+                </div>
+              </div>
+            </div>
+
+            {/* Pre-Class Campus Weather Alert */}
+            <div className="pt-3.5 border-t border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                    <CloudRain className="w-4 h-4 text-sky-400 shrink-0" />
+                    Cảnh báo Thời tiết &amp; Kẹt xe trước giờ đi học
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Tự động lấy tọa độ đúng cơ sở OU theo TKB để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={weatherTestBusy || !user}
+                  onClick={handleSendWeatherAlertTest}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {weatherTestBusy ? 'Đang gửi...' : 'Gửi thử thời tiết'}
+                </button>
+              </div>
+              {weatherTestMsg && (
+                <p
+                  className={`text-xs p-2.5 rounded-xl border ${
+                    weatherTestMsg.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  }`}
+                >
+                  {weatherTestMsg.msg}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Group 3: Campus Time Preset (Multi-Campus Support) */}
+      <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleSection('campus')}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4 text-sky-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Khung giờ cơ sở OU
+                </h3>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                Đang dùng: <strong className="text-slate-200">{activeCampusLabel}</strong>
+              </p>
+            </div>
+          </div>
+          {openSections.campus ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          )}
+        </button>
+
+        {openSections.campus && (
+          <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400">
+                Chọn cơ sở mặc định hoặc thêm nhiều cơ sở (tự khớp giờ theo ký hiệu phòng khi Import TKB).
+              </p>
+              <button
+                type="button"
+                onClick={openAddCampusForm}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Thêm cơ sở
+              </button>
+            </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {(['nha_be', 'ly_thuong_kiet'] as const).map((id) => {
@@ -897,616 +1445,227 @@ export function SettingsPage({
             </div>
           </div>
         )}
-      </section>
-
-      {/* 2. Web Push Notification (Mac & iPhone) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Bell className="w-5 h-5 text-amber-400" />
-            <h3 className="text-base font-bold text-white">
-              Push Notification (Android, iPhone &amp; Máy tính)
-            </h3>
-          </div>
-          {settings.pushEnabled && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Đã bật trên máy này
-            </span>
-          )}
-        </div>
-
-        {iosNeedsInstall && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2.5">
-            <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-            <div>
-              <strong>Hướng dẫn riêng cho iPhone:</strong> Apple yêu cầu thêm app ra màn hình chính trước khi nhận Push. Hãy bấm nút <strong>Chia sẻ (Share)</strong> ở thanh dưới Safari -&gt; chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong> -&gt; mở app từ biểu tượng mới rồi bấm nút bật Push bên dưới.
-            </div>
-          </div>
-        )}
-
-        {isAndroid && !isInstalledPwa && (
-          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2.5">
-            <Smartphone className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
-            <div>
-              <strong>Dành cho điện thoại Android:</strong> Bạn có thể bấm <strong>Bật Push trên thiết bị này</strong> ngay lập tức trên Chrome/Edge (hoặc cài app lên màn hình chính ở mục bên dưới để mở toàn màn hình, hỗ trợ vuốt Back &amp; lối tắt nhanh khi nhấn giữ icon).
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            disabled={pushBusy}
-            onClick={handleEnablePush}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            {pushBusy ? 'Đang xử lý...' : 'Bật Push trên thiết bị này'}
-          </button>
-
-          <button
-            type="button"
-            disabled={pushBusy || !user}
-            onClick={handleTestPush}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 cursor-pointer"
-          >
-            <Send className="w-4 h-4" />
-            Gửi Push thử nghiệm
-          </button>
-        </div>
-
-        {pushStatus && (
-          <p
-            className={`text-xs p-3 rounded-xl border ${
-              pushStatus.ok
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-            }`}
-          >
-            {pushStatus.msg}
-          </p>
-        )}
-
-        <div className="pt-3 border-t border-slate-800 space-y-2">
-          <div className="text-xs font-medium text-slate-300">
-            Các mốc nhắc mặc định trước deadline (Email cá nhân + Push)
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {REMINDER_OPTIONS.map((mins) => {
-              const active = settings.defaultReminderOffsets.includes(mins);
-              return (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => toggleDefaultReminder(mins)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
-                    active
-                      ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
-                      : 'bg-slate-950 text-slate-400 border border-slate-800'
-                  }`}
-                >
-                  Trước {formatReminderLabel(mins)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Evening Daily Briefing Controls */}
-        <div className="pt-4 border-t border-slate-800 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                <Moon className="w-4 h-4 text-indigo-400" />
-                Báo cáo mỗi tối (Việc đã xong + Lịch học ngày mai)
-              </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Tự động gửi thông báo đẩy lên App (Android, iPhone &amp; Máy tính) mỗi tối với tổng kết các task đã hoàn thành hôm nay (nếu có) và lịch học ngày mai.
-              </p>
-            </div>
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer shrink-0">
-              <input
-                type="checkbox"
-                checked={eveningReportEnabled}
-                onChange={(e) =>
-                  void onUpdateSettings({ eveningReportEnabled: e.target.checked })
-                }
-                className="rounded accent-sky-600"
-              />
-              {eveningReportEnabled ? 'Đang bật' : 'Đang tắt'}
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex items-center gap-2 text-xs">
-              <label className="text-slate-400 font-medium">Giờ gửi (GMT+7):</label>
-              <select
-                value={eveningReportTime}
-                disabled={!eveningReportEnabled}
-                onChange={(e) =>
-                  void onUpdateSettings({ eveningReportTime: e.target.value })
-                }
-                className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono font-semibold text-white disabled:opacity-40"
-              >
-                {EVENING_TIME_OPTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={eveningReportEmail}
-                disabled={!eveningReportEnabled}
-                onChange={(e) =>
-                  void onUpdateSettings({ eveningReportEmail: e.target.checked })
-                }
-                className="rounded accent-sky-600"
-              />
-              Gửi kèm Gmail cá nhân
-            </label>
-
-            <button
-              type="button"
-              disabled={eveningTestBusy || !user}
-              onClick={handleSendEveningReportPreview}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-              {eveningTestBusy
-                ? 'Đang gửi...'
-                : eveningReportEmail
-                  ? 'Gửi thử lên App & Gmail'
-                  : 'Gửi thử báo cáo tối nay lên App'}
-            </button>
-          </div>
-
-          {/* Live Preview of Tonight's Push Notification */}
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-xs">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-indigo-400">
-              Xem trước thông báo tối nay ({eveningReportTime})
-            </div>
-            <div className="font-bold text-slate-100">{eveningPreview.pushTitle}</div>
-            <div className="text-slate-300 whitespace-pre-line leading-relaxed">
-              {eveningPreview.pushBody}
-            </div>
-          </div>
-
-          {eveningTestMsg && (
-            <p
-              className={`text-xs p-2.5 rounded-xl border ${
-                eveningTestMsg.ok
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-              }`}
-            >
-              {eveningTestMsg.msg}
-            </p>
-          )}
-        </div>
-
-        {/* Pre-Class Campus Weather Alert (Open-Meteo 0đ) */}
-        <div className="pt-4 border-t border-slate-800 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-bold text-white flex items-center gap-1.5">
-                <CloudRain className="w-4 h-4 text-sky-400" />
-                Cảnh báo thời tiết trước giờ đi học (~60 phút)
-              </div>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                Tự động lấy tọa độ đúng cơ sở OU theo TKB để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={weatherTestBusy || !user}
-              onClick={() => void handleSendWeatherAlertTest()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" />
-              {weatherTestBusy ? 'Đang gửi...' : 'Gửi thử Push thời tiết'}
-            </button>
-          </div>
-          {weatherTestMsg && (
-            <p
-              className={`text-xs p-2.5 rounded-xl border ${
-                weatherTestMsg.ok
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-              }`}
-            >
-              {weatherTestMsg.msg}
-            </p>
-          )}
-        </div>
-      </section>
-
-      {/* 3. Supabase Cloud Sync & Manual LMS Sync */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-        <div className="flex items-center gap-2">
-          <Cloud className="w-5 h-5 text-sky-400" />
-          <h3 className="text-base font-bold text-white">
-            Cloud Sync đa thiết bị (Máy tính ↔ Android / iPhone) &amp; Quét LMS OU
-          </h3>
-        </div>
-
-        {!isSupabaseConfigured ? (
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1.5">
-            <div className="font-semibold text-sky-400">
-              Đang chạy chế độ Offline cục bộ (chưa gắn khóa Supabase)
-            </div>
-            <p className="text-slate-400 leading-relaxed">
-              Mọi TKB và Task hiện được lưu an toàn trong IndexedDB trên thiết bị này. Khi bạn muốn đồng bộ giữa nhiều thiết bị (Android, iPhone, máy tính), nhận Push Notification và chạy Google Apps Script 24/7, hãy làm theo hướng dẫn từng bước trong file <code className="text-sky-300">SETUP.md</code> (~10 phút, 0đ).
-            </p>
-          </div>
-        ) : user ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
-              <div className="flex items-center gap-2.5 text-xs">
-                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
-                <div>
-                  <div className="font-semibold text-emerald-200">
-                    Đã kết nối Cloud Sync
-                  </div>
-                  <div className="text-emerald-300/80">{user.email}</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-rose-300 border border-slate-700 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Đăng xuất
-              </button>
-            </div>
-
-            {/* In-App LMS .ics URL Editor (updates Vercel + Apps Script in 1 place!) */}
-            <form
-              onSubmit={handleSaveLmsUrl}
-              className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                  <Link2 className="w-3.5 h-3.5 text-sky-400" />
-                  Link lịch LMS OU (.ics) — Cập nhật mỗi đầu học kỳ tại đây
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowLmsUrl((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
-                >
-                  {showLmsUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  {showLmsUrl ? 'Ẩn' : 'Hiện'}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Dán link <code>export_execute.php?...</code> lấy từ mục Lịch trên LMS OU. Lưu 1 chỗ là cả Vercel lẫn Google Apps Script tự động nhận link mới mà không cần sửa cấu hình server.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type={showLmsUrl ? 'url' : 'password'}
-                  value={lmsUrlInput}
-                  onChange={(e) => setLmsUrlInput(e.target.value)}
-                  placeholder="https://lms.ou.edu.vn/261/calendar/export_execute.php?..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                />
-                <button
-                  type="submit"
-                  disabled={lmsUrlSaving}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shrink-0 cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {lmsUrlSaving ? 'Đang lưu...' : 'Lưu link LMS'}
-                </button>
-              </div>
-              {lmsUrlMsg && (
-                <p
-                  className={`text-xs ${
-                    lmsUrlMsg.ok ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
-                >
-                  {lmsUrlMsg.msg}
-                </p>
-              )}
-            </form>
-
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={() => void onSyncNow()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Đồng bộ ngay
-              </button>
-              <button
-                type="button"
-                disabled={lmsBusy}
-                onClick={handleManualLmsSync}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {lmsBusy ? 'Đang kéo LMS .ics...' : 'Quét LMS OU ngay lập tức'}
-              </button>
-            </div>
-
-            {lmsStatus && (
-              <p
-                className={`text-xs p-3 rounded-xl border ${
-                  lmsStatus.ok
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                }`}
-              >
-                {lmsStatus.msg}
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3 max-w-md">
-            {/* Privacy guarantee banner */}
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 leading-relaxed space-y-1">
-              <div className="font-semibold text-emerald-400 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                Quyền riêng tư cho từng người dùng
-              </div>
-              <p>
-                • <strong>Không đăng nhập (Offline):</strong> 100% TKB, điểm GPA, ĐRL &amp; Task chỉ lưu cục bộ ngay trên máy bạn — không ai khác xem được.
-              </p>
-              <p>
-                • <strong>Đăng nhập tài khoản riêng (Cloud Sync):</strong> Đồng bộ đa thiết bị (Máy tính ↔ Android / iPhone); dữ liệu mỗi tài khoản được cách ly tuyệt đối ở tầng cơ sở dữ liệu (Supabase RLS).
-              </p>
-            </div>
-
-            <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-slate-800 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthStatus(null);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  authMode === 'login'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Đăng nhập
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setAuthStatus(null);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  authMode === 'signup'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Tạo tài khoản mới
-              </button>
-            </div>
-
-            <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={authMode === 'signup' ? 'Nhập email của bạn' : 'Email đăng nhập Cloud Sync'}
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-              />
-              <input
-                type="password"
-                required
-                minLength={authMode === 'signup' ? 6 : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={authMode === 'signup' ? 'Tạo mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'}
-                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-              />
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="px-4 py-2 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer"
-              >
-                {authLoading
-                  ? authMode === 'signup'
-                    ? 'Đang tạo tài khoản...'
-                    : 'Đang đăng nhập...'
-                  : authMode === 'signup'
-                    ? 'Đăng ký tài khoản riêng'
-                    : 'Đăng nhập Cloud Sync'}
-              </button>
-              {authStatus && (
-                <div className="space-y-1.5">
-                  <p className="text-xs text-amber-300">{authStatus}</p>
-                  <p className="text-[11px] font-mono text-slate-500">
-                    Debug: URL={supabaseDebugInfo.url} • Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
-                  </p>
-                </div>
-              )}
-            </form>
           </div>
         )}
       </section>
 
-      {/* 4. Apps Script 24/7 Run Logs */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-        <h3 className="text-base font-bold text-white">
-          Nhật ký tự động hóa 24/7 (Google Apps Script)
-        </h3>
-        {syncLogs.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            Chưa có nhật ký đồng bộ nào. Sau khi cài <code className="text-sky-300">gas/Code.gs</code> trên <code className="text-sky-300">script.google.com</code>, lịch sử quét LMS &amp; gửi Email/Push mỗi 10 phút sẽ hiện tại đây.
-          </p>
-        ) : (
-          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-            {syncLogs.map((log) => (
-              <div
-                key={log.id}
-                className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-start justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        log.status === 'ok'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-rose-500/15 text-rose-300'
-                      }`}
-                    >
-                      {log.source}
-                    </span>
-                    <span className="font-medium text-slate-200">{log.summary}</span>
-                  </div>
-                  {log.details && (
-                    <p className="text-slate-400 mt-1 whitespace-pre-line">{log.details}</p>
-                  )}
-                </div>
-                <span className="text-[11px] text-slate-500 shrink-0">
-                  {formatDateTimeVN(log.createdAt)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-      {/* 5. PWA Install & Update Helper (Android, iPhone & Desktop) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-sky-400" />
-              Cài đặt &amp; Cập nhật App (Android / iPhone / Máy tính)
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Địa chỉ đang chạy:{' '}
-              <code className="text-sky-300">{window.location.origin}</code>
-              {isInstalledPwa && (
-                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/15 text-emerald-300">
-                  <CheckCircle2 className="w-3 h-3" /> Đã cài dạng App
-                </span>
-              )}
-            </p>
-          </div>
+      {/* Collapsible Group 4: Optional Local Personalization (Wallpaper, Idol & Voice) */}
+      <PersonalizationSection hasSignedInUser={Boolean(user)} />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {!isInstalledPwa && (canInstallApp || isAndroid) && (
-              <button
-                type="button"
-                onClick={() => void handleInstallPwa()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                {canInstallApp ? 'Cài App lên màn hình chính' : 'Hướng dẫn cài trên Android'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={appUpdating}
-              onClick={handleForceAppUpdate}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? 'animate-spin' : ''}`} />
-              {appUpdating ? 'Đang tải bản mới...' : 'Kiểm tra & tải bản mới ngay'}
-            </button>
-          </div>
-        </div>
-
-        <p className="text-[11px] text-slate-400 leading-relaxed">
-          • <strong>Android (Chrome / Edge / Samsung Internet):</strong> bấm nút <strong>Cài App lên màn hình chính</strong> (hoặc menu <strong>⋮ → Cài đặt ứng dụng</strong>) để cài biểu tượng Adaptive Icon, dùng toàn màn hình, hỗ trợ vuốt Back và nhấn giữ biểu tượng mở nhanh Lịch học / Tasks / GPA / ĐRL.
-          <br />• <strong>iPhone (Safari):</strong> bấm <strong>Chia sẻ (Share) → Thêm vào màn hình chính</strong>. Nút cập nhật chỉ làm mới giao diện (không xóa TKB, Task hay đăng nhập).
-        </p>
-
-        {installMsg && (
-          <p className="text-xs text-emerald-300">{installMsg}</p>
-        )}
-
-        {appUpdateMsg && (
-          <p className="text-xs text-sky-300">{appUpdateMsg}</p>
-        )}
-      </section>
-
-      {/* 5B. Offline JSON Backup & Restore (Great for users without Cloud Login or switching devices!) */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-emerald-400" />
-              Sao lưu &amp; Khôi phục Offline (.json)
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-              Xuất toàn bộ TKB, Lịch thi, Chuyên cần, GPA, ĐRL &amp; Task ra 1 file dự phòng duy nhất để lưu Google Drive / iCloud — cực tiện khi đổi điện thoại hoặc dùng chế độ Offline không cần đăng nhập.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            disabled={backupBusy}
-            onClick={() => void handleExportBackup()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Xuất file Sao lưu (.json)
-          </button>
-
-          <label className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" />
-            Khôi phục từ file .json
-            <input
-              type="file"
-              accept=".json,application/json"
-              disabled={backupBusy}
-              onChange={(e) => void handleImportBackup(e)}
-              className="sr-only"
-            />
-          </label>
-        </div>
-
-        {backupMsg && (
-          <p
-            className={`text-xs p-2.5 rounded-xl border ${
-              backupMsg.ok
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-            }`}
-          >
-            {backupMsg.msg}
-          </p>
-        )}
-      </section>
-
-      {/* 6. In-App User Guide Link Card */}
-      <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5">
-          <BookOpen className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-          <div>
-            <h3 className="text-sm sm:text-base font-bold text-white">
-              Hướng dẫn sử dụng &amp; Giới thiệu hệ thống
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Xem hướng dẫn đầy đủ: TKB &amp; Lịch thi, Chuyên cần 30%, Ghi chú môn, Pomodoro, Thời tiết &amp; Kẹt xe, Bảng điểm/ĐRL, Sao lưu Offline và Voice.
-            </p>
-          </div>
-        </div>
+      {/* Collapsible Group 5: App Install / Update + Offline JSON Backup & Restore */}
+      <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
         <button
           type="button"
-          onClick={() => setGuideOpen(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer shrink-0"
+          onClick={() => toggleSection("app_backup")}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          Mở hướng dẫn
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center shrink-0">
+              <HardDrive className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Ứng dụng &amp; Sao lưu .json
+                </h3>
+                {isInstalledPwa && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 shrink-0">
+                    Đã cài App
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                Cài ra màn hình chính, tải bản mới &amp; xuất/nhập file sao lưu .json
+              </p>
+            </div>
+          </div>
+          {openSections.app_backup ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          )}
         </button>
+
+        {openSections.app_backup && (
+          <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4">
+            {/* Part A: PWA Install & Update */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-white flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  Cài đặt &amp; Cập nhật App
+                </span>
+                <code className="text-[10.5px] text-sky-300 truncate max-w-[180px]">
+                  {window.location.origin}
+                </code>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!isInstalledPwa && (canInstallApp || isAndroid) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallPwa()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {canInstallApp ? "Cài App lên MH chính" : "Hướng dẫn cài Android"}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={appUpdating}
+                  onClick={handleForceAppUpdate}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? "animate-spin" : ""}`} />
+                  {appUpdating ? "Đang tải bản mới..." : "Kiểm tra & tải bản mới ngay"}
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Android: menu <strong>⋮ → Cài đặt ứng dụng</strong>. iPhone: <strong>Chia sẻ → Thêm vào MH chính</strong>. Làm mới bản cập nhật không làm mất dữ liệu.
+              </p>
+
+              {installMsg && <p className="text-xs text-emerald-300">{installMsg}</p>}
+              {appUpdateMsg && <p className="text-xs text-sky-300">{appUpdateMsg}</p>}
+            </div>
+
+            {/* Part B: Offline JSON Backup & Restore */}
+            <div className="pt-3.5 border-t border-slate-800 space-y-2.5">
+              <div>
+                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  Sao lưu &amp; Khôi phục dữ liệu (.json)
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  Xuất toàn bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, GPA, ĐRL &amp; Task ra 1 file dự phòng duy nhất để chuyển máy hoặc dùng Offline.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void handleExportBackup()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  Xuất file .json
+                </button>
+
+                <label className="relative inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 whitespace-nowrap cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  Khôi phục .json
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    disabled={backupBusy}
+                    onChange={(e) => void handleImportBackup(e)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              {backupMsg && (
+                <p
+                  className={`text-xs p-2.5 rounded-xl border ${
+                    backupMsg.ok
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : "bg-rose-500/10 border-rose-500/30 text-rose-300"
+                  }`}
+                >
+                  {backupMsg.msg}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Group 6: Apps Script 24/7 Run Logs (collapsed by default) */}
+      <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleSection("logs")}
+          className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700/80 flex items-center justify-center shrink-0">
+              <Activity className="w-4 h-4 text-slate-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Nhật ký đồng bộ 24/7
+                </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                    syncLogs.length === 0
+                      ? "bg-slate-800 text-slate-400"
+                      : syncLogs[0].status === "ok"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-rose-500/15 text-rose-300"
+                  }`}
+                >
+                  {syncLogs.length === 0 ? "Trống" : `${syncLogs.length} bản ghi`}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                {syncLogs.length === 0
+                  ? "Lịch sử quét LMS & gửi Push/Email từ Google Apps Script"
+                  : `Gần nhất (${formatDateTimeVN(syncLogs[0].createdAt)}): ${syncLogs[0].summary}`}
+              </p>
+            </div>
+          </div>
+          {openSections.logs ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          )}
+        </button>
+
+        {openSections.logs && (
+          <div className="px-4 pb-4 pt-3 border-t border-slate-800/80">
+            {syncLogs.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Chưa có nhật ký đồng bộ nào. Sau khi cài <code className="text-sky-300">gas/Code.gs</code> trên <code className="text-sky-300">script.google.com</code>, lịch sử quét LMS &amp; gửi Email/Push mỗi 10 phút sẽ hiện tại đây.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {syncLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs flex items-start justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                            log.status === "ok"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-rose-500/15 text-rose-300"
+                          }`}
+                        >
+                          {log.source}
+                        </span>
+                        <span className="font-medium text-slate-200 truncate">{log.summary}</span>
+                      </div>
+                      {log.details && (
+                        <p className="text-[11px] text-slate-400 mt-1 whitespace-pre-line break-words">
+                          {log.details}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[10.5px] text-slate-500 shrink-0 whitespace-nowrap">
+                      {formatDateTimeVN(log.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />

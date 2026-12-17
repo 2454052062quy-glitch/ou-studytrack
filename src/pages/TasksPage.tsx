@@ -285,8 +285,12 @@ export function TasksPage({
           />
         </div>
 
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2">
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div
+          className={`flex flex-col gap-2 ${
+            categoryTab === 'personal' ? '' : 'xl:flex-row xl:items-center xl:justify-between'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 ['open', 'Chưa xong'],
@@ -300,7 +304,7 @@ export function TasksPage({
                 key={val}
                 type="button"
                 onClick={() => setStatusFilter(val)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                   statusFilter === val
                     ? categoryTab === 'personal'
                       ? 'bg-teal-600 text-white'
@@ -314,13 +318,13 @@ export function TasksPage({
           </div>
 
           {categoryTab === 'personal' ? (
-            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/70">
               {(['all', ...PERSONAL_TAGS] as const).map((tag) => (
                 <button
                   key={tag}
                   type="button"
                   onClick={() => setPersonalTagFilter(tag)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                     personalTagFilter === tag
                       ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
                       : 'text-slate-400 hover:text-slate-200'
@@ -331,7 +335,7 @@ export function TasksPage({
               ))}
             </div>
           ) : (
-            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 categoryTab === 'study'
                   ? ([
@@ -352,7 +356,7 @@ export function TasksPage({
                   key={val}
                   type="button"
                   onClick={() => setSourceFilter(val)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                     sourceFilter === val
                       ? val === 'personal_only'
                         ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'

@@ -79,8 +79,8 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           </button>
         </div>
 
-        {/* Single-row smooth scrollable section tabs (zero awkward orphan wraps) */}
-        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        {/* Section tabs (clean wrap so all 7 sections stay visible without clipping) */}
+        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center gap-1.5 shrink-0">
           {GUIDE_TABS.map((t) => {
             const Icon = t.icon;
             const active = section === t.id;
