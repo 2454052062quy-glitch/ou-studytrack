@@ -1495,7 +1495,7 @@ export function SettingsPage({
               Hướng dẫn sử dụng &amp; Giới thiệu hệ thống
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Xem hướng dẫn từng bước cách xuất Excel TKB/Bảng điểm OU, đọc PDF ĐRL, lấy link LMS .ics, cài App Android/iPhone và dùng Voice.
+              Xem hướng dẫn đầy đủ: TKB &amp; Lịch thi, Chuyên cần 30%, Ghi chú môn, Pomodoro, Thời tiết &amp; Kẹt xe, Bảng điểm/ĐRL, Sao lưu Offline và Voice.
             </p>
           </div>
         </div>
