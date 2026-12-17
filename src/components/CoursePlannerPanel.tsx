@@ -863,10 +863,10 @@ export function CoursePlannerPanel({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               multiple
               onChange={handleFilesSelected}
-              className="hidden"
+              className="sr-only"
             />
             <button
               type="button"

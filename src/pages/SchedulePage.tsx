@@ -554,37 +554,37 @@ export function SchedulePage({
         />
       ) : (
         <>
-          {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-900/70 border border-slate-800">
-        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+      {/* Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 p-3 rounded-2xl bg-slate-900/70 border border-slate-800">
+        <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
             type="button"
             onClick={() => setViewMode('grid')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'grid'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             Lưới tuần
           </button>
           <button
             type="button"
             onClick={() => setViewMode('cards')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'cards'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <List className="w-3.5 h-3.5" />
+            <List className="w-3.5 h-3.5 shrink-0" />
             Theo ngày
           </button>
           <button
             type="button"
             onClick={() => setViewMode('courses')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+            className={`inline-flex items-center justify-center px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'courses'
                 ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-slate-200'

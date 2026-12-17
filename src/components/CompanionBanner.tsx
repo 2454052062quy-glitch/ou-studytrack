@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { Heart, Square, Volume2 } from 'lucide-react';
 import { db } from '../db/localDb';
 import {
+  extractMediaBlob,
   loadPersonalizationConfig,
   playLocalVoice,
   stopActiveVoice,
+  subscribeLocalMedia,
   subscribePersonalization,
   type PersonalizationConfig,
 } from '../lib/personalization';
@@ -22,23 +23,51 @@ export function CompanionBanner({
   doneTodayCount,
 }: CompanionBannerProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
-  const avatarMedia = useLiveQuery(() => db.localMedia.get('companion_avatar'), []);
-  const remindMedia = useLiveQuery(() => db.localMedia.get('voice_remind'), []);
-  const doneMedia = useLiveQuery(() => db.localMedia.get('voice_done'), []);
+  const [mediaTick, setMediaTick] = useState(0);
+  const [hasRemindVoice, setHasRemindVoice] = useState(false);
+  const [hasDoneVoice, setHasDoneVoice] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
 
-  useEffect(() => subscribePersonalization((next) => setCfg(next)), []);
+  useEffect(() => {
+    const unsubCfg = subscribePersonalization((next) => setCfg(next));
+    const unsubMedia = subscribeLocalMedia(() => setMediaTick((n) => n + 1));
+    return () => {
+      unsubCfg();
+      unsubMedia();
+    };
+  }, []);
 
   useEffect(() => {
-    if (!avatarMedia?.blob) {
-      setAvatarUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(avatarMedia.blob);
-    setAvatarUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [avatarMedia]);
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    void Promise.all([
+      db.localMedia.get('companion_avatar'),
+      db.localMedia.get('voice_remind'),
+      db.localMedia.get('voice_done'),
+    ])
+      .then(([av, vRem, vDone]) => {
+        if (cancelled) return;
+        setHasRemindVoice(Boolean(vRem));
+        setHasDoneVoice(Boolean(vDone));
+        const blob = extractMediaBlob(av);
+        if (!blob) {
+          setAvatarUrl(null);
+          return;
+        }
+        createdUrl = URL.createObjectURL(blob);
+        setAvatarUrl(createdUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setAvatarUrl(null);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [mediaTick, cfg.avatarVersion]);
 
   useEffect(() => () => stopActiveVoice(), []);
 
@@ -48,14 +77,14 @@ export function CompanionBanner({
   const displayName = cfg.companionName || 'Bạn đồng hành';
   const quote = isPraiseMood ? cfg.doneQuote : cfg.remindQuote;
   const preferredVoice: 'voice_remind' | 'voice_done' | null = isPraiseMood
-    ? doneMedia
+    ? hasDoneVoice
       ? 'voice_done'
-      : remindMedia
+      : hasRemindVoice
         ? 'voice_remind'
         : null
-    : remindMedia
+    : hasRemindVoice
       ? 'voice_remind'
-      : doneMedia
+      : hasDoneVoice
         ? 'voice_done'
         : null;
 

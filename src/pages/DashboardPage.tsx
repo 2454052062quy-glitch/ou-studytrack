@@ -416,16 +416,18 @@ export function DashboardPage({
 
       {/* Evening Daily Briefing & Tomorrow's Schedule Card */}
       <section className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-            <Moon className="w-4 h-4 text-indigo-400" />
-            Bản tin tối &amp; Lịch học ngày mai ({eveningReport.tomorrowWeekdayLabel},{' '}
-            {eveningReport.tomorrowShortDate})
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-white flex items-start sm:items-center gap-2 min-w-0 leading-snug">
+            <Moon className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              Bản tin tối &amp; Lịch học ngày mai ({eveningReport.tomorrowWeekdayLabel},{' '}
+              {eveningReport.tomorrowShortDate})
+            </span>
           </h3>
           <button
             type="button"
             onClick={onGoSchedule}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0 mt-0.5"
           >
             Lịch tuần →
           </button>

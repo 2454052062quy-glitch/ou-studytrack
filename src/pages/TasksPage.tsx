@@ -186,18 +186,18 @@ export function TasksPage({
       </div>
 
       {/* Category Switcher: All | Study | Personal */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800">
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800">
         <button
           type="button"
           onClick={() => handleChangeCategory('all')}
-          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             categoryTab === 'all'
               ? 'bg-slate-800 text-white ring-1 ring-slate-700 shadow-sm'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Tất cả</span>
+          <Layers className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+          <span>Tất cả</span>
           <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-950/70 text-slate-300">
             {categoryCounts.allOpen}
           </span>
@@ -206,14 +206,14 @@ export function TasksPage({
         <button
           type="button"
           onClick={() => handleChangeCategory('study')}
-          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             categoryTab === 'study'
               ? 'bg-sky-600 text-white shadow-sm'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Học tập</span>
+          <GraduationCap className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+          <span>Học tập</span>
           <span
             className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
               categoryTab === 'study'
@@ -228,14 +228,14 @@ export function TasksPage({
         <button
           type="button"
           onClick={() => handleChangeCategory('personal')}
-          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
             categoryTab === 'personal'
               ? 'bg-teal-600 text-white shadow-sm'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <User className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Cá nhân</span>
+          <User className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+          <span>Cá nhân</span>
           <span
             className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
               categoryTab === 'personal'

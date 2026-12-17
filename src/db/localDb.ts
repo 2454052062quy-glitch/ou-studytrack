@@ -12,8 +12,10 @@ import { DEFAULT_CUSTOM_HOURS } from '../lib/campusPresets';
 import { DEFAULT_REMINDER_OFFSETS } from '../lib/reminderLogic';
 
 export interface LocalMediaItem {
-  key: string; // 'bg_image' | 'companion_avatar' | 'voice_remind' | 'voice_done'
+  key: string; // 'bg_image' | 'companion_avatar' | 'companion_avatar_raw' | 'voice_remind' | 'voice_done'
   blob: Blob;
+  /** Pure in-memory byte copy so Android content:// File handles never break IndexedDB reads/deletes */
+  data?: ArrayBuffer;
   mimeType: string;
   name: string;
   updatedAt: string;

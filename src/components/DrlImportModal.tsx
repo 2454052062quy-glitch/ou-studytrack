@@ -103,8 +103,8 @@ export function DrlImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl">
+    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4">
+      <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl safe-bottom">
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800">
           <div className="flex items-center gap-2.5">
             <Award className="w-5 h-5 text-violet-400" />
@@ -194,7 +194,7 @@ export function DrlImportModal({
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
                 Trên <code className="text-slate-200">renluyensv.ou.edu.vn</code> -&gt; mở <strong>Xem kết quả rèn luyện</strong> -&gt; bấm <strong>In</strong> (lưu dạng PDF) rồi thả file PDF vào đây. Đọc 100% cục bộ trên máy.
               </div>
-              <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border-2 border-dashed border-slate-700 hover:border-violet-500/60 bg-slate-950/60 cursor-pointer transition">
+              <label className="relative flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border-2 border-dashed border-slate-700 hover:border-violet-500/60 bg-slate-950/60 cursor-pointer transition">
                 <Upload className="w-7 h-7 text-violet-400" />
                 <div className="text-sm font-medium text-slate-200 text-center">
                   {loading
@@ -205,7 +205,7 @@ export function DrlImportModal({
                   type="file"
                   accept=".pdf,application/pdf"
                   onChange={handlePdfUpload}
-                  className="hidden"
+                  className="sr-only"
                 />
               </label>
             </div>

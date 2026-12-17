@@ -1,5 +1,4 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronDown,
   ChevronUp,
@@ -14,10 +13,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { db } from '../db/localDb';
+import { db, type LocalMediaItem } from '../db/localDb';
 import {
   DEFAULT_PERSONALIZATION,
   deleteLocalMedia,
+  extractMediaBlob,
+  isLikelyImageFile,
   loadPersonalizationConfig,
   playLocalVoice,
   prepareDeferredVoice,
@@ -27,6 +28,7 @@ import {
   saveLocalMediaImage,
   savePersonalizationConfig,
   stopActiveVoice,
+  subscribeLocalMedia,
   subscribePersonalization,
   type BackgroundPosition,
   type PersonalizationConfig,
@@ -41,41 +43,76 @@ interface PersonalizationSectionProps {
 export function PersonalizationSection({ hasSignedInUser }: PersonalizationSectionProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
   const [expanded, setExpanded] = useState(() => cfg.bgEnabled || cfg.companionEnabled);
+  const [bgStatus, setBgStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bgBusy, setBgBusy] = useState(false);
   const [playingKey, setPlayingKey] = useState<'voice_remind' | 'voice_done' | null>(null);
   const [testingPush, setTestingPush] = useState(false);
   const [cropSource, setCropSource] = useState<{ url: string; fileName: string; revoke: boolean } | null>(null);
 
-  const bgMedia = useLiveQuery(() => db.localMedia.get('bg_image'), []);
-  const avatarMedia = useLiveQuery(() => db.localMedia.get('companion_avatar'), []);
-  const avatarRawMedia = useLiveQuery(() => db.localMedia.get('companion_avatar_raw'), []);
-  const voiceRemindMedia = useLiveQuery(() => db.localMedia.get('voice_remind'), []);
-  const voiceDoneMedia = useLiveQuery(() => db.localMedia.get('voice_done'), []);
+  const [mediaTick, setMediaTick] = useState(0);
+  const [bgMedia, setBgMedia] = useState<LocalMediaItem | null>(null);
+  const [avatarMedia, setAvatarMedia] = useState<LocalMediaItem | null>(null);
+  const [avatarRawMedia, setAvatarRawMedia] = useState<LocalMediaItem | null>(null);
+  const [voiceRemindMedia, setVoiceRemindMedia] = useState<LocalMediaItem | null>(null);
+  const [voiceDoneMedia, setVoiceDoneMedia] = useState<LocalMediaItem | null>(null);
 
   const [bgPreviewUrl, setBgPreviewUrl] = useState<string | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
     void preloadLocalVoices();
-    return subscribePersonalization((next) => setCfg(next));
+    const unsubCfg = subscribePersonalization((next) => setCfg(next));
+    const unsubMedia = subscribeLocalMedia(() => setMediaTick((n) => n + 1));
+    return () => {
+      unsubCfg();
+      unsubMedia();
+    };
   }, []);
 
   useEffect(() => {
-    if (!bgMedia?.blob) {
+    let cancelled = false;
+    void Promise.all([
+      db.localMedia.get('bg_image'),
+      db.localMedia.get('companion_avatar'),
+      db.localMedia.get('companion_avatar_raw'),
+      db.localMedia.get('voice_remind'),
+      db.localMedia.get('voice_done'),
+    ])
+      .then(([bg, av, avRaw, vRem, vDone]) => {
+        if (cancelled) return;
+        setBgMedia(bg ?? null);
+        setAvatarMedia(av ?? null);
+        setAvatarRawMedia(avRaw ?? null);
+        setVoiceRemindMedia(vRem ?? null);
+        setVoiceDoneMedia(vDone ?? null);
+      })
+      .catch(() => {
+        // Keep current UI state on transient IDB errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaTick, cfg.bgVersion, cfg.avatarVersion]);
+
+  useEffect(() => {
+    const blob = extractMediaBlob(bgMedia);
+    if (!blob) {
       setBgPreviewUrl(null);
       return;
     }
-    const u = URL.createObjectURL(bgMedia.blob);
+    const u = URL.createObjectURL(blob);
     setBgPreviewUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [bgMedia]);
 
   useEffect(() => {
-    if (!avatarMedia?.blob) {
+    const blob = extractMediaBlob(avatarMedia);
+    if (!blob) {
       setAvatarPreviewUrl(null);
       return;
     }
-    const u = URL.createObjectURL(avatarMedia.blob);
+    const u = URL.createObjectURL(blob);
     setAvatarPreviewUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [avatarMedia]);
@@ -98,37 +135,69 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     key: 'bg_image' | 'companion_avatar',
     e: ChangeEvent<HTMLInputElement>,
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setStatusMsg({ ok: false, text: 'Hãy chọn file hình ảnh hợp lệ (JPG, PNG, WebP...).' });
+    if (!isLikelyImageFile(file)) {
+      const errMsg = { ok: false, text: 'Hãy chọn file hình ảnh hợp lệ (JPG, PNG, WebP...).' };
+      if (key === 'bg_image') setBgStatus(errMsg);
+      else setStatusMsg(errMsg);
+      input.value = '';
       return;
+    }
+    if (key === 'bg_image') {
+      setBgBusy(true);
+      setBgStatus(null);
     }
     try {
       if (key === 'bg_image') {
         const info = await saveLocalMediaImage('bg_image', file);
-        updateCfg({ bgEnabled: true });
-        setStatusMsg({
+        updateCfg({ bgEnabled: true, bgVersion: Date.now() });
+        setBgStatus({
           ok: true,
-          text: `Đã đặt hình nền cục bộ (${info.sizeKb} KB — chỉ lưu riêng trên máy này).`,
+          text: `Đã cập nhật hình nền mới (${info.sizeKb} KB — chỉ lưu riêng trên máy này).`,
         });
       } else {
         // Save uncropped original so user can re-crop later, and open interactive crop modal right away!
         await saveLocalMediaImage('companion_avatar_raw', file);
-        const url = URL.createObjectURL(file);
+        const savedRaw = await db.localMedia.get('companion_avatar_raw');
+        const safeBlob = extractMediaBlob(savedRaw) ?? file;
+        const url = URL.createObjectURL(safeBlob);
         setCropSource({ url, fileName: file.name, revoke: true });
       }
     } catch (err) {
-      setStatusMsg({
+      const errMsg = {
         ok: false,
-        text: err instanceof Error ? err.message : 'Không lưu được ảnh.',
-      });
+        text: err instanceof Error ? err.message : 'Không lưu được ảnh. Hãy thử chọn ảnh JPG/PNG khác.',
+      };
+      if (key === 'bg_image') setBgStatus(errMsg);
+      else setStatusMsg(errMsg);
+    } finally {
+      // Clear input value AFTER reading the file so Android Chrome never revokes content:// handles early!
+      input.value = '';
+      if (key === 'bg_image') setBgBusy(false);
+    }
+  };
+
+  const handleDeleteBackground = async () => {
+    setBgBusy(true);
+    setBgStatus(null);
+    // 1. Immediately turn off wallpaper across ALL open tabs & clear local preview (never blocked by IDB!)
+    setBgMedia(null);
+    setBgPreviewUrl(null);
+    updateCfg({ bgEnabled: false, bgVersion: Date.now() });
+    try {
+      await deleteLocalMedia('bg_image');
+      setBgStatus({ ok: true, text: 'Đã xóa hình nền về mặc định.' });
+    } catch {
+      setBgStatus({ ok: true, text: 'Đã tắt hình nền về mặc định.' });
+    } finally {
+      setBgBusy(false);
     }
   };
 
   const handleOpenRecropAvatar = () => {
-    const srcBlob = avatarRawMedia?.blob ?? avatarMedia?.blob;
+    const srcBlob = extractMediaBlob(avatarRawMedia) ?? extractMediaBlob(avatarMedia);
     if (!srcBlob) return;
     const url = URL.createObjectURL(srcBlob);
     setCropSource({
@@ -140,7 +209,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
 
   const handleConfirmAvatarCrop = async (blob: Blob, fileName: string) => {
     const info = await saveCroppedAvatarBlob(blob, fileName);
-    updateCfg({ companionEnabled: true });
+    updateCfg({ companionEnabled: true, avatarVersion: Date.now() });
     setStatusMsg({
       ok: true,
       text: `Đã lưu Avatar đã cắt khung (${info.sizeKb} KB).`,
@@ -151,8 +220,8 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     key: 'voice_remind' | 'voice_done',
     e: ChangeEvent<HTMLInputElement>,
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     try {
       const info = await saveLocalMediaAudio(key, file);
@@ -166,6 +235,8 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
         ok: false,
         text: err instanceof Error ? err.message : 'Không lưu được file âm thanh.',
       });
+    } finally {
+      input.value = '';
     }
   };
 
@@ -251,14 +322,26 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
   const handleResetAll = async () => {
     stopActiveVoice();
     setPlayingKey(null);
-    await Promise.all([
+    setBgMedia(null);
+    setAvatarMedia(null);
+    setAvatarRawMedia(null);
+    setVoiceRemindMedia(null);
+    setVoiceDoneMedia(null);
+    setBgPreviewUrl(null);
+    setAvatarPreviewUrl(null);
+    updateCfg({
+      ...DEFAULT_PERSONALIZATION,
+      bgVersion: Date.now(),
+      avatarVersion: Date.now(),
+    });
+    await Promise.allSettled([
       deleteLocalMedia('bg_image'),
       deleteLocalMedia('companion_avatar'),
       deleteLocalMedia('companion_avatar_raw'),
       deleteLocalMedia('voice_remind'),
       deleteLocalMedia('voice_done'),
     ]);
-    updateCfg({ ...DEFAULT_PERSONALIZATION });
+    setBgStatus(null);
     setStatusMsg({ ok: true, text: 'Đã đưa giao diện & âm thanh về mặc định ban đầu.' });
   };
 
@@ -338,26 +421,28 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
               )}
 
               <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs cursor-pointer">
+                <label className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  {bgMedia ? 'Đổi hình nền' : 'Chọn ảnh từ máy'}
+                  {bgBusy
+                    ? 'Đang xử lý...'
+                    : bgMedia || cfg.bgEnabled
+                      ? 'Đổi hình nền'
+                      : 'Chọn ảnh từ máy'}
                   <input
                     type="file"
                     accept="image/*"
+                    disabled={bgBusy}
                     onChange={(e) => void handleImageUpload('bg_image', e)}
-                    className="hidden"
+                    className="sr-only"
                   />
                 </label>
 
-                {bgMedia && (
+                {(bgMedia || bgPreviewUrl || cfg.bgEnabled) && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await deleteLocalMedia('bg_image');
-                      updateCfg({ bgEnabled: false });
-                      setStatusMsg({ ok: true, text: 'Đã xóa hình nền về mặc định.' });
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 font-medium cursor-pointer"
+                    disabled={bgBusy}
+                    onClick={() => void handleDeleteBackground()}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-rose-300 font-medium cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Xóa ảnh
@@ -365,6 +450,18 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                 )}
               </div>
             </div>
+
+            {bgStatus && (
+              <p
+                className={`text-xs p-2.5 rounded-xl border ${
+                  bgStatus.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                }`}
+              >
+                {bgStatus.text}
+              </p>
+            )}
 
             {bgMedia && (
               <div className="space-y-3 pt-2 border-t border-slate-800/80">
@@ -486,14 +583,14 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-4 sm:pt-5">
-                <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
+                <label className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   {avatarMedia ? 'Đổi ảnh' : 'Avatar'}
                   <input
                     type="file"
                     accept="image/*"
                     onChange={(e) => void handleImageUpload('companion_avatar', e)}
-                    className="hidden"
+                    className="sr-only"
                   />
                 </label>
                 {avatarMedia && (
@@ -509,8 +606,14 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                     <button
                       type="button"
                       onClick={async () => {
-                        await deleteLocalMedia('companion_avatar');
-                        await deleteLocalMedia('companion_avatar_raw');
+                        setAvatarMedia(null);
+                        setAvatarRawMedia(null);
+                        setAvatarPreviewUrl(null);
+                        updateCfg({ avatarVersion: Date.now() });
+                        await Promise.allSettled([
+                          deleteLocalMedia('companion_avatar'),
+                          deleteLocalMedia('companion_avatar_raw'),
+                        ]);
                       }}
                       title="Xóa avatar"
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 cursor-pointer"
@@ -579,14 +682,14 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                     {media ? media.name : 'Chưa tải file (.mp3, .m4a, .wav ≤ 5MB)'}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
+                    <label className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
                       <Upload className="w-3 h-3" />
                       {media ? 'Đổi file' : 'Tải âm thanh'}
                       <input
                         type="file"
                         accept="audio/*,.mp3,.m4a,.wav,.ogg"
                         onChange={(e) => void handleAudioUpload(key, e)}
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                     {media && (

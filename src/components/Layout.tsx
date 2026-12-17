@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Award,
   CalendarDays,
@@ -14,7 +13,6 @@ import {
   Sun,
   Wifi,
 } from 'lucide-react';
-import { db } from '../db/localDb';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import {
   canPromptNativeInstall,
@@ -22,7 +20,9 @@ import {
   triggerNativePwaInstall,
 } from '../lib/pwaInstall';
 import {
+  getLocalMediaBlob,
   loadPersonalizationConfig,
+  subscribeLocalMedia,
   subscribePersonalization,
   type PersonalizationConfig,
 } from '../lib/personalization';
@@ -76,7 +76,7 @@ export function Layout({
   const [pConfig, setPConfig] = useState<PersonalizationConfig>(() =>
     loadPersonalizationConfig(),
   );
-  const bgMedia = useLiveQuery(() => db.localMedia.get('bg_image'), []);
+  const [bgMediaTick, setBgMediaTick] = useState(0);
   const [bgObjectUrl, setBgObjectUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -86,20 +86,47 @@ export function Layout({
   }, []);
 
   useEffect(() => {
-    return subscribePersonalization((next) => setPConfig(next));
+    const unsubCfg = subscribePersonalization((next) => setPConfig(next));
+    const unsubMedia = subscribeLocalMedia((key) => {
+      if (key === 'bg_image' || key === 'all') {
+        setBgMediaTick((n) => n + 1);
+      }
+    });
+    return () => {
+      unsubCfg();
+      unsubMedia();
+    };
   }, []);
 
   useEffect(() => {
-    if (!pConfig.bgEnabled || !bgMedia?.blob) {
+    if (!pConfig.bgEnabled) {
       setBgObjectUrl(null);
       return;
     }
-    const url = URL.createObjectURL(bgMedia.blob);
-    setBgObjectUrl(url);
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    void getLocalMediaBlob('bg_image')
+      .then((blob) => {
+        if (cancelled) return;
+        if (!blob) {
+          setBgObjectUrl(null);
+          return;
+        }
+        createdUrl = URL.createObjectURL(blob);
+        setBgObjectUrl(createdUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setBgObjectUrl(null);
+      });
+
     return () => {
-      URL.revokeObjectURL(url);
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
     };
-  }, [pConfig.bgEnabled, bgMedia]);
+  }, [pConfig.bgEnabled, pConfig.bgVersion, bgMediaTick]);
 
   const hasCustomBg = Boolean(pConfig.bgEnabled && bgObjectUrl);
 
@@ -130,13 +157,15 @@ export function Layout({
       {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
       {hasCustomBg && bgObjectUrl && (
         <div
+          key={`bg-wrap-${pConfig.bgVersion}-${bgObjectUrl}`}
           aria-hidden="true"
           className="fixed inset-0 -z-10 pointer-events-none overflow-hidden"
         >
           <img
+            key={`bg-img-${pConfig.bgVersion}-${bgObjectUrl}`}
             src={bgObjectUrl}
             alt=""
-            className="w-full h-full object-cover transition-all duration-300"
+            className="w-full h-full object-cover"
             style={{
               objectPosition:
                 pConfig.bgPosition === 'top'
