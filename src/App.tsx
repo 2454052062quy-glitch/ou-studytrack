@@ -36,6 +36,7 @@ import {
   preloadLocalVoices,
 } from './lib/personalization';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
+import type { TaskCategory } from './lib/taskCategory';
 import { Layout, type NavTab } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
@@ -73,6 +74,7 @@ export function App() {
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [defaultTaskCategory, setDefaultTaskCategory] = useState<TaskCategory>('study');
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
@@ -458,8 +460,9 @@ export function App() {
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
-            onAddTask={() => {
+            onAddTask={(cat) => {
               setEditingTask(null);
+              setDefaultTaskCategory(cat ?? 'study');
               setTaskModalOpen(true);
             }}
             onOpenImport={() => setImportModalOpen(true)}
@@ -502,8 +505,9 @@ export function App() {
           <TasksPage
             now={now}
             tasks={tasks}
-            onAddTask={() => {
+            onAddTask={(cat) => {
               setEditingTask(null);
+              setDefaultTaskCategory(cat ?? 'study');
               setTaskModalOpen(true);
             }}
             onToggleDone={(t) => void handleToggleDone(t)}
@@ -560,6 +564,7 @@ export function App() {
       {taskModalOpen && (
         <TaskModal
           initialTask={editingTask}
+          defaultCategory={defaultTaskCategory}
           defaultReminderOffsets={settings.defaultReminderOffsets}
           courseOptions={courseOptions}
           onSave={handleSaveTask}

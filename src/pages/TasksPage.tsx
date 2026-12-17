@@ -1,13 +1,28 @@
 import { useMemo, useState } from 'react';
-import { CheckCheck, Download, Plus, Search } from 'lucide-react';
+import {
+  CheckCheck,
+  Download,
+  GraduationCap,
+  Layers,
+  Plus,
+  Search,
+  User,
+} from 'lucide-react';
 import type { TaskItem, TaskSource } from '../types/models';
 import { TaskCard } from '../components/TaskCard';
 import { downloadTextFile, exportTasksToIcs } from '../lib/icsExporter';
+import {
+  getPersonalTag,
+  getTaskCategory,
+  isPersonalTask,
+  PERSONAL_TAGS,
+  type TaskCategory,
+} from '../lib/taskCategory';
 
 interface TasksPageProps {
   now: Date;
   tasks: TaskItem[];
-  onAddTask: () => void;
+  onAddTask: (defaultCategory?: TaskCategory) => void;
   onToggleDone: (task: TaskItem) => void;
   onProgressChange: (id: string, progress: number) => void;
   onEditTask: (task: TaskItem) => void;
@@ -16,6 +31,8 @@ interface TasksPageProps {
 }
 
 type StatusFilter = 'open' | 'all' | 'todo' | 'in_progress' | 'done';
+type CategoryTab = 'all' | TaskCategory;
+type SourceFilter = 'all' | TaskSource | 'personal_only';
 
 export function TasksPage({
   now,
@@ -27,14 +44,31 @@ export function TasksPage({
   onDeleteTask,
   onMarkOverdueDone,
 }: TasksPageProps) {
+  const [categoryTab, setCategoryTab] = useState<CategoryTab>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
-  const [sourceFilter, setSourceFilter] = useState<'all' | TaskSource>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [personalTagFilter, setPersonalTagFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
   const activeTasks = useMemo(
     () => tasks.filter((t) => !t.deletedAt),
     [tasks],
   );
+
+  const categoryCounts = useMemo(() => {
+    let studyOpen = 0;
+    let personalOpen = 0;
+    for (const t of activeTasks) {
+      if (t.status === 'done') continue;
+      if (isPersonalTask(t)) personalOpen += 1;
+      else studyOpen += 1;
+    }
+    return {
+      allOpen: studyOpen + personalOpen,
+      studyOpen,
+      personalOpen,
+    };
+  }, [activeTasks]);
 
   const overdueCount = useMemo(
     () =>
@@ -44,10 +78,19 @@ export function TasksPage({
     [activeTasks, now],
   );
 
+  const handleChangeCategory = (next: CategoryTab) => {
+    setCategoryTab(next);
+    setSourceFilter('all');
+    setPersonalTagFilter('all');
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activeTasks
       .filter((t) => {
+        const cat = getTaskCategory(t);
+        if (categoryTab !== 'all' && cat !== categoryTab) return false;
+
         if (statusFilter === 'open' && t.status === 'done') return false;
         if (
           statusFilter !== 'open' &&
@@ -56,9 +99,24 @@ export function TasksPage({
         ) {
           return false;
         }
-        if (sourceFilter !== 'all' && t.source !== sourceFilter) return false;
+
+        if (categoryTab === 'personal') {
+          if (personalTagFilter !== 'all' && getPersonalTag(t) !== personalTagFilter) {
+            return false;
+          }
+        } else if (sourceFilter !== 'all') {
+          if (sourceFilter === 'personal_only') {
+            if (!isPersonalTask(t)) return false;
+          } else if (sourceFilter === 'manual') {
+            if (t.source !== 'manual' || isPersonalTask(t)) return false;
+          } else if (t.source !== sourceFilter) {
+            return false;
+          }
+        }
+
         if (q) {
-          const hay = `${t.title} ${t.courseCode ?? ''} ${t.description ?? ''}`.toLowerCase();
+          const tagText = isPersonalTask(t) ? `cá nhân ${getPersonalTag(t)}` : t.courseCode ?? '';
+          const hay = `${t.title} ${tagText} ${t.description ?? ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -69,23 +127,35 @@ export function TasksPage({
         if (a.status !== 'done' && b.status === 'done') return -1;
         return a.dueAt.localeCompare(b.dueAt);
       });
-  }, [activeTasks, statusFilter, sourceFilter, search]);
+  }, [activeTasks, categoryTab, statusFilter, sourceFilter, personalTagFilter, search]);
 
   const handleExportTasks = () => {
-    if (activeTasks.length === 0) return;
-    const ics = exportTasksToIcs(activeTasks, 'LMS & Deadlines OU');
-    downloadTextFile('Deadlines-OU.ics', ics);
+    const exportList =
+      categoryTab === 'all'
+        ? activeTasks
+        : activeTasks.filter((t) => getTaskCategory(t) === categoryTab);
+    if (exportList.length === 0) return;
+    const calName =
+      categoryTab === 'personal'
+        ? 'Việc cá nhân • OU StudyTrack'
+        : categoryTab === 'study'
+          ? 'Học tập & LMS OU'
+          : 'Deadlines & Tasks OU';
+    const fileName =
+      categoryTab === 'personal' ? 'Viec-Ca-Nhan.ics' : 'Deadlines-OU.ics';
+    const ics = exportTasksToIcs(exportList, calName);
+    downloadTextFile(fileName, ics);
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">
-            Deadlines &amp; Tiến độ Task
+            Deadlines &amp; Công việc
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Tự động nhận bài tập từ LMS OU qua Apps Script và nhắc Email + Push cho đến khi bạn tick Hoàn thành.
+            Tách riêng bài tập / ĐRL học tập và việc cá nhân — nhắc Email &amp; Push đầy đủ cho cả hai.
           </p>
         </div>
 
@@ -102,13 +172,80 @@ export function TasksPage({
           )}
           <button
             type="button"
-            onClick={onAddTask}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+            onClick={() => onAddTask(categoryTab === 'personal' ? 'personal' : 'study')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white cursor-pointer ${
+              categoryTab === 'personal'
+                ? 'bg-teal-600 hover:bg-teal-500'
+                : 'bg-sky-600 hover:bg-sky-500'
+            }`}
           >
             <Plus className="w-4 h-4" />
-            Thêm Task / ĐRL
+            {categoryTab === 'personal' ? 'Thêm việc cá nhân' : 'Thêm Task / ĐRL'}
           </button>
         </div>
+      </div>
+
+      {/* Category Switcher: All | Study | Personal */}
+      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800">
+        <button
+          type="button"
+          onClick={() => handleChangeCategory('all')}
+          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+            categoryTab === 'all'
+              ? 'bg-slate-800 text-white ring-1 ring-slate-700 shadow-sm'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Tất cả</span>
+          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-950/70 text-slate-300">
+            {categoryCounts.allOpen}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleChangeCategory('study')}
+          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+            categoryTab === 'study'
+              ? 'bg-sky-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Học tập</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+              categoryTab === 'study'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-950/70 text-sky-300'
+            }`}
+          >
+            {categoryCounts.studyOpen}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleChangeCategory('personal')}
+          className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
+            categoryTab === 'personal'
+              ? 'bg-teal-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <User className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Cá nhân</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+              categoryTab === 'personal'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-950/70 text-teal-300'
+            }`}
+          >
+            {categoryCounts.personalOpen}
+          </span>
+        </button>
       </div>
 
       {/* Filters & Search */}
@@ -119,7 +256,11 @@ export function TasksPage({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên bài tập, mã môn (VD: ITEC2303), ĐRL..."
+            placeholder={
+              categoryTab === 'personal'
+                ? 'Tìm việc cá nhân, nhóm (Sức khỏe, Tài chính, Việc nhà)...'
+                : 'Tìm theo tên bài tập, mã môn (VD: ITEC2303), ĐRL, việc cá nhân...'
+            }
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
           />
         </div>
@@ -141,7 +282,9 @@ export function TasksPage({
                 onClick={() => setStatusFilter(val)}
                 className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
                   statusFilter === val
-                    ? 'bg-sky-600 text-white'
+                    ? categoryTab === 'personal'
+                      ? 'bg-teal-600 text-white'
+                      : 'bg-sky-600 text-white'
                     : 'bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
@@ -150,29 +293,58 @@ export function TasksPage({
             ))}
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['all', 'Mọi nguồn'],
-                ['lms', 'LMS'],
-                ['drl', 'ĐRL'],
-                ['manual', 'Cá nhân'],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setSourceFilter(val)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                  sourceFilter === val
-                    ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {categoryTab === 'personal' ? (
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', ...PERSONAL_TAGS] as const).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setPersonalTagFilter(tag)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    personalTagFilter === tag
+                      ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tag === 'all' ? 'Mọi nhóm' : tag}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                categoryTab === 'study'
+                  ? ([
+                      ['all', 'Mọi nguồn'],
+                      ['lms', 'LMS'],
+                      ['drl', 'ĐRL'],
+                      ['manual', 'Tự tạo'],
+                    ] as const)
+                  : ([
+                      ['all', 'Mọi nguồn'],
+                      ['lms', 'LMS'],
+                      ['drl', 'ĐRL'],
+                      ['manual', 'Tự tạo'],
+                      ['personal_only', 'Cá nhân'],
+                    ] as const)
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setSourceFilter(val)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    sourceFilter === val
+                      ? val === 'personal_only'
+                        ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                        : 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -195,13 +367,27 @@ export function TasksPage({
 
       {/* Task List */}
       {filtered.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2">
+        <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2.5">
           <p className="text-sm font-medium text-slate-300">
-            Không có task nào khớp bộ lọc hiện tại.
+            {categoryTab === 'personal'
+              ? 'Chưa có việc cá nhân nào trong mục này.'
+              : 'Không có task nào khớp bộ lọc hiện tại.'}
           </p>
           <p className="text-xs text-slate-500">
-            Bạn có thể bấm &ldquo;Thêm Task / ĐRL&rdquo; hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.
+            {categoryTab === 'personal'
+              ? 'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân — vẫn có nhắc nhở Push & Email đúng hạn.'
+              : 'Bạn có thể bấm "Thêm Task / ĐRL" hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.'}
           </p>
+          {categoryTab === 'personal' && (
+            <button
+              type="button"
+              onClick={() => onAddTask('personal')}
+              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tạo việc cá nhân đầu tiên
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">

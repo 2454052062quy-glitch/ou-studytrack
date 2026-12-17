@@ -13,6 +13,7 @@ import {
 import type { TaskItem } from '../types/models';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatCountdown, formatReminderLabel } from '../lib/reminderLogic';
+import { getPersonalTag, getStudyCourseCode, isPersonalTask } from '../lib/taskCategory';
 
 interface TaskCardProps {
   task: TaskItem;
@@ -37,9 +38,14 @@ const SOURCE_BADGE: Record<TaskItem['source'], { label: string; cls: string }> =
     cls: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30',
   },
   manual: {
-    label: 'Cá nhân',
+    label: 'Tự tạo',
     cls: 'bg-slate-700/60 text-slate-300 ring-1 ring-slate-600/50',
   },
+};
+
+const PERSONAL_BADGE = {
+  label: 'Cá nhân',
+  cls: 'bg-teal-500/15 text-teal-300 ring-1 ring-teal-500/35',
 };
 
 export function TaskCard({
@@ -68,11 +74,14 @@ export function TaskCard({
     }
   };
 
-  const isExamOrQuiz = /\b(quiz|kiểm tra|kiem tra|thi|midterm|final|test|trắc nghiệm)\b/i.test(
-    task.title,
-  );
+  const personal = isPersonalTask(task);
+  const personalTag = personal ? getPersonalTag(task) : '';
+  const studyCourseCode = getStudyCourseCode(task);
+  const isExamOrQuiz =
+    !personal &&
+    /\b(quiz|kiểm tra|kiem tra|thi|midterm|final|test|trắc nghiệm)\b/i.test(task.title);
   const countdown = formatCountdown(task.dueAt, now);
-  const src = SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
+  const src = personal ? PERSONAL_BADGE : SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
 
   const urgencyBadgeCls = isDone
     ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
@@ -121,9 +130,14 @@ export function TaskCard({
             <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${src.cls}`}>
               {src.label}
             </span>
-            {task.courseCode && (
+            {personal && personalTag && personalTag !== 'Cá nhân' && (
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300">
+                {personalTag}
+              </span>
+            )}
+            {studyCourseCode && (
               <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-slate-800 text-slate-300">
-                {task.courseCode}
+                {studyCourseCode}
               </span>
             )}
             <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${urgencyBadgeCls}`}>

@@ -20,6 +20,11 @@ import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
 import { analyzeTodaySchedule, type TodaySessionWithStatus } from '../lib/dayStatus';
 import { buildEveningReport } from '../lib/eveningReport';
+import {
+  formatTaskContextLabel,
+  getTaskCategory,
+  type TaskCategory,
+} from '../lib/taskCategory';
 import { CompanionBanner } from '../components/CompanionBanner';
 import { TaskCard } from '../components/TaskCard';
 
@@ -30,7 +35,7 @@ interface DashboardPageProps {
   semesterKey: string;
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
-  onAddTask: () => void;
+  onAddTask: (defaultCategory?: TaskCategory) => void;
   onOpenImport: () => void;
   onGoSchedule: () => void;
   onGoTasks: () => void;
@@ -59,6 +64,7 @@ export function DashboardPage({
   onDeleteTask,
 }: DashboardPageProps) {
   const [showFinishedToday, setShowFinishedToday] = useState(false);
+  const [taskFilter, setTaskFilter] = useState<'all' | TaskCategory>('all');
   const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
   const defaultLmsUrl = `https://lms.ou.edu.vn/${shortSem}/`;
   const todayKey = toLocalDateKey(now);
@@ -70,6 +76,15 @@ export function DashboardPage({
   const incompleteTasks = activeTasks
     .filter((t) => t.status !== 'done')
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+
+  const studyIncompleteCount = incompleteTasks.filter(
+    (t) => getTaskCategory(t) === 'study',
+  ).length;
+  const personalIncompleteCount = incompleteTasks.length - studyIncompleteCount;
+  const visibleIncompleteTasks =
+    taskFilter === 'all'
+      ? incompleteTasks
+      : incompleteTasks.filter((t) => getTaskCategory(t) === taskFilter);
 
   const urgentTasks = incompleteTasks.filter((t) => {
     const diffHours = (new Date(t.dueAt).getTime() - now.getTime()) / 3600000;
@@ -211,11 +226,11 @@ export function DashboardPage({
           </button>
           <button
             type="button"
-            onClick={onAddTask}
+            onClick={() => onAddTask('study')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-900/30 transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Thêm Task / ĐRL
+            Thêm việc mới
           </button>
         </div>
       </div>
@@ -424,16 +439,19 @@ export function DashboardPage({
               Đã hoàn thành hôm nay ({eveningReport.doneToday.length} việc)
             </div>
             <ul className="space-y-1 text-xs text-slate-200 pl-5 list-disc">
-              {eveningReport.doneToday.map((t) => (
-                <li key={t.id}>
-                  <span className="font-medium">{t.title}</span>
-                  {t.courseCode && (
-                    <span className="ml-1.5 font-mono text-[11px] text-emerald-300/80">
-                      ({t.courseCode})
-                    </span>
-                  )}
-                </li>
-              ))}
+              {eveningReport.doneToday.map((t) => {
+                const ctx = formatTaskContextLabel(t);
+                return (
+                  <li key={t.id}>
+                    <span className="font-medium">{t.title}</span>
+                    {ctx && (
+                      <span className="ml-1.5 font-mono text-[11px] text-emerald-300/80">
+                        ({ctx})
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -498,10 +516,10 @@ export function DashboardPage({
 
       {/* Urgent & Upcoming Deadlines */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Clock className="w-4 h-4 text-amber-400" />
-            Deadline sắp tới & Tiến độ
+            Deadline sắp tới &amp; Công việc
           </h3>
           <button
             type="button"
@@ -512,15 +530,52 @@ export function DashboardPage({
           </button>
         </div>
 
-        {incompleteTasks.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', `Tất cả (${incompleteTasks.length})`],
+              ['study', `Học tập (${studyIncompleteCount})`],
+              ['personal', `Cá nhân (${personalIncompleteCount})`],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setTaskFilter(val)}
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                taskFilter === val
+                  ? val === 'personal'
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-sky-600 text-white'
+                  : 'bg-slate-900/80 text-slate-400 hover:text-slate-200 border border-slate-800'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {visibleIncompleteTasks.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2">
             <p className="text-sm text-slate-400">
-              Không có deadline nào đang chờ! Khi Google Apps Script đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.
+              {taskFilter === 'personal'
+                ? 'Chưa có việc cá nhân nào đang chờ.'
+                : 'Không có deadline nào đang chờ! Khi Google Apps Script đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
             </p>
+            {taskFilter === 'personal' && (
+              <button
+                type="button"
+                onClick={() => onAddTask('personal')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Thêm việc cá nhân
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
-            {incompleteTasks.slice(0, 6).map((task) => (
+            {visibleIncompleteTasks.slice(0, 6).map((task) => (
               <TaskCard
                 key={task.id}
                 task={task}

@@ -760,30 +760,65 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
     };
   }
 
-  const user = await getCurrentUser();
-  if (!user) {
-    return {
-      ok: true,
-      message: 'Đã lưu trên máy — hãy đăng nhập Cloud Sync để đồng bộ sang Apps Script.',
-    };
-  }
+  const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(label)), ms);
+      promise.then(
+        (val) => {
+          clearTimeout(timer);
+          resolve(val);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+      );
+    });
 
-  const current = await ensureDefaultSettings();
-  const { error } = await supabase.from('user_settings').upsert(
-    {
-      user_id: user.id,
-      lms_ics_url: trimmed,
-      campus_preset: current.campusPreset,
-      semester_key: current.semesterKey,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id' },
-  );
+  try {
+    const user = await withTimeout(
+      getCurrentUser(),
+      12_000,
+      'Kết nối Supabase quá lâu (mạng chậm hoặc bị chặn). Link đã lưu trên máy — thử bấm lại khi mạng ổn định hơn.',
+    );
+    if (!user) {
+      return {
+        ok: true,
+        message: 'Đã lưu trên máy — hãy đăng nhập Cloud Sync để đồng bộ sang Apps Script.',
+      };
+    }
 
-  if (error) {
+    const current = await ensureDefaultSettings();
+    const { error } = await withTimeout(
+      Promise.resolve(
+        supabase.from('user_settings').upsert(
+          {
+            user_id: user.id,
+            lms_ics_url: trimmed,
+            campus_preset: current.campusPreset,
+            semester_key: current.semesterKey,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' },
+        ),
+      ),
+      12_000,
+      'Lưu lên Cloud quá 12 giây (mạng yếu). Link đã được lưu tạm trên máy — thử lại bằng 4G hoặc Wi-Fi khác nhé.',
+    );
+
+    if (error) {
+      return {
+        ok: false,
+        message: `Lưu lên Supabase thất bại (${error.message}). Hãy chắc chắn đã chạy bảng user_settings trong schema.sql.`,
+      };
+    }
+  } catch (err) {
     return {
       ok: false,
-      message: `Lưu lên Supabase thất bại (${error.message}). Hãy chắc chắn đã chạy bảng user_settings trong schema.sql.`,
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Không thể kết nối Cloud (timeout). Link đã lưu trên máy — vui lòng thử lại.',
     };
   }
 

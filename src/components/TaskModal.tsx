@@ -1,11 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { GraduationCap, User, X } from 'lucide-react';
 import type { TaskItem, TaskPriority, TaskSource } from '../types/models';
 import { DEFAULT_REMINDER_OFFSETS, formatReminderLabel } from '../lib/reminderLogic';
 import { toDatetimeLocalValue } from '../lib/dateUtils';
+import {
+  encodePersonalCourseCode,
+  getPersonalTag,
+  getStudyCourseCode,
+  getTaskCategory,
+  PERSONAL_TAGS,
+  type TaskCategory,
+} from '../lib/taskCategory';
 
 interface TaskModalProps {
   initialTask?: TaskItem | null;
+  defaultCategory?: TaskCategory;
   defaultReminderOffsets: number[];
   courseOptions: string[];
   onSave: (payload: Omit<TaskItem, 'id' | 'updatedAt' | 'dirty'> & { id?: string }) => Promise<void>;
@@ -16,14 +25,23 @@ const REMINDER_CHOICES = [2880, 1440, 360, 120, 30, 15];
 
 export function TaskModal({
   initialTask,
+  defaultCategory = 'study',
   defaultReminderOffsets,
   courseOptions,
   onSave,
   onClose,
 }: TaskModalProps) {
+  const [category, setCategory] = useState<TaskCategory>(
+    initialTask ? getTaskCategory(initialTask) : defaultCategory,
+  );
+  const [personalTag, setPersonalTag] = useState<string>(
+    initialTask ? getPersonalTag(initialTask) || 'Cá nhân' : 'Cá nhân',
+  );
   const [title, setTitle] = useState(initialTask?.title ?? '');
   const [source, setSource] = useState<TaskSource>(initialTask?.source ?? 'manual');
-  const [courseCode, setCourseCode] = useState(initialTask?.courseCode ?? '');
+  const [courseCode, setCourseCode] = useState(
+    initialTask ? getStudyCourseCode(initialTask) : '',
+  );
   const [dueLocal, setDueLocal] = useState(
     toDatetimeLocalValue(initialTask?.dueAt),
   );
@@ -60,13 +78,16 @@ export function TaskModal({
       const status =
         progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo';
 
+      const isPersonal = category === 'personal';
       await onSave({
         id: initialTask?.id,
         externalId: initialTask?.externalId ?? null,
         title: title.trim(),
         description: description.trim(),
-        courseCode: courseCode.trim().toUpperCase(),
-        source,
+        courseCode: isPersonal
+          ? encodePersonalCourseCode(personalTag)
+          : courseCode.trim().toUpperCase(),
+        source: isPersonal ? 'manual' : source,
         status,
         progress,
         priority,
@@ -88,7 +109,11 @@ export function TaskModal({
       <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800">
           <h2 className="text-base font-bold text-white">
-            {initialTask ? 'Chỉnh sửa Task / Deadline' : 'Thêm Task / Lịch ĐRL mới'}
+            {initialTask
+              ? 'Chỉnh sửa công việc'
+              : category === 'personal'
+                ? 'Thêm việc cá nhân mới'
+                : 'Thêm Task học tập / ĐRL'}
           </h2>
           <button
             type="button"
@@ -100,6 +125,34 @@ export function TaskModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Category Switch: Study vs Personal */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setCategory('study')}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                category === 'study'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              Học tập
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategory('personal')}
+              className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                category === 'personal'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <User className="w-4 h-4" />
+              Cá nhân
+            </button>
+          </div>
+
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">
               Tiêu đề *
@@ -109,52 +162,83 @@ export function TaskModal({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="VD: Nộp bài tập chương 3 / Mở cổng đăng ký ĐRL Hội thảo AI"
+              placeholder={
+                category === 'personal'
+                  ? 'VD: Đóng tiền trọ / Đi khám răng / Tập thể dục 45 phút'
+                  : 'VD: Nộp bài tập chương 3 / Mở cổng đăng ký ĐRL Hội thảo AI'
+              }
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Phân loại nguồn
-              </label>
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value as TaskSource)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-              >
-                <option value="manual">Cá nhân / Học tập</option>
-                <option value="drl">Điểm rèn luyện (ĐRL)</option>
-                <option value="lms">LMS OU</option>
-                <option value="mail">Mail trường</option>
-              </select>
-            </div>
+          {category === 'study' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Phân loại nguồn
+                </label>
+                <select
+                  value={source}
+                  onChange={(e) => setSource(e.target.value as TaskSource)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                >
+                  <option value="manual">Tự tạo (Học tập)</option>
+                  <option value="drl">Điểm rèn luyện (ĐRL)</option>
+                  <option value="lms">LMS OU</option>
+                  <option value="mail">Mail trường</option>
+                </select>
+              </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Mã môn (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  list="course-codes-list"
+                  value={courseCode}
+                  onChange={(e) => setCourseCode(e.target.value)}
+                  placeholder="VD: ITEC2303"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                />
+                <datalist id="course-codes-list">
+                  {courseOptions.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+          ) : (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Mã môn (tùy chọn)
+                Nhóm việc cá nhân
               </label>
-              <input
-                type="text"
-                list="course-codes-list"
-                value={courseCode}
-                onChange={(e) => setCourseCode(e.target.value)}
-                placeholder="VD: ITEC2303"
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-              />
-              <datalist id="course-codes-list">
-                {courseOptions.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
+              <div className="flex flex-wrap gap-1.5">
+                {PERSONAL_TAGS.map((tag) => {
+                  const active = personalTag === tag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setPersonalTag(tag)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/50'
+                          : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Hạn chót / Giờ mở đăng ký *
+                {category === 'personal' ? 'Hạn chót / Giờ hẹn *' : 'Hạn chót / Giờ mở đăng ký *'}
               </label>
               <input
                 type="datetime-local"
@@ -224,13 +308,15 @@ export function TaskModal({
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Link đính kèm (LMS / Form đăng ký ĐRL)
+              {category === 'personal'
+                ? 'Link đính kèm (tùy chọn)'
+                : 'Link đính kèm (LMS / Form đăng ký ĐRL)'}
             </label>
             <input
               type="url"
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="https://lms.ou.edu.vn/..."
+              placeholder={category === 'personal' ? 'https://...' : 'https://lms.ou.edu.vn/...'}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
@@ -243,7 +329,11 @@ export function TaskModal({
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Yêu cầu bài tập, link nhóm, lưu ý của giảng viên..."
+              placeholder={
+                category === 'personal'
+                  ? 'Địa chỉ, danh sách cần mua, ghi chú cá nhân...'
+                  : 'Yêu cầu bài tập, link nhóm, lưu ý của giảng viên...'
+              }
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
@@ -259,9 +349,19 @@ export function TaskModal({
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+              className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
+                category === 'personal'
+                  ? 'bg-teal-600 hover:bg-teal-500'
+                  : 'bg-sky-600 hover:bg-sky-500'
+              }`}
             >
-              {saving ? 'Đang lưu...' : initialTask ? 'Lưu thay đổi' : 'Tạo Task'}
+              {saving
+                ? 'Đang lưu...'
+                : initialTask
+                  ? 'Lưu thay đổi'
+                  : category === 'personal'
+                    ? 'Tạo việc cá nhân'
+                    : 'Tạo Task'}
             </button>
           </div>
         </form>

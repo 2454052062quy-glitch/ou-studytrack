@@ -1,5 +1,6 @@
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
+import { formatTaskContextLabel } from './taskCategory';
 
 export interface EveningReportData {
   todayKey: string;
@@ -57,7 +58,8 @@ export function buildEveningReportEmailHtml(params: {
   if (doneToday.length > 0) {
     html += `<div style="padding:12px 14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:6px;">✅ Việc đã hoàn thành hôm nay (${doneToday.length})</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#064e3b;">`;
     for (const item of doneToday) {
-      html += `<li>${escapeHtml(item.title)}${item.courseCode ? ` (${escapeHtml(item.courseCode)})` : ''}</li>`;
+      const ctxLabel = formatTaskContextLabel(item);
+      html += `<li>${escapeHtml(item.title)}${ctxLabel ? ` (${escapeHtml(ctxLabel)})` : ''}</li>`;
     }
     html += '</ul></div>';
   }
