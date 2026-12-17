@@ -159,27 +159,27 @@ export function TasksPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {activeTasks.length > 0 && (
             <button
               type="button"
               onClick={handleExportTasks}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               Xuất .ics
             </button>
           )}
           <button
             type="button"
             onClick={() => onAddTask(categoryTab === 'personal' ? 'personal' : 'study')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer ${
               categoryTab === 'personal'
                 ? 'bg-teal-600 hover:bg-teal-500'
                 : 'bg-sky-600 hover:bg-sky-500'
             }`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             {categoryTab === 'personal' ? 'Thêm việc cá nhân' : 'Thêm Task / ĐRL'}
           </button>
         </div>
@@ -258,8 +258,8 @@ export function TasksPage({
             onChange={(e) => setSearch(e.target.value)}
             placeholder={
               categoryTab === 'personal'
-                ? 'Tìm việc cá nhân, nhóm (Sức khỏe, Tài chính, Việc nhà)...'
-                : 'Tìm theo tên bài tập, mã môn (VD: ITEC2303), ĐRL, việc cá nhân...'
+                ? 'Tìm việc cá nhân, Sức khỏe, Tài chính...'
+                : 'Tìm bài tập, mã môn (ITEC2303), ĐRL...'
             }
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
           />

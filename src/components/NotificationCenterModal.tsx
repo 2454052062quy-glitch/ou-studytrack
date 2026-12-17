@@ -83,11 +83,12 @@ export function NotificationCenterModal({
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
           <div className="flex items-center gap-2 min-w-0">
             <Bell className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="text-sm sm:text-base font-bold text-white truncate">
-              Trung tâm thông báo
+            <h2 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
+              <span className="sm:hidden">Thông báo</span>
+              <span className="hidden sm:inline">Trung tâm thông báo</span>
             </h2>
             {unreadCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40 shrink-0">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40 shrink-0 whitespace-nowrap">
                 {unreadCount} mới
               </span>
             )}

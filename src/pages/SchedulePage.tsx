@@ -668,22 +668,27 @@ export function SchedulePage({
         <div className="space-y-3">
           {/* Week Banner + Legend */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => shiftWeek(-1)}
-                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer shrink-0"
                 aria-label="Tuần trước"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <div className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm font-bold text-white">
-                Tuần [từ {weekStartFull} đến {weekEndFull}]
+              <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs sm:text-sm font-bold text-white whitespace-nowrap">
+                <span className="sm:hidden">
+                  {weekInfo.days[0].shortDate} – {weekEndFull}
+                </span>
+                <span className="hidden sm:inline">
+                  Tuần [từ {weekStartFull} đến {weekEndFull}]
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => shiftWeek(1)}
-                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer shrink-0"
                 aria-label="Tuần sau"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -691,7 +696,7 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={() => setAnchorDate(new Date())}
-                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-sky-400 hover:bg-sky-500/10 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-sky-400 hover:bg-sky-500/10 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Hôm nay
               </button>
@@ -760,10 +765,10 @@ export function SchedulePage({
 
           {/* OU Timetable Grid Table */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
-            <table className="w-full min-w-[1040px] border-collapse table-fixed text-xs">
+            <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
-                  <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
+                  <th className="w-12 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
                     <button
                       type="button"
                       onClick={() => shiftWeek(-1)}
@@ -788,7 +793,7 @@ export function SchedulePage({
                       </div>
                     </th>
                   ))}
-                  <th className="w-14 py-2.5 px-1 text-center font-bold text-slate-400">
+                  <th className="w-12 py-2.5 px-1 text-center font-bold text-slate-400">
                     <button
                       type="button"
                       onClick={() => shiftWeek(1)}

@@ -552,15 +552,15 @@ export function DashboardPage({
 
       {/* Urgent & Upcoming Deadlines */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <Clock className="w-4 h-4 text-amber-400" />
-            Deadline sắp tới &amp; Công việc
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate">Deadline sắp tới &amp; Công việc</span>
           </h3>
           <button
             type="button"
             onClick={onGoTasks}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0"
           >
             Xem tất cả ({activeTasks.length}) →
           </button>

@@ -197,8 +197,8 @@ export function TaskCard({
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-xs text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mb-2">
+                  <span className="text-xs text-slate-400 whitespace-nowrap">
                     Tiến độ: <strong className="text-sky-300">{draftProgress}%</strong>
                   </span>
                   <div className="flex items-center gap-1">
@@ -210,7 +210,7 @@ export function TaskCard({
                           setDraftProgress(val);
                           onProgressChange(task.id, val);
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
                           draftProgress === val
                             ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/40'
                             : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'

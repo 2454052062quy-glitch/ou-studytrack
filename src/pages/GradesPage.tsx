@@ -540,14 +540,21 @@ export function GradesPage({
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                className={`flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                   subTab === id
                     ? 'bg-sky-600 text-white shadow'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                {id === 'stats' ? (
+                  <>
+                    <span className="sm:hidden">Thống kê</span>
+                    <span className="hidden sm:inline">{label}</span>
+                  </>
+                ) : (
+                  label
+                )}
               </button>
             ))}
           </div>
@@ -1154,7 +1161,7 @@ export function GradesPage({
                           className="p-3.5 sm:p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3"
                         >
                           {/* Row 1: Course info + Credits stepper + Live Grade Result */}
-                          <div className="flex flex-wrap items-start justify-between gap-2.5">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
                             <div className="min-w-0 flex-1">
                               {item.isCustom ? (
                                 <input
@@ -1164,7 +1171,7 @@ export function GradesPage({
                                     updateItem({ courseName: e.target.value })
                                   }
                                   placeholder="Tên môn học..."
-                                  className="w-full max-w-xs px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                                  className="w-full sm:max-w-xs px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                                 />
                               ) : (
                                 <div className="text-sm font-bold text-white leading-snug">
@@ -1325,9 +1332,9 @@ export function GradesPage({
 
                           {/* Row 3: QT Score + Predicted Final Exam Score inputs */}
                           <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                                Điểm Quá trình ({item.processWeight}%)
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-medium text-slate-400 mb-1 whitespace-nowrap truncate">
+                                Quá trình ({item.processWeight}%)
                               </label>
                               <input
                                 type="text"
@@ -1343,9 +1350,9 @@ export function GradesPage({
                               />
                             </div>
 
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                                Dự đoán Cuối kỳ ({finalWeight}%)
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-medium text-slate-400 mb-1 whitespace-nowrap truncate">
+                                Cuối kỳ ({finalWeight}%)
                               </label>
                               <input
                                 type="text"

@@ -64,17 +64,19 @@ export function CampusWeatherCard({
             </div>
 
             {insight ? (
-              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 mt-0.5">
-                <span className="text-lg font-extrabold text-white font-mono">
-                  {insight.forecast.current.temp}°C
-                </span>
-                <span className="text-xs font-medium text-slate-300">
-                  {insight.forecast.current.conditionLabel}
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  • Cảm giác {insight.forecast.current.apparentTemp}°C • Gió{' '}
+              <div className="mt-0.5 space-y-0.5">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-lg font-extrabold text-white font-mono">
+                    {insight.forecast.current.temp}°C
+                  </span>
+                  <span className="text-xs font-medium text-slate-300">
+                    {insight.forecast.current.conditionLabel}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Cảm giác {insight.forecast.current.apparentTemp}°C • Gió{' '}
                   {insight.forecast.current.windKmh} km/h
-                </span>
+                </div>
               </div>
             ) : (
               <div className="text-xs text-slate-400 mt-0.5">
@@ -159,8 +161,8 @@ export function CampusWeatherCard({
                 key={pt.isoHour}
                 className={`p-2 rounded-xl border text-center space-y-1 ${
                   rainy
-                    ? 'bg-sky-500/12 border-sky-500/35'
-                    : 'bg-slate-950/80 border-slate-800/80'
+                    ? 'bg-sky-500/15 border-sky-500/35'
+                    : 'bg-slate-950 border-slate-800'
                 }`}
               >
                 <div className="text-[10.5px] font-mono text-slate-400">

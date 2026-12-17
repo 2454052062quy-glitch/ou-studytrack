@@ -106,8 +106,8 @@ export function TaskModal({
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl safe-bottom">
-        <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800">
+      <div className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between px-5 py-3.5 bg-slate-900 border-b border-slate-800">
           <h2 className="text-base font-bold text-white">
             {initialTask
               ? 'Chỉnh sửa công việc'
@@ -124,7 +124,8 @@ export function TaskModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Category Switch: Study vs Personal */}
           <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
             <button
@@ -338,18 +339,20 @@ export function TaskModal({
             />
           </div>
 
-          <div className="flex justify-end gap-2.5 pt-2">
+          </div>
+
+          <div className="shrink-0 flex justify-end gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+              className="px-4 py-2 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
+              className={`px-5 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
                 category === 'personal'
                   ? 'bg-teal-600 hover:bg-teal-500'
                   : 'bg-sky-600 hover:bg-sky-500'

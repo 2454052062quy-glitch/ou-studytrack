@@ -438,7 +438,7 @@ export function SettingsPage({
           <Sun className="w-5 h-5 text-amber-400" />
           <h3 className="text-base font-bold text-white">Giao diện hiển thị (Sáng / Tối)</h3>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
           {(
             [
               ['light', 'Sáng', 'Nền trắng sắc nét', Sun],
@@ -452,17 +452,17 @@ export function SettingsPage({
                 key={mode}
                 type="button"
                 onClick={() => void onUpdateSettings({ theme: mode })}
-                className={`text-left p-2.5 sm:p-3 rounded-xl border transition cursor-pointer ${
+                className={`text-left p-2 sm:p-3 rounded-xl border transition cursor-pointer min-w-0 ${
                   active
                     ? 'bg-sky-500/15 border-sky-500/50 text-white'
                     : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                 }`}
               >
-                <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold whitespace-nowrap">
+                <div className="flex items-center gap-1 sm:gap-2 text-[11.5px] sm:text-sm font-semibold whitespace-nowrap">
                   <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
                   <span>{label}</span>
                 </div>
-                <div className="text-[10.5px] sm:text-[11px] text-slate-400 mt-1 leading-snug">{desc}</div>
+                <div className="text-[10px] sm:text-[11px] text-slate-400 mt-1 leading-snug">{desc}</div>
               </button>
             );
           })}
@@ -475,9 +475,9 @@ export function SettingsPage({
       {/* 1. Campus Time Preset (Multi-Campus Support) */}
       <section className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Clock className="w-5 h-5 text-sky-400" />
-            <div>
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <Clock className="w-5 h-5 text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="min-w-0">
               <h3 className="text-base font-bold text-white">
                 Khung giờ tiết học theo cơ sở (OU)
               </h3>

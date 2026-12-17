@@ -577,7 +577,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                   type="text"
                   value={cfg.companionName}
                   onChange={(e) => updateCfg({ companionName: e.target.value })}
-                  placeholder="Ví dụ: Hanni, Gojo, Người yêu..."
+                  placeholder="VD: Hanni, Gojo, Người yêu..."
                   className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500"
                 />
               </div>

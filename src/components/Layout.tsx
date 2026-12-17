@@ -215,41 +215,48 @@ export function Layout({
               <h1 className="font-bold text-base tracking-tight text-white truncate">
                 OU StudyTrack
               </h1>
-              <p className="text-xs text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate">
                 {refreshingApp ? 'Đang làm mới...' : 'TKB • LMS • GPA • ĐRL'}
               </p>
             </div>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              title="Trung tâm thông báo (Deadline, Lịch học & Thời tiết)"
-              aria-label="Mở trung tâm thông báo"
-              className="relative p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
-            >
-              <Bell className="w-4 h-4 text-sky-400" />
-              {unreadNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              title={effectiveTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-              aria-label="Đổi giao diện Sáng / Tối"
-              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
-            >
-              {effectiveTheme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-indigo-400" />
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={effectiveTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+            aria-label="Đổi giao diện Sáng / Tối"
+            className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
+          >
+            {effectiveTheme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-indigo-400" />
+            )}
+          </button>
+        </div>
+
+        {/* Desktop Notification Center Quick Trigger */}
+        <div className="px-3 pt-3">
+          <button
+            type="button"
+            onClick={onOpenNotifications}
+            title="Trung tâm thông báo (Deadline, Lịch học & Thời tiết)"
+            aria-label="Mở trung tâm thông báo"
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium bg-slate-950/70 hover:bg-slate-800/70 text-slate-200 border border-slate-800 transition cursor-pointer"
+          >
+            <span className="flex items-center gap-3">
+              <Bell className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>Thông báo</span>
+            </span>
+            {unreadNotifCount > 0 ? (
+              <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white">
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-500">Trống</span>
+            )}
+          </button>
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -420,8 +427,8 @@ export function Layout({
         </div>
       </header>
 
-      {/* Main Content (NO z-index here so modals rendered inside pages never get trapped under header/nav!) */}
-      <main className="flex-1 md:pl-64 pb-24 md:pb-8">
+      {/* Main Content (min-w-0 prevents wide tables from stretching flex layout on 1024px Mac; NO z-index so modals never trap!) */}
+      <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">{children}</div>
       </main>
 

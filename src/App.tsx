@@ -129,6 +129,7 @@ export function App() {
       try {
         const nextUrl = nextTab === 'dashboard' ? '/' : `/?tab=${nextTab}`;
         window.history.pushState({ ouTab: nextTab }, '', nextUrl);
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       } catch {
         // Ignore History API restrictions in sandboxed iframes
       }
