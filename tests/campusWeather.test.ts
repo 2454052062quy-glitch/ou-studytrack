@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeCampusWeatherAndCommute,
   buildCampusTrafficMapsUrl,
+  buildReturnHomeTrafficMapsUrl,
+  determineSmartCommuteDirection,
   parseOpenMeteoResponse,
   resolveActiveCampusLocation,
 } from '../src/lib/campusWeather';
@@ -115,5 +117,41 @@ describe('campusWeather (Campus Coordinates, Open-Meteo Forecast & Commute Advis
 
     expect(insight.hasInPersonClassToday).toBe(false);
     expect(insight.advisories.some((a) => a.kind === 'commute')).toBe(false);
+  });
+
+  it('auto-switches traffic direction to return home during/after class and handles missing home address', () => {
+    const session = makeSession({
+      startAt: '2026-12-17T13:00:00+07:00',
+      endAt: '2026-12-17T17:30:00+07:00',
+    });
+    const campus = resolveActiveCampusLocation({ campusPreset: 'nha_be' });
+
+    // Before class -> to_campus
+    expect(
+      determineSmartCommuteDirection([session], new Date('2026-12-17T11:30:00+07:00')),
+    ).toBe('to_campus');
+
+    // During class / right after dismissal -> to_home
+    expect(
+      determineSmartCommuteDirection([session], new Date('2026-12-17T17:15:00+07:00')),
+    ).toBe('to_home');
+    expect(
+      determineSmartCommuteDirection([session], new Date('2026-12-17T18:10:00+07:00')),
+    ).toBe('to_home');
+
+    // With saved home area -> routes to home with traffic layer
+    const withHome = buildReturnHomeTrafficMapsUrl(campus, 'Ngã tư Hàng Xanh, TP.HCM', true);
+    expect(withHome).toContain('destination=Ng%C3%A3');
+    expect(withHome).toContain('layer=t');
+
+    // Previewing return trip from home before class -> includes campus origin
+    const previewReturn = buildReturnHomeTrafficMapsUrl(campus, 'Quận 7, TP.HCM', false);
+    expect(previewReturn).toContain('origin=');
+    expect(previewReturn).toContain('destination=Qu%E1%BA%ADn');
+
+    // Without saved home area -> opens live traffic map centered on campus
+    const noHome = buildReturnHomeTrafficMapsUrl(campus, '', true);
+    expect(noHome).toContain(`@${campus.lat},${campus.lon}`);
+    expect(noHome).toContain('!5m1!1e1');
   });
 });

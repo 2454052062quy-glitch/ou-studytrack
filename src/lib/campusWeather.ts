@@ -53,6 +53,8 @@ export interface WeatherCommuteAdvisory {
   badge: string;
 }
 
+export type CommuteDirection = 'to_campus' | 'to_home';
+
 export interface CampusWeatherInsight {
   campus: CampusLocation;
   forecast: CampusWeatherForecast;
@@ -60,6 +62,11 @@ export interface CampusWeatherInsight {
   tomorrowSummary: string | null;
   hourlyPreview: (HourlyWeatherPoint & { iconKind: WeatherIconKind })[];
   hasInPersonClassToday: boolean;
+  recommendedDirection: CommuteDirection;
+  hasSavedHomeAddress: boolean;
+  toCampusUrl: string;
+  toHomeUrl: string;
+  aroundCampusTrafficUrl: string;
   trafficUrl: string;
   pushSummaryTitle: string;
   pushSummaryBody: string;
@@ -222,10 +229,105 @@ export function resolveActiveCampusLocation(params: {
   return KNOWN_CAMPUS_LOCATIONS.nha_be;
 }
 
+const HOME_ADDRESS_STORAGE_KEY = 'ou-track-home-address-v1';
+type HomeAddressListener = (address: string) => void;
+const homeAddressListeners = new Set<HomeAddressListener>();
+let homeStorageBound = false;
+
+export function loadHomeAddress(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(HOME_ADDRESS_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveHomeAddress(rawAddress: string): string {
+  const clean = rawAddress.trim().slice(0, 140);
+  if (typeof window !== 'undefined') {
+    try {
+      if (clean) window.localStorage.setItem(HOME_ADDRESS_STORAGE_KEY, clean);
+      else window.localStorage.removeItem(HOME_ADDRESS_STORAGE_KEY);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  for (const fn of homeAddressListeners) fn(clean);
+  return clean;
+}
+
+export function subscribeHomeAddress(fn: HomeAddressListener): () => void {
+  if (typeof window !== 'undefined' && !homeStorageBound) {
+    homeStorageBound = true;
+    window.addEventListener('storage', (ev) => {
+      if (ev.key !== HOME_ADDRESS_STORAGE_KEY) return;
+      const latest = loadHomeAddress();
+      for (const listener of homeAddressListeners) listener(latest);
+    });
+  }
+  homeAddressListeners.add(fn);
+  return () => {
+    homeAddressListeners.delete(fn);
+  };
+}
+
 export function buildCampusTrafficMapsUrl(campus: CampusLocation): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
     campus.mapsQuery,
   )}&travelmode=driving&layer=t`;
+}
+
+/**
+ * Opens Google Maps centered directly on the OU campus with the live Traffic layer turned ON.
+ * Useful when the student hasn't saved a home address yet and wants to inspect nearby red roads.
+ */
+export function buildAroundCampusTrafficMapsUrl(campus: CampusLocation): string {
+  return `https://www.google.com/maps/@${campus.lat},${campus.lon},15z/data=!5m1!1e1`;
+}
+
+/**
+ * Builds the return-home Google Maps Traffic URL:
+ * - If homeAddress is set and student is currently at/leaving school, uses GPS current location -> home.
+ * - If previewing return trip before arriving at school, uses campus -> home.
+ * - If homeAddress is not set, opens live traffic layer around the campus.
+ */
+export function buildReturnHomeTrafficMapsUrl(
+  campus: CampusLocation,
+  homeAddress?: string,
+  useCurrentAsOrigin = true,
+): string {
+  const cleanHome = (homeAddress ?? '').trim();
+  if (!cleanHome) {
+    return buildAroundCampusTrafficMapsUrl(campus);
+  }
+  const dest = encodeURIComponent(cleanHome);
+  if (useCurrentAsOrigin) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving&layer=t`;
+  }
+  const origin = encodeURIComponent(campus.mapsQuery);
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}&travelmode=driving&layer=t`;
+}
+
+/**
+ * Automatically switches between 'to_campus' (before class) and 'to_home'
+ * (once class has started through 90 minutes after the last in-person class ends).
+ */
+export function determineSmartCommuteDirection(
+  todayInPersonSessions: ClassSession[],
+  now: Date = new Date(),
+): CommuteDirection {
+  if (todayInPersonSessions.length === 0) return 'to_campus';
+  const sorted = [...todayInPersonSessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const firstStartMs = new Date(sorted[0].startAt).getTime();
+  const lastEndMs = Math.max(...sorted.map((s) => new Date(s.endAt).getTime()));
+  const nowMs = now.getTime();
+  if (Number.isNaN(firstStartMs) || Number.isNaN(lastEndMs)) return 'to_campus';
+
+  if (nowMs >= firstStartMs && nowMs <= lastEndMs + 90 * 60_000) {
+    return 'to_home';
+  }
+  return 'to_campus';
 }
 
 export function decodeWmoWeather(code: number): {
@@ -413,9 +515,11 @@ export function analyzeCampusWeatherAndCommute(params: {
   campus: CampusLocation;
   forecast: CampusWeatherForecast;
   sessions: ClassSession[];
+  homeAddress?: string;
   now?: Date;
 }): CampusWeatherInsight {
-  const { campus, forecast, sessions, now = new Date() } = params;
+  const { campus, forecast, sessions, homeAddress = '', now = new Date() } = params;
+  const cleanHome = homeAddress.trim();
   const todayKey = toLocalDateKey(now);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const tomorrowKey = toLocalDateKey(tomorrow);
@@ -424,6 +528,16 @@ export function analyzeCampusWeatherAndCommute(params: {
   const todayInPerson = sessions
     .filter((s) => !s.deletedAt && s.date === todayKey && !s.isOnline)
     .sort((a, b) => a.startAt.localeCompare(b.startAt));
+
+  const recommendedDirection = determineSmartCommuteDirection(todayInPerson, now);
+  const toCampusUrl = buildCampusTrafficMapsUrl(campus);
+  const aroundCampusTrafficUrl = buildAroundCampusTrafficMapsUrl(campus);
+  const toHomeUrl = buildReturnHomeTrafficMapsUrl(
+    campus,
+    cleanHome,
+    recommendedDirection === 'to_home',
+  );
+  const trafficUrl = recommendedDirection === 'to_home' ? toHomeUrl : toCampusUrl;
 
   const tomorrowInPerson = sessions
     .filter((s) => !s.deletedAt && s.date === tomorrowKey && !s.isOnline)
@@ -532,15 +646,22 @@ export function analyzeCampusWeatherAndCommute(params: {
   // 4. Smart Commute & Rush-Hour Alert (only when student has in-person class today)
   if (todayInPerson.length > 0 && (hasRushHourCommute || hasRainAlert)) {
     const rainPlusRush = hasRainAlert && hasRushHourCommute;
+    const isGoingHome = recommendedDirection === 'to_home';
     advisories.push({
-      id: `commute-${todayKey}-${campus.id}`,
+      id: `commute-${todayKey}-${campus.id}-${recommendedDirection}`,
       kind: 'commute',
       severity: rainPlusRush ? 'alert' : 'info',
-      badge: rainPlusRush ? 'Dễ kẹt nặng' : 'Giờ cao điểm',
-      title: rainPlusRush
-        ? `Mưa trùng giờ cao điểm — đi sớm 20–25 phút tới ${campus.shortName}`
-        : `Đi học giờ cao điểm (${campus.shortName}) — nên đi sớm 10–15 phút`,
-      detail: `${campus.rushNote} Bấm "Xem kẹt xe" để mở Google Maps kiểm tra tuyến đỏ trước khi xuất phát.`,
+      badge: rainPlusRush ? 'Dễ kẹt nặng' : isGoingHome ? 'Giờ tan tầm' : 'Giờ cao điểm',
+      title: isGoingHome
+        ? rainPlusRush
+          ? `Mưa trùng giờ tan tầm từ ${campus.shortName} — kiểm tra đường về tránh kẹt!`
+          : `Chiều về nhà giờ cao điểm (${campus.shortName}) — xem đường né kẹt trước khi đi`
+        : rainPlusRush
+          ? `Mưa trùng giờ cao điểm — đi sớm 20–25 phút tới ${campus.shortName}`
+          : `Đi học giờ cao điểm (${campus.shortName}) — nên đi sớm 10–15 phút`,
+      detail: `${campus.rushNote} Bấm "${
+        isGoingHome ? (cleanHome ? 'Đường về nhà' : 'Kẹt xe quanh trường') : 'Tới trường'
+      }" để xem tuyến đỏ trực tiếp trên Google Maps.`,
     });
   }
 
@@ -593,7 +714,12 @@ export function analyzeCampusWeatherAndCommute(params: {
     tomorrowSummary,
     hourlyPreview,
     hasInPersonClassToday: todayInPerson.length > 0,
-    trafficUrl: buildCampusTrafficMapsUrl(campus),
+    recommendedDirection,
+    hasSavedHomeAddress: Boolean(cleanHome),
+    toCampusUrl,
+    toHomeUrl,
+    aroundCampusTrafficUrl,
+    trafficUrl,
     pushSummaryTitle,
     pushSummaryBody,
   };

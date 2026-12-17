@@ -64,6 +64,12 @@ export function buildInAppNotifications(params: {
 
   // 1. Campus Weather & Commute advisories (Rain / Heat / Cold / Rush-hour)
   if (weather) {
+    const mapActionLabel =
+      weather.recommendedDirection === 'to_home'
+        ? weather.hasSavedHomeAddress
+          ? 'Đường về nhà'
+          : 'Kẹt xe quanh trường'
+        : 'Kẹt xe tới trường';
     for (const adv of weather.advisories) {
       items.push({
         id: adv.id,
@@ -75,7 +81,7 @@ export function buildInAppNotifications(params: {
         actionTab: 'dashboard',
         actionLabel: 'Xem thời tiết',
         externalUrl: adv.kind === 'commute' || adv.kind === 'rain' ? weather.trafficUrl : undefined,
-        externalLabel: adv.kind === 'commute' || adv.kind === 'rain' ? 'Xem kẹt xe' : undefined,
+        externalLabel: adv.kind === 'commute' || adv.kind === 'rain' ? mapActionLabel : undefined,
         sortWeight: adv.severity === 'alert' ? 10 : adv.severity === 'warn' ? 25 : 55,
       });
     }

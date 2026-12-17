@@ -26,7 +26,6 @@ import {
   type TaskCategory,
 } from '../lib/taskCategory';
 import {
-  buildCampusTrafficMapsUrl,
   type CampusLocation,
   type CampusWeatherInsight,
 } from '../lib/campusWeather';
@@ -42,6 +41,8 @@ interface DashboardPageProps {
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
   activeCampus: CampusLocation;
+  homeAddress: string;
+  onSaveHomeAddress: (address: string) => void;
   weatherInsight: CampusWeatherInsight | null;
   weatherLoading: boolean;
   onRefreshWeather: () => void;
@@ -64,6 +65,8 @@ export function DashboardPage({
   courseLinks,
   lastSyncedAt,
   activeCampus,
+  homeAddress,
+  onSaveHomeAddress,
   weatherInsight,
   weatherLoading,
   onRefreshWeather,
@@ -314,12 +317,13 @@ export function DashboardPage({
         </div>
       </div>
 
-      {/* Campus Weather & Commute Advisory Card (0đ Open-Meteo + 1-tap Google Maps Traffic) */}
+      {/* Campus Weather & Commute Advisory Card (0đ Open-Meteo + 2-way Google Maps Traffic) */}
       <CampusWeatherCard
         insight={weatherInsight}
         loading={weatherLoading}
-        campusNameFallback={activeCampus.shortName}
-        trafficUrlFallback={buildCampusTrafficMapsUrl(activeCampus)}
+        activeCampus={activeCampus}
+        homeAddress={homeAddress}
+        onSaveHomeAddress={onSaveHomeAddress}
         onRefresh={onRefreshWeather}
       />
 

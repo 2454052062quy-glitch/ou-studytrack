@@ -40,8 +40,11 @@ import type { TaskCategory } from './lib/taskCategory';
 import {
   analyzeCampusWeatherAndCommute,
   fetchCampusWeather,
+  loadHomeAddress,
   readCachedCampusWeather,
   resolveActiveCampusLocation,
+  saveHomeAddress,
+  subscribeHomeAddress,
   type CampusWeatherForecast,
 } from './lib/campusWeather';
 import {
@@ -95,6 +98,7 @@ export function App() {
   );
   const [weatherForecast, setWeatherForecast] = useState<CampusWeatherForecast | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
+  const [homeAddress, setHomeAddress] = useState<string>(() => loadHomeAddress());
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
@@ -316,15 +320,33 @@ export function App() {
     void loadWeather(false);
   }, [loadWeather]);
 
+  useEffect(() => {
+    return subscribeHomeAddress((next) => setHomeAddress(next));
+  }, []);
+
+  const handleSaveHomeAddress = useCallback(
+    (addr: string) => {
+      const saved = saveHomeAddress(addr);
+      setHomeAddress(saved);
+      showToast(
+        saved
+          ? `Đã lưu khu vực nhà "${saved}" cục bộ trên máy này!`
+          : 'Đã xóa khu vực nhà đã lưu.',
+      );
+    },
+    [showToast],
+  );
+
   const weatherInsight = useMemo(() => {
     if (!weatherForecast || weatherForecast.campusId !== activeCampus.id) return null;
     return analyzeCampusWeatherAndCommute({
       campus: activeCampus,
       forecast: weatherForecast,
       sessions,
+      homeAddress,
       now,
     });
-  }, [weatherForecast, activeCampus, sessions, now]);
+  }, [weatherForecast, activeCampus, sessions, homeAddress, now]);
 
   const inAppNotifications = useMemo(
     () =>
@@ -563,6 +585,8 @@ export function App() {
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
             activeCampus={activeCampus}
+            homeAddress={homeAddress}
+            onSaveHomeAddress={handleSaveHomeAddress}
             weatherInsight={weatherInsight}
             weatherLoading={weatherLoading}
             onRefreshWeather={() => void loadWeather(true)}
