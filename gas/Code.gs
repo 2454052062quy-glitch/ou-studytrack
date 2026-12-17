@@ -107,6 +107,16 @@ function runScheduledSync() {
     Logger.log('Evening briefing error: ' + err.stack);
   }
 
+  try {
+    var weatherStats = checkPreClassWeatherAlerts_(cfg, false);
+    if (weatherStats.sent > 0) {
+      summaryParts.push('Thời tiết đi học: ' + weatherStats.sent);
+      detailLines.push(weatherStats.summary);
+    }
+  } catch (err) {
+    Logger.log('Pre-class weather alert warning: ' + err.message);
+  }
+
   var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
   writeSyncLog_(cfg, hasError ? 'error' : 'ok', summary, detailLines.join('\n'));
   Logger.log(summary + (detailLines.length ? '\n' + detailLines.join('\n') : ''));
@@ -129,12 +139,21 @@ function testAlertChannels() {
 }
 
 /**
- * Chạy HÀM NÀY thủ công để gửi thử ngay Báo cáo mỗi tối (việc đã làm hôm nay + lịch học ngày mai) lên App!
+ * Chạy HÀM NÀY thủ công để gửi thử ngay Báo cáo mỗi tối (việc đã làm hôm nay + lịch học & thời tiết ngày mai) lên App!
  */
 function testEveningReport() {
   var cfg = loadConfig_();
   var res = checkEveningBriefing_(cfg, true);
   Logger.log(res.summary || 'Đã gửi báo cáo tối thử nghiệm!');
+}
+
+/**
+ * Chạy HÀM NÀY thủ công để gửi thử cảnh báo thời tiết đi học (Open-Meteo 0đ) lên App ngay lập tức!
+ */
+function testWeatherAlert() {
+  var cfg = loadConfig_();
+  var res = checkPreClassWeatherAlerts_(cfg, true);
+  Logger.log(res.summary || 'Đã gửi thử cảnh báo thời tiết!');
 }
 
 /**
@@ -1298,11 +1317,12 @@ function checkEveningBriefing_(cfg, forceSend) {
   var targetTime = (props.getProperty('EVENING_REPORT_TIME') || '21:00').trim();
   var sendEmail = (props.getProperty('EVENING_REPORT_EMAIL') || 'false').trim().toLowerCase() === 'true';
 
+  var defaultCampusPreset = 'nha_be';
   try {
     var sRows = supabaseRequest_(
       cfg,
       'GET',
-      '/rest/v1/user_settings?select=evening_report_enabled,evening_report_time,evening_report_email&user_id=eq.' +
+      '/rest/v1/user_settings?select=evening_report_enabled,evening_report_time,evening_report_email,campus_preset&user_id=eq.' +
         encodeURIComponent(cfg.supabaseUserId) +
         '&limit=1'
     );
@@ -1315,6 +1335,9 @@ function checkEveningBriefing_(cfg, forceSend) {
       }
       if (typeof sRows[0].evening_report_email === 'boolean') {
         sendEmail = sRows[0].evening_report_email;
+      }
+      if (sRows[0].campus_preset) {
+        defaultCampusPreset = String(sRows[0].campus_preset).trim();
       }
     }
   } catch (err) {
@@ -1439,6 +1462,22 @@ function checkEveningBriefing_(cfg, forceSend) {
     );
   }
 
+  // 4. Lấy dự báo thời tiết ngày mai theo đúng cơ sở OU (Open-Meteo 0đ)
+  var tomorrowWeatherLine = '';
+  try {
+    var tomGeo = resolveCampusGeoForSessions_(tomorrowClasses, defaultCampusPreset);
+    var tomMeteo = fetchCampusWeatherOpenMeteo_(tomGeo.lat, tomGeo.lon);
+    if (tomMeteo) {
+      tomorrowWeatherLine = buildTomorrowWeatherSummaryGas_(tomMeteo, tomGeo.shortName, tomorrowYmd);
+    }
+  } catch (wErr) {
+    Logger.log('Evening weather fetch skipped: ' + wErr.message);
+  }
+
+  if (tomorrowWeatherLine) {
+    lines.push('🌦️ Thời tiết ngày mai: ' + tomorrowWeatherLine);
+  }
+
   if (isFridayNightFree) {
     lines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
@@ -1454,7 +1493,8 @@ function checkEveningBriefing_(cfg, forceSend) {
     doneToday,
     tomorrowClasses,
     tomorrowDeadlines,
-    cfg.appUrl
+    cfg.appUrl,
+    tomorrowWeatherLine
   );
 
   notifyAllChannels_(cfg, {
@@ -1483,7 +1523,15 @@ function checkEveningBriefing_(cfg, forceSend) {
   };
 }
 
-function buildEveningReportEmailHtml_(weekday, shortDate, doneToday, tomorrowClasses, tomorrowDeadlines, appUrl) {
+function buildEveningReportEmailHtml_(
+  weekday,
+  shortDate,
+  doneToday,
+  tomorrowClasses,
+  tomorrowDeadlines,
+  appUrl,
+  tomorrowWeatherLine
+) {
   var html =
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
     '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OU StudyTrack • Báo cáo mỗi tối</div>' +
@@ -1493,7 +1541,14 @@ function buildEveningReportEmailHtml_(weekday, shortDate, doneToday, tomorrowCla
     html += '<div style="padding:12px 14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;margin-bottom:12px;">';
     html += '<div style="font-size:13px;font-weight:700;color:#065f46;margin-bottom:6px;">✅ Việc đã hoàn thành hôm nay (' + doneToday.length + ')</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#064e3b;">';
     for (var i = 0; i < doneToday.length; i++) {
-      html += '<li>' + escapeHtml_(doneToday[i].title) + (doneToday[i].course_code ? ' (' + escapeHtml_(doneToday[i].course_code) + ')' : '') + '</li>';
+      var rawCode = String(doneToday[i].course_code || '').trim();
+      var ctxLabel =
+        rawCode.toUpperCase() === 'PERSONAL'
+          ? 'Cá nhân'
+          : rawCode.toUpperCase().indexOf('PERSONAL:') === 0
+            ? 'Cá nhân • ' + rawCode.slice(9).trim()
+            : rawCode;
+      html += '<li>' + escapeHtml_(doneToday[i].title) + (ctxLabel ? ' (' + escapeHtml_(ctxLabel) + ')' : '') + '</li>';
     }
     html += '</ul></div>';
   }
@@ -1528,11 +1583,259 @@ function buildEveningReportEmailHtml_(weekday, shortDate, doneToday, tomorrowCla
     html += '</ul></div>';
   }
 
+  if (tomorrowWeatherLine) {
+    html +=
+      '<div style="padding:12px 14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;margin-bottom:12px;">' +
+      '<div style="font-size:13px;font-weight:700;color:#0369a1;margin-bottom:4px;">🌦️ Thời tiết ngày mai</div>' +
+      '<p style="margin:0;font-size:13px;color:#0c4a6e;">' + escapeHtml_(tomorrowWeatherLine) + '</p></div>';
+  }
+
   if (appUrl) {
     html += '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OU StudyTrack</a>';
   }
   html += '</div>';
   return html;
+}
+
+// ============================================================================
+// 5. Cảnh báo thời tiết & giờ đi học (~60 phút trước tiết tại phòng — Open-Meteo 0đ)
+// ============================================================================
+
+function resolveCampusGeoForSessions_(sessions, defaultPreset) {
+  var presets = {
+    nha_be: { shortName: 'CS Nhà Bè', lat: 10.6752, lon: 106.7049 },
+    ly_thuong_kiet: { shortName: '283 Lý Thường Kiệt', lat: 10.772, lon: 106.6581 },
+    vtt: { shortName: '97 Võ Văn Tần', lat: 10.7764, lon: 106.6901 },
+    hh: { shortName: '35–37 Hồ Hảo Hớn', lat: 10.7615, lon: 106.6914 },
+    ml: { shortName: '02 Mai Thị Lựu', lat: 10.7905, lon: 106.6975 },
+    lbt: { shortName: 'CS Long Bình Tân', lat: 10.9036, lon: 106.8427 },
+  };
+  if (sessions && sessions.length > 0) {
+    for (var i = 0; i < sessions.length; i++) {
+      var s = sessions[i];
+      if (s.is_online) continue;
+      var rm = String(s.room || '').toUpperCase().trim();
+      if (rm.indexOf('NB') === 0) return presets.nha_be;
+      if (rm.indexOf('VTT') === 0) return presets.vtt;
+      if (rm.indexOf('HH') === 0) return presets.hh;
+      if (rm.indexOf('ML') === 0) return presets.ml;
+      if (rm.indexOf('LBT') === 0 || rm.indexOf('DN') === 0) return presets.lbt;
+      if (rm.indexOf('LTK') === 0) return presets.ly_thuong_kiet;
+    }
+  }
+  if (defaultPreset === 'ly_thuong_kiet') return presets.ly_thuong_kiet;
+  return presets.nha_be;
+}
+
+function fetchCampusWeatherOpenMeteo_(lat, lon) {
+  var url =
+    'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
+    '&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m' +
+    '&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,uv_index,wind_speed_10m' +
+    '&timezone=Asia%2FHo_Chi_Minh&forecast_days=2';
+  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (res.getResponseCode() < 200 || res.getResponseCode() >= 300) return null;
+  return JSON.parse(res.getContentText());
+}
+
+function buildTomorrowWeatherSummaryGas_(meteo, campusShortName, tomorrowYmd) {
+  if (!meteo || !meteo.hourly || !meteo.hourly.time) return '';
+  var times = meteo.hourly.time;
+  var temps = meteo.hourly.temperature_2m || [];
+  var rainProbs = meteo.hourly.precipitation_probability || [];
+  var precips = meteo.hourly.precipitation || [];
+  var uvs = meteo.hourly.uv_index || [];
+
+  var minT = 99;
+  var maxT = -99;
+  var peakRainProb = 0;
+  var peakRainHour = -1;
+  var peakPrecip = 0;
+  var maxUv = 0;
+  var found = 0;
+
+  for (var i = 0; i < times.length; i++) {
+    var tStr = String(times[i] || '');
+    if (tStr.indexOf(tomorrowYmd + 'T') !== 0) continue;
+    var hr = Number(tStr.slice(11, 13));
+    if (hr < 6 || hr > 20) continue;
+    found++;
+    var t = Number(temps[i] || 30);
+    var rp = Number(rainProbs[i] || 0);
+    var pr = Number(precips[i] || 0);
+    var uv = Number(uvs[i] || 0);
+    if (t < minT) minT = t;
+    if (t > maxT) maxT = t;
+    if (uv > maxUv) maxUv = uv;
+    if (rp > peakRainProb || (rp === peakRainProb && pr > peakPrecip)) {
+      peakRainProb = rp;
+      peakPrecip = pr;
+      peakRainHour = hr;
+    }
+  }
+  if (found === 0) return '';
+
+  var tip = 'thời tiết dễ chịu.';
+  if (peakRainProb >= 45 || peakPrecip >= 0.4) {
+    var hh = (peakRainHour < 10 ? '0' : '') + peakRainHour + ':00';
+    tip = 'có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ' — nhớ để sẵn áo mưa!';
+  } else if (maxUv >= 8 || maxT >= 35) {
+    tip = 'nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
+  } else if (minT <= 23) {
+    tip = 'sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
+  }
+  return campusShortName + ' (' + Math.round(minT) + '–' + Math.round(maxT) + '°C): ' + tip;
+}
+
+function checkPreClassWeatherAlerts_(cfg, forceSend) {
+  var props = PropertiesService.getScriptProperties();
+  var now = new Date();
+  var todayYmd = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
+
+  var defaultPreset = 'nha_be';
+  try {
+    var sRows = supabaseRequest_(
+      cfg,
+      'GET',
+      '/rest/v1/user_settings?select=campus_preset&user_id=eq.' +
+        encodeURIComponent(cfg.supabaseUserId) +
+        '&limit=1'
+    );
+    if (sRows && sRows.length > 0 && sRows[0].campus_preset) {
+      defaultPreset = String(sRows[0].campus_preset).trim();
+    }
+  } catch (e) {}
+
+  var todaySessions = supabaseRequest_(
+    cfg,
+    'GET',
+    '/rest/v1/class_sessions?select=id,course_code,course_name,start_at,end_at,room,is_online&user_id=eq.' +
+      encodeURIComponent(cfg.supabaseUserId) +
+      '&deleted_at=is.null&is_online=eq.false&date=eq.' +
+      encodeURIComponent(todayYmd) +
+      '&order=start_at.asc'
+  );
+
+  // Chế độ test thủ công: gửi luôn thời tiết cơ sở hiện tại
+  if (forceSend) {
+    var testGeo = resolveCampusGeoForSessions_(todaySessions, defaultPreset);
+    var testMeteo = fetchCampusWeatherOpenMeteo_(testGeo.lat, testGeo.lon);
+    if (!testMeteo || !testMeteo.current) {
+      return { sent: 0, summary: 'Không lấy được dữ liệu Open-Meteo.' };
+    }
+    var curTemp = Math.round(Number(testMeteo.current.temperature_2m || 30));
+    notifyAllChannels_(cfg, {
+      title: '🌦️ Thời tiết ' + testGeo.shortName + ' (' + curTemp + '°C)',
+      body: 'Kiểm tra cảnh báo thời tiết trước giờ đi học thành công! App sẽ tự nhắc mang áo mưa / áo khoác chống nắng trước 60 phút mỗi buổi học tại phòng.',
+      url: cfg.appUrl,
+      tag: 'weather-test-' + todayYmd,
+      skipEmail: true,
+    });
+    return { sent: 1, summary: 'Đã gửi thử cảnh báo thời tiết tại ' + testGeo.shortName + ' (' + curTemp + '°C).' };
+  }
+
+  if (!todaySessions || todaySessions.length === 0) {
+    return { sent: 0, summary: '' };
+  }
+
+  // Tìm buổi học tại phòng sắp bắt đầu trong vòng 35..75 phút tới
+  var targetSession = null;
+  for (var i = 0; i < todaySessions.length; i++) {
+    var s = todaySessions[i];
+    var minsUntil = (new Date(s.start_at).getTime() - now.getTime()) / 60000;
+    if (minsUntil >= 35 && minsUntil <= 75) {
+      targetSession = s;
+      break;
+    }
+  }
+  if (!targetSession) return { sent: 0, summary: '' };
+
+  var dedupKey = 'WEATHER_ALERT_SENT_' + todayYmd;
+  var sentIdsRaw = props.getProperty(dedupKey) || '';
+  if (sentIdsRaw.indexOf(targetSession.id) !== -1) {
+    return { sent: 0, summary: '' };
+  }
+
+  var geo = resolveCampusGeoForSessions_([targetSession], defaultPreset);
+  var meteo = fetchCampusWeatherOpenMeteo_(geo.lat, geo.lon);
+  if (!meteo || !meteo.hourly || !meteo.hourly.time) {
+    return { sent: 0, summary: '' };
+  }
+
+  var startHour = Number(Utilities.formatDate(new Date(targetSession.start_at), TIMEZONE, 'H'));
+  var endHour = Number(Utilities.formatDate(new Date(targetSession.end_at), TIMEZONE, 'H'));
+  var times = meteo.hourly.time;
+  var temps = meteo.hourly.temperature_2m || [];
+  var appTemps = meteo.hourly.apparent_temperature || [];
+  var rainProbs = meteo.hourly.precipitation_probability || [];
+  var precips = meteo.hourly.precipitation || [];
+  var uvs = meteo.hourly.uv_index || [];
+
+  var maxRainProb = 0;
+  var maxRainHour = startHour;
+  var maxPrecip = 0;
+  var maxAppTemp = 0;
+  var maxUv = 0;
+  var minTemp = 99;
+
+  for (var j = 0; j < times.length; j++) {
+    var tStr = String(times[j] || '');
+    if (tStr.indexOf(todayYmd + 'T') !== 0) continue;
+    var hr = Number(tStr.slice(11, 13));
+    var inWindow =
+      (hr >= Math.max(0, startHour - 1) && hr <= startHour) ||
+      (hr >= endHour && hr <= Math.min(23, endHour + 1));
+    if (!inWindow) continue;
+
+    var rp = Number(rainProbs[j] || 0);
+    var pr = Number(precips[j] || 0);
+    var at = Number(appTemps[j] || temps[j] || 30);
+    var uv = Number(uvs[j] || 0);
+    var tp = Number(temps[j] || 30);
+
+    if (rp > maxRainProb || (rp === maxRainProb && pr > maxPrecip)) {
+      maxRainProb = rp;
+      maxPrecip = pr;
+      maxRainHour = hr;
+    }
+    if (at > maxAppTemp) maxAppTemp = at;
+    if (uv > maxUv) maxUv = uv;
+    if (tp < minTemp) minTemp = tp;
+  }
+
+  var tips = [];
+  if (maxRainProb >= 45 || maxPrecip >= 0.4) {
+    var rHr = (maxRainHour < 10 ? '0' : '') + maxRainHour + ':00';
+    tips.push('☔ Mưa ' + Math.round(maxRainProb) + '% lúc ' + rHr + ' — nhớ mang áo mưa!');
+  }
+  if (maxUv >= 8 || maxAppTemp >= 36) {
+    tips.push('☀️ Nắng gắt (' + Math.round(maxAppTemp) + '°C, UV ' + Math.round(maxUv) + ') — mang áo khoác chống nắng & nước!');
+  }
+  if (minTemp <= 23.5) {
+    tips.push('🧥 Trời mát (~' + Math.round(minTemp) + '°C) — nên mang áo khoác nhẹ!');
+  }
+
+  // Chỉ bắn Push nếu thật sự có cảnh báo mưa / nắng gắt / lạnh để tránh làm phiền
+  if (tips.length === 0) return { sent: 0, summary: '' };
+
+  var startHm = Utilities.formatDate(new Date(targetSession.start_at), TIMEZONE, 'HH:mm');
+  notifyAllChannels_(cfg, {
+    title: '🌦️ Đi học lúc ' + startHm + ' • ' + geo.shortName,
+    body:
+      targetSession.course_name +
+      ' (' + (targetSession.room || 'Tại phòng') + ')\n' +
+      tips.join('\n') +
+      '\nMở app để bấm xem kẹt xe Google Maps trước khi đi nhé!',
+    url: cfg.appUrl,
+    tag: 'weather-preclass-' + targetSession.id,
+    skipEmail: true,
+  });
+
+  props.setProperty(dedupKey, sentIdsRaw ? sentIdsRaw + ',' + targetSession.id : targetSession.id);
+  return {
+    sent: 1,
+    summary: 'Đã nhắc thời tiết trước giờ học ' + targetSession.course_name + ' (' + geo.shortName + ').',
+  };
 }
 
 // ============================================================================

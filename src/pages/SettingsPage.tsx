@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Cloud,
+  CloudRain,
   Download,
   Eye,
   EyeOff,
@@ -57,6 +58,7 @@ import {
   triggerNativePwaInstall,
 } from '../lib/pwaInstall';
 import { buildEveningReport } from '../lib/eveningReport';
+import type { CampusWeatherInsight } from '../lib/campusWeather';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 import { PersonalizationSection } from '../components/PersonalizationSection';
@@ -68,6 +70,7 @@ interface SettingsPageProps {
   tasks: TaskItem[];
   sessions: ClassSession[];
   syncLogs: SyncLogItem[];
+  weatherInsight: CampusWeatherInsight | null;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSyncNow: () => Promise<void>;
   onAuthChanged: () => Promise<void>;
@@ -82,6 +85,7 @@ export function SettingsPage({
   tasks,
   sessions,
   syncLogs,
+  weatherInsight,
   onUpdateSettings,
   onSyncNow,
   onAuthChanged,
@@ -109,6 +113,8 @@ export function SettingsPage({
   const [installMsg, setInstallMsg] = useState<string | null>(null);
   const [eveningTestBusy, setEveningTestBusy] = useState(false);
   const [eveningTestMsg, setEveningTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [weatherTestBusy, setWeatherTestBusy] = useState(false);
+  const [weatherTestMsg, setWeatherTestMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const isAndroid = isAndroidDevice();
@@ -140,9 +146,28 @@ export function SettingsPage({
   const eveningReportEmail = settings.eveningReportEmail ?? false;
 
   const eveningPreview = useMemo(
-    () => buildEveningReport(tasks, sessions),
-    [tasks, sessions],
+    () => buildEveningReport(tasks, sessions, new Date(), weatherInsight?.tomorrowSummary ?? undefined),
+    [tasks, sessions, weatherInsight],
   );
+
+  const handleSendWeatherAlertTest = async () => {
+    setWeatherTestBusy(true);
+    setWeatherTestMsg(null);
+    const title =
+      weatherInsight?.pushSummaryTitle ??
+      '🌦️ Cảnh báo thời tiết OU StudyTrack';
+    const body =
+      weatherInsight?.pushSummaryBody ??
+      'Hệ thống cảnh báo mưa/nắng theo tọa độ cơ sở OU đã sẵn sàng! Trước buổi học tại phòng ~60 phút, app sẽ tự nhắc bạn mang áo mưa hoặc áo khoác nếu thời tiết xấu.';
+    const res = await sendTestPushNotification({
+      title,
+      body,
+      url: '/',
+      tag: `weather-test-${Date.now()}`,
+    });
+    setWeatherTestMsg({ ok: res.ok, msg: res.message });
+    setWeatherTestBusy(false);
+  };
 
   const handleSendEveningReportPreview = async () => {
     setEveningTestBusy(true);
@@ -992,6 +1017,41 @@ export function SettingsPage({
               }`}
             >
               {eveningTestMsg.msg}
+            </p>
+          )}
+        </div>
+
+        {/* Pre-Class Campus Weather Alert (Open-Meteo 0đ) */}
+        <div className="pt-4 border-t border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                <CloudRain className="w-4 h-4 text-sky-400" />
+                Cảnh báo thời tiết trước giờ đi học (~60 phút)
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                Tự động lấy tọa độ đúng cơ sở OU theo TKB (Open-Meteo 0đ) để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={weatherTestBusy || !user}
+              onClick={() => void handleSendWeatherAlertTest()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {weatherTestBusy ? 'Đang gửi...' : 'Gửi thử Push thời tiết'}
+            </button>
+          </div>
+          {weatherTestMsg && (
+            <p
+              className={`text-xs p-2.5 rounded-xl border ${
+                weatherTestMsg.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              {weatherTestMsg.msg}
             </p>
           )}
         </div>

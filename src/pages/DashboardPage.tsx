@@ -25,6 +25,12 @@ import {
   getTaskCategory,
   type TaskCategory,
 } from '../lib/taskCategory';
+import {
+  buildCampusTrafficMapsUrl,
+  type CampusLocation,
+  type CampusWeatherInsight,
+} from '../lib/campusWeather';
+import { CampusWeatherCard } from '../components/CampusWeatherCard';
 import { CompanionBanner } from '../components/CompanionBanner';
 import { TaskCard } from '../components/TaskCard';
 
@@ -35,6 +41,10 @@ interface DashboardPageProps {
   semesterKey: string;
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
+  activeCampus: CampusLocation;
+  weatherInsight: CampusWeatherInsight | null;
+  weatherLoading: boolean;
+  onRefreshWeather: () => void;
   onAddTask: (defaultCategory?: TaskCategory) => void;
   onOpenImport: () => void;
   onGoSchedule: () => void;
@@ -53,6 +63,10 @@ export function DashboardPage({
   semesterKey,
   courseLinks,
   lastSyncedAt,
+  activeCampus,
+  weatherInsight,
+  weatherLoading,
+  onRefreshWeather,
   onAddTask,
   onOpenImport,
   onGoSchedule,
@@ -93,7 +107,12 @@ export function DashboardPage({
 
   const doneCount = activeTasks.filter((t) => t.status === 'done').length;
   const inProgressCount = activeTasks.filter((t) => t.status === 'in_progress').length;
-  const eveningReport = buildEveningReport(tasks, sessions, now);
+  const eveningReport = buildEveningReport(
+    tasks,
+    sessions,
+    now,
+    weatherInsight?.tomorrowSummary ?? undefined,
+  );
   const todayState = analyzeTodaySchedule(
     todaySessions,
     now,
@@ -294,6 +313,15 @@ export function DashboardPage({
           <div className="text-[11px] text-slate-500 mt-0.5">tổng task đã xong</div>
         </div>
       </div>
+
+      {/* Campus Weather & Commute Advisory Card (0đ Open-Meteo + 1-tap Google Maps Traffic) */}
+      <CampusWeatherCard
+        insight={weatherInsight}
+        loading={weatherLoading}
+        campusNameFallback={activeCampus.shortName}
+        trafficUrlFallback={buildCampusTrafficMapsUrl(activeCampus)}
+        onRefresh={onRefreshWeather}
+      />
 
       {/* Today's Classes */}
       <section className="space-y-3">
@@ -512,6 +540,12 @@ export function DashboardPage({
             {eveningReport.tomorrowDeadlines
               .map((d) => `${d.title} (${formatTimeHHMM(d.dueAt)})`)
               .join(' • ')}
+          </div>
+        )}
+
+        {eveningReport.tomorrowWeatherLine && (
+          <div className="text-xs text-sky-300 bg-sky-500/10 border border-sky-500/25 px-3 py-2 rounded-xl">
+            <strong>Thời tiết ngày mai:</strong> {eveningReport.tomorrowWeatherLine}
           </div>
         )}
       </section>

@@ -10,6 +10,7 @@ export interface EveningReportData {
   doneToday: TaskItem[];
   tomorrowClasses: ClassSession[];
   tomorrowDeadlines: TaskItem[];
+  tomorrowWeatherLine?: string;
   pushTitle: string;
   pushBody: string;
   emailHtml: string;
@@ -39,6 +40,7 @@ export function buildEveningReportEmailHtml(params: {
   doneToday: TaskItem[];
   tomorrowClasses: ClassSession[];
   tomorrowDeadlines: TaskItem[];
+  tomorrowWeatherLine?: string;
   appUrl?: string;
 }): string {
   const {
@@ -47,6 +49,7 @@ export function buildEveningReportEmailHtml(params: {
     doneToday,
     tomorrowClasses,
     tomorrowDeadlines,
+    tomorrowWeatherLine,
     appUrl,
   } = params;
 
@@ -87,6 +90,10 @@ export function buildEveningReportEmailHtml(params: {
     html += '</ul></div>';
   }
 
+  if (tomorrowWeatherLine) {
+    html += `<div style="padding:12px 14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#0369a1;margin-bottom:4px;">🌦️ Thời tiết ngày mai</div><p style="margin:0;font-size:13px;color:#0c4a6e;">${escapeHtml(tomorrowWeatherLine)}</p></div>`;
+  }
+
   if (appUrl) {
     html += `<a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:10px 16px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OU StudyTrack</a>`;
   }
@@ -104,6 +111,7 @@ export function buildEveningReport(
   tasks: TaskItem[],
   sessions: ClassSession[],
   now: Date = new Date(),
+  tomorrowWeatherLine?: string,
 ): EveningReportData {
   const todayKey = toLocalDateKey(now);
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -184,6 +192,10 @@ export function buildEveningReport(
     );
   }
 
+  if (tomorrowWeatherLine) {
+    bodyLines.push(`🌦️ Thời tiết ngày mai: ${tomorrowWeatherLine}`);
+  }
+
   if (isFridayNightFree) {
     bodyLines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
@@ -205,6 +217,7 @@ export function buildEveningReport(
     doneToday,
     tomorrowClasses,
     tomorrowDeadlines,
+    tomorrowWeatherLine,
     pushTitle,
     pushBody: bodyLines.join('\n'),
     emailHtml: buildEveningReportEmailHtml({
@@ -213,6 +226,7 @@ export function buildEveningReport(
       doneToday,
       tomorrowClasses,
       tomorrowDeadlines,
+      tomorrowWeatherLine,
       appUrl: appOrigin,
     }),
   };

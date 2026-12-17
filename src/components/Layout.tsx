@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Award,
+  Bell,
   CalendarDays,
   CheckSquare,
   CloudOff,
@@ -38,6 +39,8 @@ interface LayoutProps {
   isSyncing: boolean;
   dirtyCount: number;
   urgentCount: number;
+  unreadNotifCount: number;
+  onOpenNotifications: () => void;
   onSyncNow: () => void;
   children: ReactNode;
 }
@@ -68,6 +71,8 @@ export function Layout({
   isSyncing,
   dirtyCount,
   urgentCount,
+  unreadNotifCount,
+  onOpenNotifications,
   onSyncNow,
   children,
 }: LayoutProps) {
@@ -216,19 +221,35 @@ export function Layout({
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={effectiveTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-            aria-label="Đổi giao diện Sáng / Tối"
-            className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
-          >
-            {effectiveTheme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
-            ) : (
-              <Moon className="w-4 h-4 text-indigo-400" />
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              title="Trung tâm thông báo (Deadline, Lịch học & Thời tiết)"
+              aria-label="Mở trung tâm thông báo"
+              className="relative p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
+            >
+              <Bell className="w-4 h-4 text-sky-400" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={effectiveTheme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+              aria-label="Đổi giao diện Sáng / Tối"
+              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer shrink-0"
+            >
+              {effectiveTheme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-indigo-400" />
+              )}
+            </button>
+          </div>
         </div>
 
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -337,23 +358,36 @@ export function Layout({
             </div>
           </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             {canInstallApp && (
               <button
                 type="button"
                 onClick={handleQuickInstall}
                 aria-label="Cài đặt ứng dụng OU StudyTrack"
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Cài App</span>
+                <span className="hidden xs:inline">Cài</span>
               </button>
             )}
             <button
               type="button"
+              onClick={onOpenNotifications}
+              aria-label="Mở trung tâm thông báo"
+              className="relative p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
+            >
+              <Bell className="w-4 h-4 text-sky-400" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={onToggleTheme}
               aria-label="Đổi giao diện Sáng / Tối"
-              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95"
+              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
             >
               {effectiveTheme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
@@ -366,7 +400,7 @@ export function Layout({
               onClick={onSyncNow}
               disabled={isSyncing || !isOnline}
               aria-label="Đồng bộ Cloud"
-              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40"
+              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
             </button>
@@ -374,7 +408,7 @@ export function Layout({
               type="button"
               onClick={() => onChangeTab('settings')}
               aria-label="Cài đặt"
-              className={`p-2 rounded-xl border active:scale-95 ${
+              className={`p-2 rounded-xl border active:scale-95 cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
                   : 'bg-slate-900 border-slate-800 text-slate-300'

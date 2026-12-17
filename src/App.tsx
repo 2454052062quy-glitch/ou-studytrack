@@ -37,7 +37,21 @@ import {
 } from './lib/personalization';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import type { TaskCategory } from './lib/taskCategory';
+import {
+  analyzeCampusWeatherAndCommute,
+  fetchCampusWeather,
+  readCachedCampusWeather,
+  resolveActiveCampusLocation,
+  type CampusWeatherForecast,
+} from './lib/campusWeather';
+import {
+  buildInAppNotifications,
+  loadReadNotificationIds,
+  saveReadNotificationIds,
+} from './lib/notifications';
+import { toLocalDateKey } from './lib/dateUtils';
 import { Layout, type NavTab } from './components/Layout';
+import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
@@ -75,6 +89,12 @@ export function App() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [defaultTaskCategory, setDefaultTaskCategory] = useState<TaskCategory>('study');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [readNotifIds, setReadNotifIds] = useState<Set<string>>(() =>
+    loadReadNotificationIds(),
+  );
+  const [weatherForecast, setWeatherForecast] = useState<CampusWeatherForecast | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
@@ -260,6 +280,85 @@ export function App() {
       }).length,
     [tasks, now],
   );
+
+  // Resolve exact OU campus location for today's in-person classes (or default campusPreset)
+  const activeCampus = useMemo(() => {
+    const todayKey = toLocalDateKey(now);
+    const inPersonToday = sessions
+      .filter((s) => !s.deletedAt && s.date === todayKey && !s.isOnline)
+      .sort((a, b) => a.startAt.localeCompare(b.startAt));
+    return resolveActiveCampusLocation({
+      campusPreset: settings.campusPreset,
+      customCampuses: settings.customCampuses,
+      inPersonSessionsToday: inPersonToday,
+    });
+  }, [sessions, settings.campusPreset, settings.customCampuses, now]);
+
+  const loadWeather = useCallback(
+    async (force = false) => {
+      const cached = readCachedCampusWeather(activeCampus.id);
+      if (cached && !force) {
+        setWeatherForecast(cached);
+      }
+      setWeatherLoading(true);
+      try {
+        const fresh = await fetchCampusWeather(activeCampus, force);
+        if (fresh) setWeatherForecast(fresh);
+      } finally {
+        setWeatherLoading(false);
+      }
+    },
+    [activeCampus],
+  );
+
+  useEffect(() => {
+    void loadWeather(false);
+  }, [loadWeather]);
+
+  const weatherInsight = useMemo(() => {
+    if (!weatherForecast || weatherForecast.campusId !== activeCampus.id) return null;
+    return analyzeCampusWeatherAndCommute({
+      campus: activeCampus,
+      forecast: weatherForecast,
+      sessions,
+      now,
+    });
+  }, [weatherForecast, activeCampus, sessions, now]);
+
+  const inAppNotifications = useMemo(
+    () =>
+      buildInAppNotifications({
+        tasks,
+        sessions,
+        weather: weatherInsight,
+        now,
+      }),
+    [tasks, sessions, weatherInsight, now],
+  );
+
+  const unreadNotifCount = useMemo(
+    () => inAppNotifications.filter((n) => !readNotifIds.has(n.id)).length,
+    [inAppNotifications, readNotifIds],
+  );
+
+  const handleMarkNotifRead = useCallback((id: string) => {
+    setReadNotifIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      saveReadNotificationIds(next);
+      return next;
+    });
+  }, []);
+
+  const handleMarkAllNotifsRead = useCallback(() => {
+    setReadNotifIds((prev) => {
+      const next = new Set(prev);
+      for (const n of inAppNotifications) next.add(n.id);
+      saveReadNotificationIds(next);
+      return next;
+    });
+  }, [inAppNotifications]);
 
   const courseOptions = useMemo(() => {
     const set = new Set<string>();
@@ -450,6 +549,8 @@ export function App() {
         isSyncing={isSyncing}
         dirtyCount={dirtyCount}
         urgentCount={urgentCount}
+        unreadNotifCount={unreadNotifCount}
+        onOpenNotifications={() => setNotifOpen(true)}
         onSyncNow={() => void handleSyncNow()}
       >
         {activeTab === 'dashboard' && (
@@ -460,6 +561,10 @@ export function App() {
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
+            activeCampus={activeCampus}
+            weatherInsight={weatherInsight}
+            weatherLoading={weatherLoading}
+            onRefreshWeather={() => void loadWeather(true)}
             onAddTask={(cat) => {
               setEditingTask(null);
               setDefaultTaskCategory(cat ?? 'study');
@@ -553,6 +658,7 @@ export function App() {
             tasks={tasks}
             sessions={sessions}
             syncLogs={syncLogs}
+            weatherInsight={weatherInsight}
             onUpdateSettings={handleUpdateSettings}
             onSyncNow={handleSyncNow}
             onAuthChanged={refreshAuth}
@@ -561,6 +667,16 @@ export function App() {
       </Layout>
 
       {/* Modals */}
+      <NotificationCenterModal
+        open={notifOpen}
+        items={inAppNotifications}
+        readIds={readNotifIds}
+        onMarkRead={handleMarkNotifRead}
+        onMarkAllRead={handleMarkAllNotifsRead}
+        onNavigateTab={navigateTab}
+        onClose={() => setNotifOpen(false)}
+      />
+
       {taskModalOpen && (
         <TaskModal
           initialTask={editingTask}

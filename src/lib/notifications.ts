@@ -1,0 +1,168 @@
+import type { ClassSession, TaskItem } from '../types/models';
+import type { CampusWeatherInsight } from './campusWeather';
+import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
+import { buildEveningReport } from './eveningReport';
+import { formatCountdown } from './reminderLogic';
+import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
+
+export type InAppNotificationCategory = 'deadline' | 'weather' | 'class' | 'briefing';
+export type InAppNotificationSeverity = 'critical' | 'warn' | 'info';
+
+export interface InAppNotificationItem {
+  id: string;
+  category: InAppNotificationCategory;
+  severity: InAppNotificationSeverity;
+  title: string;
+  body: string;
+  badge: string;
+  actionTab?: 'dashboard' | 'schedule' | 'tasks';
+  actionLabel?: string;
+  externalUrl?: string;
+  externalLabel?: string;
+  sortWeight: number; // smaller = higher priority
+}
+
+const READ_STORAGE_KEY = 'ou-track-read-notifs-v1';
+
+export function loadReadNotificationIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(READ_STORAGE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveReadNotificationIds(ids: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    // Keep at most the 250 most recent read IDs
+    const trimmed = Array.from(ids).slice(-250);
+    window.localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Builds the live, prioritized Notification Bell inbox from tasks, today's classes,
+ * campus weather/commute advisories, and tonight's daily briefing.
+ */
+export function buildInAppNotifications(params: {
+  tasks: TaskItem[];
+  sessions: ClassSession[];
+  weather: CampusWeatherInsight | null;
+  now?: Date;
+}): InAppNotificationItem[] {
+  const { tasks, sessions, weather, now = new Date() } = params;
+  const nowMs = now.getTime();
+  const todayKey = toLocalDateKey(now);
+  const items: InAppNotificationItem[] = [];
+
+  // 1. Campus Weather & Commute advisories (Rain / Heat / Cold / Rush-hour)
+  if (weather) {
+    for (const adv of weather.advisories) {
+      items.push({
+        id: adv.id,
+        category: 'weather',
+        severity: adv.severity === 'alert' ? 'critical' : adv.severity === 'warn' ? 'warn' : 'info',
+        title: adv.title,
+        body: adv.detail,
+        badge: `${weather.campus.shortName} • ${adv.badge}`,
+        actionTab: 'dashboard',
+        actionLabel: 'Xem thời tiết',
+        externalUrl: adv.kind === 'commute' || adv.kind === 'rain' ? weather.trafficUrl : undefined,
+        externalLabel: adv.kind === 'commute' || adv.kind === 'rain' ? 'Xem kẹt xe' : undefined,
+        sortWeight: adv.severity === 'alert' ? 10 : adv.severity === 'warn' ? 25 : 55,
+      });
+    }
+  }
+
+  // 2. Upcoming or currently live classes today (within next 90 mins or ongoing)
+  const todaySessions = sessions
+    .filter((s) => !s.deletedAt && s.date === todayKey)
+    .sort((a, b) => a.startAt.localeCompare(b.startAt));
+
+  for (const s of todaySessions) {
+    const startMs = new Date(s.startAt).getTime();
+    const endMs = new Date(s.endAt).getTime();
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) continue;
+
+    if (nowMs >= startMs && nowMs <= endMs) {
+      items.push({
+        id: `class-live-${s.id}`,
+        category: 'class',
+        severity: 'warn',
+        title: `Đang diễn ra: ${s.courseName}`,
+        body: `${formatTimeHHMM(s.startAt)}–${formatTimeHHMM(s.endAt)} • ${s.isOnline ? 'Học Online' : `Phòng ${s.room}`}`,
+        badge: s.isOnline ? 'Đang học • Online' : `Đang học • ${s.room}`,
+        actionTab: 'schedule',
+        actionLabel: 'Mở TKB',
+        sortWeight: 15,
+      });
+    } else if (startMs > nowMs && startMs - nowMs <= 90 * 60_000) {
+      const minsLeft = Math.max(1, Math.round((startMs - nowMs) / 60_000));
+      items.push({
+        id: `class-soon-${s.id}`,
+        category: 'class',
+        severity: minsLeft <= 30 ? 'critical' : 'warn',
+        title: `Sắp vào lớp sau ${minsLeft} phút: ${s.courseName}`,
+        body: `${formatTimeHHMM(s.startAt)}–${formatTimeHHMM(s.endAt)} • ${s.isOnline ? 'Lớp Online' : `Phòng ${s.room}`}`,
+        badge: `Còn ${minsLeft}p`,
+        actionTab: 'schedule',
+        actionLabel: 'Xem lịch',
+        externalUrl: !s.isOnline && weather ? weather.trafficUrl : undefined,
+        externalLabel: !s.isOnline && weather ? 'Xem kẹt xe' : undefined,
+        sortWeight: minsLeft <= 30 ? 12 : 22,
+      });
+    }
+  }
+
+  // 3. Urgent & overdue deadlines (Study + Personal, due within 48h or overdue)
+  const incompleteTasks = tasks
+    .filter((t) => !t.deletedAt && t.status !== 'done')
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+
+  for (const t of incompleteTasks) {
+    const dueMs = new Date(t.dueAt).getTime();
+    if (Number.isNaN(dueMs)) continue;
+    const diffHours = (dueMs - nowMs) / 3_600_000;
+    if (diffHours > 48) continue;
+
+    const cd = formatCountdown(t.dueAt, now);
+    const ctx = formatTaskContextLabel(t);
+    const personal = isPersonalTask(t);
+    items.push({
+      id: `task-${t.id}-${cd.urgency}`,
+      category: 'deadline',
+      severity: cd.urgency === 'overdue' || cd.urgency === 'critical' ? 'critical' : 'warn',
+      title: t.title,
+      body: `${personal ? 'Việc cá nhân' : 'Học tập'}${ctx && !personal ? ` (${ctx})` : ctx && personal && ctx !== 'Cá nhân' ? ` • ${ctx.replace('Cá nhân • ', '')}` : ''} • Tiến độ ${t.progress}%`,
+      badge: cd.label,
+      actionTab: 'tasks',
+      actionLabel: 'Mở Tasks',
+      sortWeight: cd.urgency === 'overdue' ? 5 : cd.urgency === 'critical' ? 18 : 35,
+    });
+  }
+
+  // 4. Evening Briefing reminder (from 17:30 onwards so student sees tomorrow's schedule + weather in Bell)
+  if (now.getHours() >= 17) {
+    const evening = buildEveningReport(tasks, sessions, now, weather?.tomorrowSummary ?? undefined);
+    items.push({
+      id: `evening-${todayKey}`,
+      category: 'briefing',
+      severity: 'info',
+      title: evening.pushTitle,
+      body: evening.pushBody,
+      badge: 'Bản tin tối',
+      actionTab: 'dashboard',
+      actionLabel: 'Xem Hôm nay',
+      sortWeight: 70,
+    });
+  }
+
+  return items.sort((a, b) => a.sortWeight - b.sortWeight);
+}
