@@ -74,6 +74,241 @@ interface RemoteSyncLogRow {
   created_at: string;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_TASK_SOURCES = new Set<TaskItem['source']>(['lms', 'manual', 'drl', 'mail']);
+const VALID_TASK_STATUSES = new Set<TaskItem['status']>(['todo', 'in_progress', 'done']);
+const VALID_TASK_PRIORITIES = new Set<TaskItem['priority']>(['low', 'medium', 'high']);
+
+/**
+ * Deterministic RFC-4122-shaped UUID scoped to a specific `userId` + natural key.
+ * Prevents multi-user primary-key / RLS (42501) collisions when two OU students in the
+ * same class, semester, or ĐRL event sync to the same Supabase database.
+ */
+export function deterministicUserUuid(userId: string, naturalKey: string): string {
+  const seed = `${userId.trim().toLowerCase()}|${naturalKey}`;
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  let h3 = 0x9e3779b9;
+  let h4 = 0x85ebca6b;
+  for (let i = 0; i < seed.length; i++) {
+    const ch = seed.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+    h3 = Math.imul(h3 ^ ch, 2246822519);
+    h4 = Math.imul(h4 ^ ch, 3266489917);
+  }
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+  const raw = `${hex(h1)}${hex(h2)}${hex(h3)}${hex(h4)}`;
+  return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-4${raw.slice(13, 16)}-a${raw.slice(17, 20)}-${raw.slice(20, 32)}`;
+}
+
+/**
+ * Reconciles dirty local records for tables with deterministic IDs (`class_sessions`,
+ * `grade_records`, `semester_summaries`, `drl_activities`):
+ * - Preserves existing legacy IDs already owned by `userId` in `remoteIds` (zero churn / GCal safe).
+ * - Assigns a `userId`-scoped deterministic UUID for new/un-synced rows so friends taking the same
+ *   OU classes or ĐRL events never collide on Supabase primary keys / RLS.
+ * - When a re-import produces both a soft-deleted scoped row and a new active un-scoped row for the
+ *   same natural key, keeps the active row cleanly.
+ */
+export function reconcileUserScopedRecords<
+  T extends { id: string; updatedAt: string; deletedAt?: string | null },
+>(
+  dirtyItems: T[],
+  remoteIds: Set<string>,
+  userId: string,
+  buildNaturalKey: (item: T) => string,
+): {
+  itemsToPush: T[];
+  rekeyedOldIds: string[];
+} {
+  const byTargetId = new Map<string, T>();
+  const rekeyedOldIds: string[] = [];
+
+  for (const item of dirtyItems) {
+    const scopedId = deterministicUserUuid(userId, buildNaturalKey(item));
+    let targetId: string;
+    if (remoteIds.has(item.id)) {
+      targetId = item.id;
+    } else if (remoteIds.has(scopedId)) {
+      targetId = scopedId;
+    } else {
+      targetId = scopedId;
+    }
+
+    if (targetId !== item.id) {
+      rekeyedOldIds.push(item.id);
+    }
+
+    const candidate: T = { ...item, id: targetId };
+    const existing = byTargetId.get(targetId);
+    if (!existing) {
+      byTargetId.set(targetId, candidate);
+    } else {
+      // If one is active and the other was soft-deleted during re-import, keep the active one!
+      const existingDeleted = Boolean(existing.deletedAt);
+      const candidateDeleted = Boolean(candidate.deletedAt);
+      if (existingDeleted && !candidateDeleted) {
+        byTargetId.set(targetId, candidate);
+      } else if (
+        existingDeleted === candidateDeleted &&
+        candidate.updatedAt >= existing.updatedAt
+      ) {
+        byTargetId.set(targetId, candidate);
+      }
+    }
+  }
+
+  return {
+    itemsToPush: Array.from(byTargetId.values()),
+    rekeyedOldIds: Array.from(new Set(rekeyedOldIds)).filter((id) => !byTargetId.has(id)),
+  };
+}
+
+/**
+ * Extracts a human-readable error message from both native `Error` instances
+ * and Supabase/PostgREST plain error objects (`{ code, message, details, hint }`).
+ */
+export function extractErrorMessage(err: unknown, fallback: string): string {
+  let rawMessage = '';
+  let code = '';
+  let details = '';
+
+  if (err instanceof Error) {
+    rawMessage = err.message || '';
+  } else if (err && typeof err === 'object') {
+    const obj = err as {
+      message?: unknown;
+      error_description?: unknown;
+      error?: unknown;
+      code?: unknown;
+      details?: unknown;
+    };
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      rawMessage = obj.message.trim();
+    } else if (typeof obj.error_description === 'string' && obj.error_description.trim()) {
+      rawMessage = obj.error_description.trim();
+    } else if (typeof obj.error === 'string' && obj.error.trim()) {
+      rawMessage = obj.error.trim();
+    }
+    if (typeof obj.code === 'string' && obj.code.trim()) {
+      code = obj.code.trim();
+    }
+    if (typeof obj.details === 'string' && obj.details.trim()) {
+      details = obj.details.trim();
+    }
+  } else if (typeof err === 'string' && err.trim()) {
+    rawMessage = err.trim();
+  }
+
+  const lower = `${code} ${rawMessage} ${details}`.toLowerCase();
+  if (lower.includes('jwt expired') || lower.includes('pgrst301') || lower.includes('invalid jwt')) {
+    return 'Phiên đăng nhập Cloud đã hết hạn — vào Cài đặt bấm Đăng xuất rồi Đăng nhập lại nhé.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
+    return 'Không kết nối được tới máy chủ Cloud (mạng yếu hoặc bị chặn). Dữ liệu vẫn an toàn trên máy.';
+  }
+  if (code === '42501' || lower.includes('permission denied') || lower.includes('row-level security')) {
+    return `Thiếu quyền đồng bộ trên Supabase (${code || 'RLS'}). Hãy đăng nhập lại hoặc kiểm tra quyền bảng.`;
+  }
+  if (code === '23505' || lower.includes('duplicate key')) {
+    return `Dữ liệu bị trùng khóa trên Cloud (${code || '23505'}): ${rawMessage || details}`;
+  }
+  if (rawMessage) {
+    return code ? `Lỗi Cloud (${code}): ${rawMessage}` : rawMessage;
+  }
+  return fallback;
+}
+
+function sanitizeIsoTimestamp(raw: string | null | undefined, fallbackIso: string): string {
+  if (!raw || Number.isNaN(Date.parse(raw))) return fallbackIso;
+  return raw;
+}
+
+/**
+ * Reconciles dirty local tasks against existing remote tasks before upserting to Supabase:
+ * 1) Ensures every task has a valid UUID `id` and valid fields matching Postgres CHECK constraints.
+ * 2) If a dirty local task has a non-empty `externalId` that ALREADY exists remotely under a
+ *    different `id` (e.g. exam/session tasks created on two devices or recreated after soft-delete),
+ *    re-keys it to the remote `id` so Postgres unique index `idx_tasks_user_external_id` never fails (23505).
+ * 3) Deduplicates duplicate `id` / `externalId` rows within the same batch.
+ */
+export function reconcileDirtyTasksForUpsert(
+  dirtyTasks: TaskItem[],
+  existingRemoteTasks: Pick<RemoteTaskRow, 'id' | 'external_id'>[],
+): {
+  tasksToPush: TaskItem[];
+  rekeyedOldIds: string[];
+} {
+  const nowIso = new Date().toISOString();
+  const remoteIdByExtId = new Map<string, string>();
+  for (const r of existingRemoteTasks) {
+    if (r.external_id) {
+      remoteIdByExtId.set(r.external_id, r.id);
+    }
+  }
+
+  const rekeyedOldIds: string[] = [];
+  const byId = new Map<string, TaskItem>();
+  const idByExt = new Map<string, string>();
+
+  // Sort oldest -> newest so newer local edits win if two local rows share the same externalId
+  const ordered = [...dirtyTasks].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+
+  for (const rawTask of ordered) {
+    const extId = rawTask.externalId?.trim() || null;
+    let targetId = UUID_RE.test(rawTask.id) ? rawTask.id : crypto.randomUUID();
+
+    if (extId) {
+      const remoteExistingId = remoteIdByExtId.get(extId);
+      if (remoteExistingId && remoteExistingId !== targetId) {
+        rekeyedOldIds.push(rawTask.id);
+        targetId = remoteExistingId;
+      } else {
+        const localDupId = idByExt.get(extId);
+        if (localDupId && localDupId !== targetId) {
+          rekeyedOldIds.push(localDupId);
+          byId.delete(localDupId);
+        }
+      }
+      idByExt.set(extId, targetId);
+    }
+
+    if (targetId !== rawTask.id && !rekeyedOldIds.includes(rawTask.id)) {
+      rekeyedOldIds.push(rawTask.id);
+    }
+
+    const sanitized: TaskItem = {
+      ...rawTask,
+      id: targetId,
+      externalId: extId,
+      title: (rawTask.title || 'Công việc không tiêu đề').trim(),
+      description: rawTask.description ?? '',
+      courseCode: rawTask.courseCode ?? '',
+      source: VALID_TASK_SOURCES.has(rawTask.source) ? rawTask.source : 'manual',
+      status: VALID_TASK_STATUSES.has(rawTask.status) ? rawTask.status : 'todo',
+      progress: Math.max(0, Math.min(100, Math.round(Number(rawTask.progress) || 0))),
+      priority: VALID_TASK_PRIORITIES.has(rawTask.priority) ? rawTask.priority : 'medium',
+      dueAt: sanitizeIsoTimestamp(rawTask.dueAt, nowIso),
+      reminderOffsets: Array.isArray(rawTask.reminderOffsets)
+        ? rawTask.reminderOffsets.map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n))
+        : [1440, 360, 120, 30],
+      sentReminders: Array.isArray(rawTask.sentReminders)
+        ? rawTask.sentReminders.map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n))
+        : [],
+      updatedAt: sanitizeIsoTimestamp(rawTask.updatedAt, nowIso),
+      deletedAt: rawTask.deletedAt ? sanitizeIsoTimestamp(rawTask.deletedAt, nowIso) : null,
+    };
+
+    byId.set(targetId, sanitized);
+  }
+
+  return {
+    tasksToPush: Array.from(byId.values()),
+    rekeyedOldIds: Array.from(new Set(rekeyedOldIds)),
+  };
+}
+
 function toRemoteTask(task: TaskItem, userId: string): RemoteTaskRow {
   return {
     id: task.id,
@@ -228,16 +463,31 @@ export async function syncWithCloud(): Promise<SyncResult> {
   let extraTableWarning = '';
 
   try {
-    // 1. Push dirty local tasks
+    // 1. Pre-fetch remote tasks BEFORE pushing dirty ones so external_id conflicts (23505) auto-reconcile cleanly!
+    const { data: preRemoteTasks, error: preTaskErr } = await supabase
+      .from('tasks')
+      .select('id, external_id')
+      .eq('user_id', user.id);
+    if (preTaskErr) throw preTaskErr;
+
     const dirtyTasks = await db.tasks.filter((t) => Boolean(t.dirty)).toArray();
     if (dirtyTasks.length > 0) {
-      const payload = dirtyTasks.map((t) => toRemoteTask(t, user.id));
-      const { error } = await supabase
-        .from('tasks')
-        .upsert(payload, { onConflict: 'id' });
-      if (error) throw error;
-      pushedTasks = dirtyTasks.length;
-      await db.tasks.bulkPut(dirtyTasks.map((t) => ({ ...t, dirty: false })));
+      const { tasksToPush, rekeyedOldIds } = reconcileDirtyTasksForUpsert(
+        dirtyTasks,
+        (preRemoteTasks ?? []) as Pick<RemoteTaskRow, 'id' | 'external_id'>[],
+      );
+      if (tasksToPush.length > 0) {
+        const payload = tasksToPush.map((t) => toRemoteTask(t, user.id));
+        const { error } = await supabase
+          .from('tasks')
+          .upsert(payload, { onConflict: 'id' });
+        if (error) throw error;
+        pushedTasks = tasksToPush.length;
+        if (rekeyedOldIds.length > 0) {
+          await db.tasks.bulkDelete(rekeyedOldIds);
+        }
+        await db.tasks.bulkPut(tasksToPush.map((t) => ({ ...t, dirty: false })));
+      }
     }
 
     // 2. Fetch existing remote class sessions BEFORE pushing dirty ones so we never wipe google_event_id / 'synced' set by Apps Script!
@@ -250,39 +500,76 @@ export async function syncWithCloud(): Promise<SyncResult> {
     const remoteSessMap = new Map(
       ((existingRemoteSessions ?? []) as RemoteSessionRow[]).map((r) => [r.id, r]),
     );
+    const remoteSessIds = new Set(remoteSessMap.keys());
 
     const dirtySessions = await db.classSessions
       .filter((s) => Boolean(s.dirty))
       .toArray();
     if (dirtySessions.length > 0) {
-      const preserved: ClassSession[] = dirtySessions.map((local) => {
-        const remote = remoteSessMap.get(local.id);
+      const nowIso = new Date().toISOString();
+      const { itemsToPush: scopedSessions, rekeyedOldIds: rekeyedSessOldIds } =
+        reconcileUserScopedRecords(
+          dirtySessions,
+          remoteSessIds,
+          user.id,
+          (s) =>
+            `sess|${(s.semesterKey || '').trim()}|${(s.courseCode || '').trim().toUpperCase()}|${s.date}|${s.startPeriod}|${(s.room || '').trim().toUpperCase()}`,
+        );
+
+      const preserved: ClassSession[] = scopedSessions.map((local) => {
+        const startAt = sanitizeIsoTimestamp(local.startAt, nowIso);
+        const endAt = sanitizeIsoTimestamp(local.endAt, nowIso);
+        const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(local.date || '')
+          ? local.date
+          : startAt.slice(0, 10);
+        const safeGcal: ClassSession['gcalSyncStatus'] =
+          local.gcalSyncStatus === 'synced' || local.gcalSyncStatus === 'deleted'
+            ? local.gcalSyncStatus
+            : 'pending';
+        const base: ClassSession = {
+          ...local,
+          date: safeDate,
+          dayOfWeek: Math.max(2, Math.min(8, Math.round(Number(local.dayOfWeek) || 2))),
+          startPeriod: Math.max(1, Math.round(Number(local.startPeriod) || 1)),
+          periodCount: Math.max(1, Math.round(Number(local.periodCount) || 1)),
+          startAt,
+          endAt,
+          gcalSyncStatus: safeGcal,
+          updatedAt: sanitizeIsoTimestamp(local.updatedAt, nowIso),
+          deletedAt: local.deletedAt ? sanitizeIsoTimestamp(local.deletedAt, nowIso) : null,
+        };
+        const remote = remoteSessMap.get(base.id);
         if (
           remote &&
-          !local.deletedAt &&
+          !base.deletedAt &&
           remote.gcal_sync_status === 'synced' &&
-          Date.parse(remote.start_at) === Date.parse(local.startAt) &&
-          Date.parse(remote.end_at) === Date.parse(local.endAt) &&
-          (remote.room ?? '') === local.room
+          Date.parse(remote.start_at) === Date.parse(base.startAt) &&
+          Date.parse(remote.end_at) === Date.parse(base.endAt) &&
+          (remote.room ?? '') === base.room
         ) {
           return {
-            ...local,
+            ...base,
             googleEventId: remote.google_event_id,
             gcalSyncStatus: 'synced' as const,
           };
         }
-        return local;
+        return base;
       });
 
-      const payload = preserved.map((s) => toRemoteSession(s, user.id));
-      const { error } = await supabase
-        .from('class_sessions')
-        .upsert(payload, { onConflict: 'id' });
-      if (error) throw error;
-      pushedSessions = preserved.length;
-      await db.classSessions.bulkPut(
-        preserved.map((s) => ({ ...s, dirty: false })),
-      );
+      if (preserved.length > 0) {
+        const payload = preserved.map((s) => toRemoteSession(s, user.id));
+        const { error } = await supabase
+          .from('class_sessions')
+          .upsert(payload, { onConflict: 'id' });
+        if (error) throw error;
+        pushedSessions = preserved.length;
+        if (rekeyedSessOldIds.length > 0) {
+          await db.classSessions.bulkDelete(rekeyedSessOldIds);
+        }
+        await db.classSessions.bulkPut(
+          preserved.map((s) => ({ ...s, dirty: false })),
+        );
+      }
     }
 
     // 3. Pull remote tasks
@@ -460,12 +747,30 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 6. Sync grade_records, semester_summaries & drl_activities (graceful if tables not yet created in Supabase)
+    // 6. Sync grade_records, semester_summaries & drl_activities (user-scoped UUIDs prevent multi-user RLS collisions)
     try {
+      const { data: remoteGrades, error: gPullErr } = await supabase
+        .from('grade_records')
+        .select('*')
+        .eq('user_id', user.id);
+      if (gPullErr && !extraTableWarning) {
+        extraTableWarning = `GPA chưa sync (${gPullErr.message})`;
+      }
+      const remoteGradeIds = new Set(
+        ((remoteGrades ?? []) as { id: string }[]).map((r) => r.id),
+      );
+
       const dirtyGrades = await db.gradeRecords.filter((g) => Boolean(g.dirty)).toArray();
-      if (dirtyGrades.length > 0) {
+      if (!gPullErr && dirtyGrades.length > 0) {
+        const { itemsToPush: gradesToPush, rekeyedOldIds: rekeyedGradeOldIds } =
+          reconcileUserScopedRecords(
+            dirtyGrades,
+            remoteGradeIds,
+            user.id,
+            (g) => `grade|${g.semesterOrder}|${g.courseCode}|${g.groupCode}`,
+          );
         const { error: gPushErr } = await supabase.from('grade_records').upsert(
-          dirtyGrades.map((g) => ({
+          gradesToPush.map((g) => ({
             id: g.id,
             user_id: user.id,
             semester_name: g.semesterName,
@@ -488,20 +793,16 @@ export async function syncWithCloud(): Promise<SyncResult> {
           { onConflict: 'id' },
         );
         if (!gPushErr) {
-          pushedGrades = dirtyGrades.length;
-          await db.gradeRecords.bulkPut(dirtyGrades.map((g) => ({ ...g, dirty: false })));
+          pushedGrades = gradesToPush.length;
+          if (rekeyedGradeOldIds.length > 0) {
+            await db.gradeRecords.bulkDelete(rekeyedGradeOldIds);
+          }
+          await db.gradeRecords.bulkPut(gradesToPush.map((g) => ({ ...g, dirty: false })));
         } else if (!extraTableWarning) {
           extraTableWarning = `GPA chưa sync (${gPushErr.message})`;
         }
       }
 
-      const { data: remoteGrades, error: gPullErr } = await supabase
-        .from('grade_records')
-        .select('*')
-        .eq('user_id', user.id);
-      if (gPullErr && !extraTableWarning) {
-        extraTableWarning = `GPA chưa sync (${gPullErr.message})`;
-      }
       if (!gPullErr && remoteGrades) {
         const merged: GradeRecord[] = [];
         for (const r of remoteGrades) {
@@ -536,10 +837,25 @@ export async function syncWithCloud(): Promise<SyncResult> {
         }
       }
 
+      const { data: remoteSummaries, error: sPullErr } = await supabase
+        .from('semester_summaries')
+        .select('*')
+        .eq('user_id', user.id);
+      const remoteSummaryIds = new Set(
+        ((remoteSummaries ?? []) as { id: string }[]).map((r) => r.id),
+      );
+
       const dirtySummaries = await db.semesterSummaries.filter((s) => Boolean(s.dirty)).toArray();
-      if (dirtySummaries.length > 0) {
+      if (!sPullErr && dirtySummaries.length > 0) {
+        const { itemsToPush: summariesToPush, rekeyedOldIds: rekeyedSumOldIds } =
+          reconcileUserScopedRecords(
+            dirtySummaries,
+            remoteSummaryIds,
+            user.id,
+            (s) => `sem|${s.semesterOrder}|${s.semesterName}`,
+          );
         const { error: sPushErr } = await supabase.from('semester_summaries').upsert(
-          dirtySummaries.map((s) => ({
+          summariesToPush.map((s) => ({
             id: s.id,
             user_id: user.id,
             semester_name: s.semesterName,
@@ -557,14 +873,15 @@ export async function syncWithCloud(): Promise<SyncResult> {
           { onConflict: 'id' },
         );
         if (!sPushErr) {
-          await db.semesterSummaries.bulkPut(dirtySummaries.map((s) => ({ ...s, dirty: false })));
+          if (rekeyedSumOldIds.length > 0) {
+            await db.semesterSummaries.bulkDelete(rekeyedSumOldIds);
+          }
+          await db.semesterSummaries.bulkPut(
+            summariesToPush.map((s) => ({ ...s, dirty: false })),
+          );
         }
       }
 
-      const { data: remoteSummaries, error: sPullErr } = await supabase
-        .from('semester_summaries')
-        .select('*')
-        .eq('user_id', user.id);
       if (!sPullErr && remoteSummaries) {
         const merged: SemesterSummary[] = [];
         for (const r of remoteSummaries) {
@@ -591,10 +908,28 @@ export async function syncWithCloud(): Promise<SyncResult> {
         if (merged.length > 0) await db.semesterSummaries.bulkPut(merged);
       }
 
+      const { data: remoteDrl, error: dPullErr } = await supabase
+        .from('drl_activities')
+        .select('*')
+        .eq('user_id', user.id);
+      if (dPullErr && !extraTableWarning) {
+        extraTableWarning = `ĐRL chưa sync (${dPullErr.message})`;
+      }
+      const remoteDrlIds = new Set(
+        ((remoteDrl ?? []) as { id: string }[]).map((r) => r.id),
+      );
+
       const dirtyDrl = await db.drlActivities.filter((d) => Boolean(d.dirty)).toArray();
-      if (dirtyDrl.length > 0) {
+      if (!dPullErr && dirtyDrl.length > 0) {
+        const { itemsToPush: drlToPush, rekeyedOldIds: rekeyedDrlOldIds } =
+          reconcileUserScopedRecords(
+            dirtyDrl,
+            remoteDrlIds,
+            user.id,
+            (d) => `drl|${d.semesterKey}|${d.status}|${d.article}|${d.eventName}|${d.evidenceDetail}`,
+          );
         const { error: dPushErr } = await supabase.from('drl_activities').upsert(
-          dirtyDrl.map((d) => ({
+          drlToPush.map((d) => ({
             id: d.id,
             user_id: user.id,
             semester_key: d.semesterKey,
@@ -615,19 +950,14 @@ export async function syncWithCloud(): Promise<SyncResult> {
           { onConflict: 'id' },
         );
         if (!dPushErr) {
-          pushedDrl = dirtyDrl.length;
-          await db.drlActivities.bulkPut(dirtyDrl.map((d) => ({ ...d, dirty: false })));
+          pushedDrl = drlToPush.length;
+          if (rekeyedDrlOldIds.length > 0) {
+            await db.drlActivities.bulkDelete(rekeyedDrlOldIds);
+          }
+          await db.drlActivities.bulkPut(drlToPush.map((d) => ({ ...d, dirty: false })));
         } else if (!extraTableWarning) {
           extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
         }
-      }
-
-      const { data: remoteDrl, error: dPullErr } = await supabase
-        .from('drl_activities')
-        .select('*')
-        .eq('user_id', user.id);
-      if (dPullErr && !extraTableWarning) {
-        extraTableWarning = `ĐRL chưa sync (${dPullErr.message})`;
       }
       if (!dPullErr && remoteDrl) {
         const merged: DrlActivity[] = [];
@@ -719,7 +1049,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
       pulledSessions,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Lỗi không xác định khi đồng bộ Cloud.';
+    const msg = extractErrorMessage(err, 'Không thể đồng bộ Cloud — vui lòng thử lại.');
     return {
       ok: false,
       message: msg,
@@ -815,10 +1145,10 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
   } catch (err) {
     return {
       ok: false,
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Không thể kết nối Cloud (timeout). Link đã lưu trên máy — vui lòng thử lại.',
+      message: extractErrorMessage(
+        err,
+        'Không thể kết nối Cloud (timeout). Link đã lưu trên máy — vui lòng thử lại.',
+      ),
     };
   }
 
@@ -873,7 +1203,10 @@ export async function triggerImmediateLmsSync(): Promise<{
   } catch (err) {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : 'Không thể gọi /api/lms-sync (kiểm tra triển khai Vercel).',
+      message: extractErrorMessage(
+        err,
+        'Không thể gọi /api/lms-sync (kiểm tra triển khai Vercel).',
+      ),
     };
   }
 }

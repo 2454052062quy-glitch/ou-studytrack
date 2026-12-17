@@ -238,7 +238,7 @@ export function App() {
     setToast(msg);
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3500);
+    }, 4500);
   }, []);
 
   const refreshAuth = useCallback(async () => {
@@ -431,11 +431,17 @@ export function App() {
     setExams(saved);
 
     if (createReminderTasks) {
-      const existingExt = new Set(tasks.filter((t) => !t.deletedAt && t.externalId).map((t) => t.externalId));
+      // Include soft-deleted tasks too so re-importing exams reuses the same UUID instead of colliding on external_id
+      const existingByExt = new Map<string, TaskItem>();
+      for (const t of tasks) {
+        if (t.externalId) existingByExt.set(t.externalId, t);
+      }
       for (const ex of incoming) {
         const extId = `oumate-exam-${ex.id}`;
-        if (existingExt.has(extId)) continue;
+        const prevTask = existingByExt.get(extId);
+        if (prevTask && !prevTask.deletedAt) continue;
         await saveTaskLocal({
+          id: prevTask?.id,
           externalId: extId,
           title: `Thi ${ex.courseName} (${ex.room || 'Xem phòng'})`,
           description: `${ex.examType}${ex.groupCode ? ` • Nhóm ${ex.groupCode}` : ''}${ex.location ? `\nĐịa điểm: ${ex.location}` : ''}${ex.note ? `\nGhi chú: ${ex.note}` : ''}`,
@@ -487,10 +493,12 @@ export function App() {
 
     let linkedTaskId = sessionMarkers[session.id]?.linkedTaskId;
     if (createTask) {
+      const extId = `oumate-session-${session.id}`;
+      const existingByExt = tasks.find((t) => t.externalId === extId);
       const meta = SESSION_MARKER_META[kind];
       const savedTask = await saveTaskLocal({
-        id: linkedTaskId,
-        externalId: `oumate-session-${session.id}`,
+        id: linkedTaskId ?? existingByExt?.id,
+        externalId: extId,
         title: `[${meta.shortBadge}] ${session.courseName}${note.trim() ? ` — ${note.trim()}` : ''}`,
         description: `Phòng: ${session.isOnline ? 'Online' : session.room} • Tiết ${session.startPeriod}–${session.startPeriod + session.periodCount - 1}${session.lecturer ? ` • GV: ${session.lecturer}` : ''}`,
         courseCode: session.courseCode,
