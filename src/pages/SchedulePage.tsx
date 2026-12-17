@@ -553,14 +553,26 @@ export function SchedulePage({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div
+          className={`grid ${
+            sectionTab === 'exams'
+              ? exams.length > 0
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+              : sectionTab === 'official'
+                ? activeSessions.length > 0
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2'
+                : 'grid-cols-1'
+          } sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0`}
+        >
           {sectionTab === 'exams' ? (
             <>
               {exams.length > 0 && (
                 <button
                   type="button"
                   onClick={onClearExams}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-rose-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-rose-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
                   Xóa hết
@@ -569,10 +581,11 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={onOpenExamImport}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold ou-exam-btn whitespace-nowrap shrink-0 transition cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold ou-exam-btn whitespace-nowrap shrink-0 transition cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                Nhập Lịch thi .xlsx
+                <span className="sm:hidden">Nhập Lịch thi</span>
+                <span className="hidden sm:inline">Nhập Lịch thi .xlsx</span>
               </button>
             </>
           ) : (
@@ -580,12 +593,12 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={() => setPaletteModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
                 title="Tùy chỉnh mã màu #HEX cho Thời khóa biểu"
               >
                 <Palette className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>Bảng màu</span>
-                <span className="inline-flex items-center gap-0.5 ml-0.5">
+                <span className="hidden sm:inline-flex items-center gap-0.5 ml-0.5">
                   {safePalette.courses.slice(0, 3).map((hex, i) => (
                     <span
                       key={`dot-${i}`}
@@ -602,19 +615,20 @@ export function SchedulePage({
                     <button
                       type="button"
                       onClick={handleExportIcs}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0 transition cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
-                      Xuất .ics
+                      <span>Xuất .ics</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={onOpenImport}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
-                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                    Import TKB .xlsx
+                    <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="sm:hidden">Import TKB</span>
+                    <span className="hidden sm:inline">Import TKB .xlsx</span>
                   </button>
                 </>
               )}
@@ -839,41 +853,43 @@ export function SchedulePage({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {availableSemesters.length > 0 && (
-            <select
-              value={effectiveSemester}
-              onChange={(e) => handleSelectSemester(e.target.value)}
-              aria-label="Chọn học kỳ"
-              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer"
-            >
-              {availableSemesters.map((sem) => (
-                <option key={sem} value={sem}>
-                  {formatSemesterLabel(sem)}
-                </option>
-              ))}
-            </select>
-          )}
+        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            {availableSemesters.length > 0 && (
+              <select
+                value={effectiveSemester}
+                onChange={(e) => handleSelectSemester(e.target.value)}
+                aria-label="Chọn học kỳ"
+                className="flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-semibold text-slate-200 cursor-pointer"
+              >
+                {availableSemesters.map((sem) => (
+                  <option key={sem} value={sem}>
+                    {formatSemesterLabel(sem)}
+                  </option>
+                ))}
+              </select>
+            )}
 
-          {viewMode === 'grid' && (
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showEvening}
-                onChange={(e) => setShowEvening(e.target.checked)}
-                className="rounded accent-sky-600"
-              />
-              Thời khóa biểu tối
-            </label>
-          )}
+            {viewMode === 'grid' && (
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 whitespace-nowrap shrink-0 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showEvening}
+                  onChange={(e) => setShowEvening(e.target.checked)}
+                  className="rounded accent-sky-600"
+                />
+                <span>TKB tối</span>
+              </label>
+            )}
+          </div>
 
-          <div className="flex items-center gap-1">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1">
             {(['all', 'offline', 'online'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => handleModeFilterChange(m)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-medium text-center transition cursor-pointer whitespace-nowrap ${
                   modeFilter === m
                     ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/40'
                     : 'text-slate-400 hover:text-slate-200'

@@ -547,3 +547,12 @@ input[type="range"].progress-slider {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.55);
 }
+
+/* Hide scrollbars cleanly on single-row horizontal filter bars (prevents awkward orphan wrapping) */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

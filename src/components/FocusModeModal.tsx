@@ -394,8 +394,8 @@ export function FocusModeModal({
 
         {/* Timer Display */}
         <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/85 border border-slate-800 text-center space-y-5">
-          {/* Duration Presets */}
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {/* Duration Presets (strictly single horizontal row — never drops 15p nghỉ lonely onto row 2) */}
+          <div className="flex flex-nowrap items-center justify-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
             {PRESET_MINUTES.map((p) => {
               const active = totalSeconds === p.mins * 60;
               return (
@@ -404,7 +404,7 @@ export function FocusModeModal({
                   type="button"
                   disabled={running}
                   onClick={() => handleSelectPreset(p.mins)}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition cursor-pointer disabled:opacity-40 ${
+                  className={`px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 ${
                     active
                       ? 'bg-sky-600 text-white'
                       : 'bg-slate-950 text-slate-400 border border-slate-800 hover:text-slate-200'
@@ -416,7 +416,7 @@ export function FocusModeModal({
             })}
           </div>
 
-          {/* Animated Cute Focus Buddy + Compact Selector */}
+          {/* Animated Cute Focus Buddy + Compact Single-Row Selector */}
           <div className="space-y-2.5">
             <FocusBuddy
               kind={prefs.buddy}
@@ -424,7 +424,7 @@ export function FocusModeModal({
               finished={finished}
               progressPct={pctDone}
             />
-            <div className="flex flex-wrap items-center justify-center gap-1">
+            <div className="flex flex-nowrap items-center justify-center gap-1 overflow-x-auto no-scrollbar">
               {BUDDY_CHOICES.map((b) => {
                 const active = prefs.buddy === b.kind;
                 return (
@@ -432,7 +432,7 @@ export function FocusModeModal({
                     key={b.kind}
                     type="button"
                     onClick={() => handleSelectBuddy(b.kind)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                       active
                         ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-emerald-500/40'
                         : 'bg-slate-950/70 text-slate-400 hover:text-slate-200 border border-slate-800'

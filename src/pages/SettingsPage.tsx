@@ -1097,7 +1097,7 @@ export function SettingsPage({
                 Cảnh báo thời tiết trước giờ đi học (~60 phút)
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                Tự động lấy tọa độ đúng cơ sở OU theo TKB (Open-Meteo 0đ) để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
+                Tự động lấy tọa độ đúng cơ sở OU theo TKB để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
               </p>
             </div>
             <button

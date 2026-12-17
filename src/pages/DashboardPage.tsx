@@ -288,30 +288,31 @@ export function DashboardPage({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onOpenFocus(null)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white whitespace-nowrap transition cursor-pointer"
           >
-            <Timer className="w-4 h-4" />
-            Tập trung
+            <Timer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Tập trung</span>
           </button>
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-sm font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 whitespace-nowrap transition cursor-pointer"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-            Import TKB
+            <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+            <span>Import TKB</span>
           </button>
           <button
             type="button"
             onClick={() => onAddTask('study')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-900/30 transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-900/30 whitespace-nowrap transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            Thêm việc mới
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="sm:hidden">Thêm việc</span>
+            <span className="hidden sm:inline">Thêm việc mới</span>
           </button>
         </div>
       </div>
@@ -672,7 +673,7 @@ export function DashboardPage({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-3 sm:inline-flex items-center gap-1.5">
           {(
             [
               ['all', `Tất cả (${incompleteTasks.length})`],
@@ -684,7 +685,7 @@ export function DashboardPage({
               key={val}
               type="button"
               onClick={() => setTaskFilter(val)}
-              className={`px-3 py-1 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              className={`px-2 sm:px-3 py-1.5 sm:py-1 rounded-xl text-[11.5px] sm:text-xs font-semibold text-center whitespace-nowrap transition cursor-pointer ${
                 taskFilter === val
                   ? val === 'personal'
                     ? 'bg-teal-600 text-white'

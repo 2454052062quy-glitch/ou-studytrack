@@ -72,7 +72,7 @@ export function CampusWeatherCard({
     activeDir === 'to_home'
       ? cleanHome
         ? 'Đường về'
-        : 'Kẹt xe quanh CS'
+        : 'Kẹt xe'
       : 'Tới trường';
 
   const handleToggleDirection = () => {
@@ -95,10 +95,10 @@ export function CampusWeatherCard({
   const extraAdvisoryCount = insight ? Math.max(0, insight.advisories.length - 1) : 0;
 
   return (
-    <section className="px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2.5">
-      {/* Compact Primary Strip (Always 1 clean row on desktop, neat 2-part flex on small phones) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <section className="px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+      {/* Strictly Single-Row Header: Never drops right controls abruptly onto a 2nd line */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center shrink-0">
             {insight ? (
               <WeatherGlyph kind={insight.forecast.current.iconKind} className="w-5 h-5" />
@@ -106,61 +106,37 @@ export function CampusWeatherCard({
               <Sun className="w-5 h-5 text-amber-400" />
             )}
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
               {insight ? (
                 <>
-                  <span className="text-base font-extrabold text-white font-mono leading-none">
+                  <span className="text-base font-extrabold text-white font-mono leading-none shrink-0">
                     {insight.forecast.current.temp}°C
                   </span>
-                  <span className="text-xs font-medium text-slate-300 leading-none">
+                  <span className="hidden sm:inline text-xs font-medium text-slate-300 leading-none truncate">
                     {insight.forecast.current.conditionLabel}
                   </span>
                 </>
               ) : (
-                <span className="text-xs text-slate-400">
-                  {loading ? 'Đang lấy thời tiết...' : 'Thời tiết ngoại tuyến'}
+                <span className="text-xs text-slate-400 truncate">
+                  {loading ? 'Đang lấy thời tiết...' : 'Ngoại tuyến'}
                 </span>
               )}
-              <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-400">
-                <MapPin className="w-3 h-3 text-sky-400 shrink-0" />
-                {campus.shortName}
-              </span>
             </div>
-
-            {!expanded && primaryAdvisory ? (
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] min-w-0">
-                <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold shrink-0 ${
-                    primaryAdvisory.severity === 'alert'
-                      ? 'bg-rose-500/15 text-rose-300'
-                      : primaryAdvisory.severity === 'warn'
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-sky-500/12 text-sky-300'
-                  }`}
-                >
-                  {primaryAdvisory.badge}
-                </span>
-                <span className="text-slate-300 truncate">{primaryAdvisory.title}</span>
-                {extraAdvisoryCount > 0 && (
-                  <span className="text-slate-500 shrink-0">+{extraAdvisoryCount}</span>
-                )}
-              </div>
-            ) : !expanded && insight ? (
-              <div className="mt-0.5 text-[11px] text-slate-500 truncate">
-                Cảm giác {insight.forecast.current.apparentTemp}°C • Gió {insight.forecast.current.windKmh} km/h
-              </div>
-            ) : null}
+            <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-slate-400 min-w-0">
+              <MapPin className="w-3 h-3 text-sky-400 shrink-0" />
+              <span className="truncate">{campus.shortName}</span>
+            </div>
           </div>
         </div>
 
-        {/* Compact Right Controls: Traffic Map + Flip + Expand */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Right Controls: Always stay strictly on 1 single row */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <a
             href={activeTrafficUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap transition"
           >
             {activeDir === 'to_home' ? (
               <Home className="w-3.5 h-3.5 shrink-0" />
@@ -168,7 +144,7 @@ export function CampusWeatherCard({
               <Navigation className="w-3.5 h-3.5 shrink-0" />
             )}
             <span>{activeTrafficLabel}</span>
-            <ExternalLink className="w-3 h-3 opacity-80 shrink-0" />
+            <ExternalLink className="hidden sm:block w-3 h-3 opacity-80 shrink-0" />
           </a>
 
           <button
@@ -180,7 +156,7 @@ export function CampusWeatherCard({
                 : 'Đổi sang chiều tới trường'
             }
             aria-label="Đổi chiều xem kẹt xe"
-            className="p-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-sky-300 cursor-pointer"
+            className="p-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-sky-300 cursor-pointer shrink-0"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
           </button>
@@ -189,9 +165,10 @@ export function CampusWeatherCard({
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-300 whitespace-nowrap cursor-pointer"
+            aria-label={expanded ? 'Thu gọn thời tiết' : 'Xem chi tiết thời tiết'}
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-300 whitespace-nowrap cursor-pointer shrink-0"
           >
-            <span>{expanded ? 'Thu gọn' : 'Chi tiết'}</span>
+            <span className="hidden sm:inline">{expanded ? 'Thu gọn' : 'Chi tiết'}</span>
             {expanded ? (
               <ChevronUp className="w-3.5 h-3.5" />
             ) : (
@@ -201,38 +178,70 @@ export function CampusWeatherCard({
         </div>
       </div>
 
-      {/* Expandable Detail Drawer (only shown on tap so Home stays uncluttered) */}
+      {/* Optional single-line concise advisory strip when collapsed */}
+      {!expanded && primaryAdvisory && (
+        <div className="pt-1.5 border-t border-slate-800/70 flex items-center gap-1.5 text-[11px] min-w-0">
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded font-semibold shrink-0 ${
+              primaryAdvisory.severity === 'alert'
+                ? 'bg-rose-500/15 text-rose-300'
+                : primaryAdvisory.severity === 'warn'
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-sky-500/12 text-sky-300'
+            }`}
+          >
+            {primaryAdvisory.badge}
+          </span>
+          <span className="text-slate-300 truncate flex-1 min-w-0">{primaryAdvisory.title}</span>
+          {extraAdvisoryCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="text-sky-400 font-semibold shrink-0 cursor-pointer"
+            >
+              +{extraAdvisoryCount}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Expandable Detail Drawer */}
       {expanded && (
         <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
           {/* Quick Meta + Home Area + Refresh */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span className="truncate min-w-0">
               {insight
-                ? `Cảm giác ${insight.forecast.current.apparentTemp}°C • Gió ${insight.forecast.current.windKmh} km/h`
+                ? `${insight.forecast.current.conditionLabel} • Cảm giác ${insight.forecast.current.apparentTemp}°C • Gió ${insight.forecast.current.windKmh} km/h`
                 : 'Chưa có dữ liệu dự báo'}
-              {cleanHome ? ` • Nhà: ${cleanHome}` : ''}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleOpenHomeEditor}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sky-300 font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sky-300 font-medium whitespace-nowrap cursor-pointer"
               >
-                <Home className="w-3 h-3" />
-                {cleanHome ? 'Đổi khu vực nhà' : 'Lưu khu vực nhà'}
+                <Home className="w-3 h-3 shrink-0" />
+                {cleanHome ? 'Đổi nhà' : 'Lưu nhà'}
               </button>
               <button
                 type="button"
                 onClick={onRefresh}
                 disabled={loading}
                 aria-label="Cập nhật thời tiết"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
-                <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin text-sky-400' : ''}`} />
+                <RefreshCw className={`w-3 h-3 shrink-0 ${loading ? 'animate-spin text-sky-400' : ''}`} />
                 Làm mới
               </button>
             </div>
           </div>
+
+          {cleanHome && !editingHome && (
+            <div className="text-[11px] text-slate-400 truncate">
+              Khu vực nhà đã lưu: <strong className="text-slate-200">{cleanHome}</strong>
+            </div>
+          )}
 
           {/* Inline Private Home Area Editor */}
           {editingHome && (
@@ -358,11 +367,6 @@ export function CampusWeatherCard({
               })}
             </div>
           )}
-
-          {/* Source transparency note */}
-          <p className="text-[10.5px] text-slate-500 leading-relaxed">
-            Nguồn dự báo: <strong>Open-Meteo</strong> (mô hình khí tượng miễn phí theo tọa độ {campus.shortName}, cập nhật mỗi 30 phút — chỉ mang tính tham khảo).
-          </p>
         </div>
       )}
     </section>
