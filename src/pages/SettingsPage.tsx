@@ -768,7 +768,7 @@ export function SettingsPage({
                 <form onSubmit={handleLogin} className="space-y-3 max-w-md">
                   <p className="text-xs text-slate-400">
                     {authMode === 'login'
-                      ? 'Đăng nhập tài khoản để đồng bộ TKB, Task, GPA & ĐRL giữa máy tính và điện thoại.'
+                      ? 'Đăng nhập tài khoản để đồng bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, Task, GPA & ĐRL giữa máy tính và điện thoại.'
                       : 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'}
                   </p>
                   <input

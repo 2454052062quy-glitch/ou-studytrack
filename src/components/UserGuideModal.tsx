@@ -153,7 +153,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <div className="font-bold text-white text-sm">1. Nạp TKB chính thức &amp; Link lớp Online</div>
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Đăng nhập <code>tienichsv.ou.edu.vn</code> → <strong>Thời khóa biểu dạng học kỳ</strong> → chọn <strong>Thời khóa biểu cá nhân</strong> → bấm <strong>Xuất Excel</strong>.</li>
-                  <li>Vào tab <strong>Lịch học</strong> → bấm <strong>Import TKB .xlsx</strong> → chọn đúng cơ sở học (hoặc tự thêm cơ sở mới trong <em>Cài đặt → Khung giờ tiết học</em>).</li>
+                  <li>Vào tab <strong>Lịch học</strong> → bấm <strong>Import TKB .xlsx</strong> → chọn đúng cơ sở học (hoặc tự thêm cơ sở mới trong <em>Cài đặt → Khung giờ cơ sở OU</em>).</li>
                   <li>Với buổi <strong>Online</strong>, bấm biểu tượng bút chì để gắn sẵn link Google Meet / Teams / Zoom cho từng môn. Dùng <strong>Xuất .ics</strong> để nhập vào Apple/Google Calendar.</li>
                 </ol>
               </div>
@@ -191,7 +191,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <div className="font-bold text-white text-sm">1. Tách riêng Học tập &amp; Việc cá nhân</div>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Tab <strong>Tasks</strong> hỗ trợ chuyển nhanh giữa <strong>Tất cả</strong>, <strong>Học tập</strong> (bài tập LMS, ĐRL, kiểm tra) và <strong>Cá nhân</strong> (gắn thẻ Sức khỏe, Tài chính, Việc nhà, Dự án riêng...).</li>
-                  <li>Bấm các nút mốc tiến độ <code>0% · 25% · 50% · 75% · 90%</code> để cập nhật mức đang làm (không bao giờ tự tick nhầm thành Hoàn thành). Khi thực sự xong, bấm vòng tròn Tick hoặc nút <strong>Hoàn thành</strong> (có kèm nút <strong>Hoàn tác</strong> trong 5 giây).</li>
+                  <li>Chạm vào dòng <strong>Tiến độ: ...% ▾</strong> (hoặc thanh tiến độ) để mở nhanh 5 mốc <code>0% · 25% · 50% · 75% · 90%</code> — tự đóng sau khi chọn và không bao giờ tự tick nhầm thành Hoàn thành. Khi thực sự xong, bấm vòng tròn Tick hoặc nút <strong>Hoàn thành</strong> (có nút <strong>Hoàn tác</strong> trong 5 giây).</li>
                 </ul>
               </div>
 
@@ -202,7 +202,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Bấm nút <strong>Tập trung</strong> trên Trang chủ / Tasks (hoặc bấm biểu tượng đồng hồ trên từng Task) để mở chế độ toàn màn hình.</li>
-                  <li><strong>Khóa tập trung &amp; Giữ sáng:</strong> Tự động giữ sáng màn hình, cảnh báo nếu rời tab, và yêu cầu <strong>Giữ 3s để thoát</strong> khi đồng hồ đang chạy để hạn chế bấm nhầm.</li>
+                  <li><strong>Khóa tập trung &amp; Toàn màn hình:</strong> Khi bấm <em>Bắt đầu</em>, app tự giữ sáng màn hình, bật khóa tập trung (giữ khóa kể cả khi <em>Tạm dừng</em>, chặn bấm Back nhầm trên Android) và yêu cầu nhấn giữ nút <strong>Giữ 3s để thoát</strong> nếu muốn rời giữa chừng. Có thêm nút phóng <strong>Toàn màn hình</strong> trên Android Chrome &amp; Máy tính.</li>
                   <li><strong>Âm thanh nền 100% Offline &amp; YouTube:</strong> Chọn âm lặp lại không tốn mạng (<em>Mưa rơi, Brown Noise, Gió dịu</em>) hoặc dán link YouTube Lofi/Piano bật chế độ <em>Lặp lại (Loop)</em>.</li>
                   <li><strong>Bạn đồng hành chuyển động:</strong> Chọn <em>Cây mầm</em> (lớn dần &amp; nở hoa khi hoàn thành 100%), <em>Mochi</em> đeo tai nghe, <em>Cà chua</em> hoặc <em>Tắt</em> nếu muốn tối giản.</li>
                 </ul>
@@ -213,7 +213,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Đăng nhập <code>lms.ou.edu.vn</code> (đúng học kỳ hiện tại) → mở <strong>Lịch (Calendar)</strong> → bấm <strong>Xuất lịch (Export calendar)</strong>.</li>
                   <li>Chọn <strong>Tất cả các sự kiện</strong> + <strong>Sắp tới và gần đây (60 ngày)</strong> → bấm <strong>Lấy URL lịch</strong> và copy link <code>export_execute.php?...</code>.</li>
-                  <li>Vào <strong>Cài đặt &amp; Sync</strong> → dán vào ô <strong>Link lịch LMS OU (.ics)</strong> → bấm <strong>Lưu link LMS</strong> rồi <strong>Quét LMS OU ngay lập tức</strong>.</li>
+                  <li>Đăng nhập <strong>Cloud Sync &amp; LMS OU</strong> trong <strong>Cài đặt &amp; Sync</strong> → dán vào ô <strong>Link lịch LMS OU (.ics)</strong> → bấm <strong>Lưu link LMS</strong> rồi bấm <strong>Quét LMS OU</strong>.</li>
                 </ol>
               </div>
             </div>
@@ -265,8 +265,9 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   2. Đồng bộ nhiều thiết bị (Cloud Sync) &amp; Thông báo
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li>Vào <strong>Cài đặt &amp; Sync → Tạo tài khoản mới</strong> (Email + Mật khẩu riêng) để đồng bộ toàn bộ TKB, Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn, Task, GPA, ĐRL và Bảng màu giữa máy tính và điện thoại. Dữ liệu mỗi tài khoản được tách biệt hoàn toàn bằng bảo mật <strong>Supabase RLS</strong>.</li>
-                  <li>Sau khi đăng nhập, bấm <strong>Bật Push trên thiết bị này</strong> và bật <strong>Báo cáo mỗi tối</strong> để nhận tổng kết việc đã làm và lịch học ngày mai.</li>
+                  <li>Vào <strong>Cài đặt &amp; Sync → Cloud Sync &amp; LMS OU → Tạo tài khoản mới</strong> (Email + Mật khẩu từ 6 ký tự, dùng ngay không cần cài đặt kỹ thuật) để tự động đồng bộ toàn bộ TKB, Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn, Task, GPA, ĐRL và Bảng màu giữa máy tính và điện thoại. Dữ liệu mỗi tài khoản được tách biệt hoàn toàn bằng bảo mật <strong>Supabase RLS</strong>.</li>
+                  <li><em>Riêng tư cục bộ:</em> Hình nền, Avatar, Voice <code>.mp3/.m4a</code> và Khu vực nhà chỉ lưu trên từng thiết bị, không tải lên Cloud.</li>
+                  <li>Mở mục <strong>Thông báo &amp; Báo cáo tối</strong> để bấm <strong>Bật Push trên thiết bị này</strong>, bật <strong>Báo cáo mỗi tối</strong> (có thể chọn thêm <em>Gửi kèm Gmail</em>) và thử <strong>Cảnh báo Thời tiết</strong> trước giờ học.</li>
                 </ul>
               </div>
 
@@ -276,7 +277,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   3. Sao lưu &amp; Khôi phục Offline (.json)
                 </div>
                 <p>
-                  Trong <strong>Cài đặt → Sao lưu &amp; Khôi phục Offline</strong>, bấm <strong>Xuất file Sao lưu (.json)</strong> để tải 1 file duy nhất chứa toàn bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, GPA, ĐRL &amp; Task. Khi đổi điện thoại hoặc dùng chế độ không đăng nhập, chỉ cần nạp lại file này là phục hồi nguyên vẹn.
+                  Trong <strong>Cài đặt → Ứng dụng &amp; Sao lưu .json</strong>, bấm <strong>Xuất file .json</strong> để tải 1 file duy nhất chứa toàn bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, GPA, ĐRL &amp; Task. Khi đổi điện thoại hoặc dùng chế độ không đăng nhập, bấm <strong>Khôi phục .json</strong> là phục hồi nguyên vẹn.
                 </p>
               </div>
             </div>
@@ -297,7 +298,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   2. Hình nền, Avatar cắt khung &amp; Voice (.mp3 / .m4a)
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li>Mở mục <strong>Cá nhân hóa (Hình nền, Idol &amp; Voice)</strong> trong Cài đặt. Mọi ảnh và file âm thanh chỉ lưu riêng trên máy này.</li>
+                  <li>Mở mục <strong>Cá nhân hóa &amp; Voice</strong> trong Cài đặt. Mọi ảnh và file âm thanh chỉ lưu riêng trên máy này.</li>
                   <li>Khi chọn ảnh <strong>Avatar</strong>, khung cắt ảnh tự mở cho phép kéo căn mặt và phóng to/thu nhỏ; bấm <strong>Chỉnh khung</strong> bất cứ lúc nào để căn lại.</li>
                   <li>Tải lên file <code>.mp3</code> / <code>.m4a</code> / <code>.wav</code> (≤ 5MB) để phát khi bấm <strong>Nghe voice</strong>, lúc tick <strong>Hoàn thành Task</strong> hoặc khi xong phiên <strong>Pomodoro</strong>.</li>
                   <li><strong>Âm báo trên màn hình khóa:</strong> trình duyệt không cho Web App phát <code>.mp3</code> chạy ngầm khi khóa máy. Riêng trên <strong>Android</strong>, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> để chọn thẳng file <code>.mp3</code> trong máy làm nhạc chuông riêng cho app!</li>
