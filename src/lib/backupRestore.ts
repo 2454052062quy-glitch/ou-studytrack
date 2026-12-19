@@ -21,6 +21,7 @@ import {
   saveAttendanceMap,
   saveCourseNotesMap,
   saveSessionMarkersMap,
+  touchExtrasSyncMeta,
   type AttendanceRecord,
   type CourseNote,
   type SessionMarker,
@@ -139,9 +140,18 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
 
   const exams = Array.isArray(payload.extras?.exams) ? payload.extras.exams : [];
   if (exams.length > 0) saveExams(exams);
-  if (payload.extras?.sessionMarkers) saveSessionMarkersMap(payload.extras.sessionMarkers);
-  if (payload.extras?.attendance) saveAttendanceMap(payload.extras.attendance);
-  if (payload.extras?.courseNotes) saveCourseNotesMap(payload.extras.courseNotes);
+  if (payload.extras?.sessionMarkers) {
+    saveSessionMarkersMap(payload.extras.sessionMarkers);
+    if (Object.keys(payload.extras.sessionMarkers).length > 0) touchExtrasSyncMeta('markers');
+  }
+  if (payload.extras?.attendance) {
+    saveAttendanceMap(payload.extras.attendance);
+    if (Object.keys(payload.extras.attendance).length > 0) touchExtrasSyncMeta('attendance');
+  }
+  if (payload.extras?.courseNotes) {
+    saveCourseNotesMap(payload.extras.courseNotes);
+    if (Object.keys(payload.extras.courseNotes).length > 0) touchExtrasSyncMeta('notes');
+  }
   if (typeof payload.extras?.homeAddress === 'string') {
     saveHomeAddress(payload.extras.homeAddress);
   }

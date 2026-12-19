@@ -1,5 +1,21 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import { sanitizeCustomCampuses } from './campusPresets';
+import { loadExams, saveExams, type ExamRecord } from './ouExamParser';
+import {
+  loadAttendanceMap,
+  loadCourseNotes,
+  loadExtrasSyncMeta,
+  loadSessionMarkers,
+  saveAttendanceMap,
+  saveCourseNotesMap,
+  saveExtrasSyncMeta,
+  saveSessionMarkersMap,
+  touchExtrasSyncMeta,
+  type AttendanceRecord,
+  type CourseNote,
+  type ExtrasSyncMeta,
+  type SessionMarker,
+} from './studyExtras';
 import { sanitizeTimetablePalette } from './timetablePalette';
 import type {
   ClassSession,
@@ -121,9 +137,11 @@ export function reconcileUserScopedRecords<
 ): {
   itemsToPush: T[];
   rekeyedOldIds: string[];
+  rekeyMap: Record<string, string>;
 } {
   const byTargetId = new Map<string, T>();
   const rekeyedOldIds: string[] = [];
+  const rekeyMap: Record<string, string> = {};
 
   for (const item of dirtyItems) {
     const scopedId = deterministicUserUuid(userId, buildNaturalKey(item));
@@ -138,6 +156,7 @@ export function reconcileUserScopedRecords<
 
     if (targetId !== item.id) {
       rekeyedOldIds.push(item.id);
+      rekeyMap[item.id] = targetId;
     }
 
     const candidate: T = { ...item, id: targetId };
@@ -162,6 +181,7 @@ export function reconcileUserScopedRecords<
   return {
     itemsToPush: Array.from(byTargetId.values()),
     rekeyedOldIds: Array.from(new Set(rekeyedOldIds)).filter((id) => !byTargetId.has(id)),
+    rekeyMap,
   };
 }
 
@@ -414,6 +434,366 @@ function isRemoteNewerOrEqual(remoteIso: string, localIso: string): boolean {
   return r >= l;
 }
 
+function isStrictlyNewer(aIso: string | undefined, bIso: string | undefined): boolean {
+  if (!aIso) return false;
+  if (!bIso) return true;
+  const a = Date.parse(aIso);
+  const b = Date.parse(bIso);
+  if (Number.isNaN(a) || Number.isNaN(b)) return aIso > bIso;
+  return a > b;
+}
+
+/**
+ * Reserved JSONB key stored inside `user_settings.course_links` on Supabase so
+ * Lịch thi, Đánh dấu buổi học, Chuyên cần 30% & Ghi chú môn sync automatically
+ * across devices for every signed-in account with ZERO SQL migrations.
+ */
+export const EXTRAS_ENVELOPE_KEY = '__oumate_extras_v1__';
+
+export interface SyncedStudyExtrasEnvelope {
+  version: 1;
+  exams: ExamRecord[];
+  examsUpdatedAt: string;
+  sessionMarkers: Record<string, SessionMarker>;
+  markersUpdatedAt: string;
+  attendance: Record<string, AttendanceRecord>;
+  attendanceUpdatedAt: string;
+  courseNotes: Record<string, CourseNote>;
+  notesUpdatedAt: string;
+}
+
+function sanitizePlainRecord<T>(raw: unknown): Record<string, T> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return { ...(raw as Record<string, T>) };
+}
+
+function sanitizeExtrasEnvelope(raw: unknown): SyncedStudyExtrasEnvelope | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<SyncedStudyExtrasEnvelope>;
+  return {
+    version: 1,
+    exams: Array.isArray(obj.exams) ? (obj.exams as ExamRecord[]) : [],
+    examsUpdatedAt: typeof obj.examsUpdatedAt === 'string' ? obj.examsUpdatedAt : '',
+    sessionMarkers: sanitizePlainRecord<SessionMarker>(obj.sessionMarkers),
+    markersUpdatedAt: typeof obj.markersUpdatedAt === 'string' ? obj.markersUpdatedAt : '',
+    attendance: sanitizePlainRecord<AttendanceRecord>(obj.attendance),
+    attendanceUpdatedAt:
+      typeof obj.attendanceUpdatedAt === 'string' ? obj.attendanceUpdatedAt : '',
+    courseNotes: sanitizePlainRecord<CourseNote>(obj.courseNotes),
+    notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
+  };
+}
+
+/**
+ * Separates pure `courseCode -> URL` links from the embedded `__oumate_extras_v1__` envelope
+ * so UI components always receive a clean `Record<string, string>`.
+ */
+export function extractCourseLinksAndExtras(rawCourseLinks: unknown): {
+  cleanLinks: Record<string, string>;
+  extras: SyncedStudyExtrasEnvelope | null;
+} {
+  const cleanLinks: Record<string, string> = {};
+  let extras: SyncedStudyExtrasEnvelope | null = null;
+  if (!rawCourseLinks || typeof rawCourseLinks !== 'object' || Array.isArray(rawCourseLinks)) {
+    return { cleanLinks, extras };
+  }
+  for (const [key, val] of Object.entries(rawCourseLinks as Record<string, unknown>)) {
+    if (key === EXTRAS_ENVELOPE_KEY) {
+      extras = sanitizeExtrasEnvelope(val);
+      continue;
+    }
+    if (key.startsWith('__')) continue;
+    if (typeof val === 'string' && val.trim()) {
+      cleanLinks[key] = val.trim();
+    }
+  }
+  return { cleanLinks, extras };
+}
+
+export function packCourseLinksWithExtras(
+  cleanLinks: Record<string, string>,
+  extras: SyncedStudyExtrasEnvelope,
+): Record<string, unknown> {
+  const packed: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(cleanLinks)) {
+    if (key.startsWith('__')) continue;
+    if (typeof val === 'string' && val.trim()) {
+      packed[key] = val.trim();
+    }
+  }
+  packed[EXTRAS_ENVELOPE_KEY] = extras;
+  return packed;
+}
+
+function hasAnyExtrasData(env: SyncedStudyExtrasEnvelope): boolean {
+  return (
+    env.exams.length > 0 ||
+    Object.keys(env.sessionMarkers).length > 0 ||
+    Object.keys(env.attendance).length > 0 ||
+    Object.keys(env.courseNotes).length > 0
+  );
+}
+
+function latestEntryTimestamp<T extends { updatedAt?: string }>(map: Record<string, T>): string {
+  let latest = '';
+  for (const item of Object.values(map)) {
+    if (item?.updatedAt && isStrictlyNewer(item.updatedAt, latest)) {
+      latest = item.updatedAt;
+    }
+  }
+  return latest;
+}
+
+function mergeTimedMap<T extends { updatedAt?: string }>(
+  localMap: Record<string, T>,
+  localSectionAt: string,
+  remoteMap: Record<string, T>,
+  remoteSectionAt: string,
+  localDirty: boolean,
+  lastSyncedAt: string,
+  fallbackIso: string,
+): { merged: Record<string, T>; updatedAt: string } {
+  // Neither side has section timestamps yet (e.g. legacy local data before upgrade)
+  if (!localSectionAt && !remoteSectionAt) {
+    const merged: Record<string, T> = { ...localMap };
+    for (const [k, rItem] of Object.entries(remoteMap)) {
+      const lItem = merged[k];
+      if (!lItem || isRemoteNewerOrEqual(rItem.updatedAt ?? '', lItem.updatedAt ?? '')) {
+        merged[k] = rItem;
+      }
+    }
+    const maxAt = latestEntryTimestamp(merged);
+    return {
+      merged,
+      updatedAt: maxAt || (Object.keys(merged).length > 0 ? fallbackIso : ''),
+    };
+  }
+
+  const remoteWins =
+    Boolean(remoteSectionAt) &&
+    (!localSectionAt || isRemoteNewerOrEqual(remoteSectionAt, localSectionAt));
+
+  // Fast path: local has no pending edits and remote is newer/equal -> remote is strictly authoritative (deletions propagate cleanly)
+  if (remoteWins && !localDirty) {
+    return { merged: { ...remoteMap }, updatedAt: remoteSectionAt };
+  }
+
+  // 3-way merge using `lastSyncedAt` watermark so concurrent offline edits on different keys
+  // survive on both devices while genuine deletions (items older than `lastSyncedAt`) never resurrect!
+  if (remoteWins) {
+    const merged: Record<string, T> = { ...remoteMap };
+    let updatedAt = remoteSectionAt;
+    for (const [k, lItem] of Object.entries(localMap)) {
+      const rItem = merged[k];
+      if (rItem) {
+        if (isStrictlyNewer(lItem.updatedAt, rItem.updatedAt)) {
+          merged[k] = lItem;
+          if (lItem.updatedAt && isStrictlyNewer(lItem.updatedAt, updatedAt)) {
+            updatedAt = lItem.updatedAt;
+          }
+        }
+      } else if (!lastSyncedAt || isStrictlyNewer(lItem.updatedAt, lastSyncedAt)) {
+        merged[k] = lItem;
+        if (lItem.updatedAt && isStrictlyNewer(lItem.updatedAt, updatedAt)) {
+          updatedAt = lItem.updatedAt;
+        }
+      }
+    }
+    return { merged, updatedAt };
+  }
+
+  // Local section timestamp is strictly newer
+  const merged: Record<string, T> = { ...localMap };
+  let updatedAt = localSectionAt;
+  for (const [k, rItem] of Object.entries(remoteMap)) {
+    const lItem = merged[k];
+    if (lItem) {
+      if (isStrictlyNewer(rItem.updatedAt, lItem.updatedAt)) {
+        merged[k] = rItem;
+        if (rItem.updatedAt && isStrictlyNewer(rItem.updatedAt, updatedAt)) {
+          updatedAt = rItem.updatedAt;
+        }
+      }
+    } else if (!lastSyncedAt || isStrictlyNewer(rItem.updatedAt, lastSyncedAt)) {
+      merged[k] = rItem;
+      if (rItem.updatedAt && isStrictlyNewer(rItem.updatedAt, updatedAt)) {
+        updatedAt = rItem.updatedAt;
+      }
+    }
+  }
+  return { merged, updatedAt };
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => stableJson(v)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function mergeSyncedStudyExtras(
+  local: {
+    exams: ExamRecord[];
+    sessionMarkers: Record<string, SessionMarker>;
+    attendance: Record<string, AttendanceRecord>;
+    courseNotes: Record<string, CourseNote>;
+    meta: ExtrasSyncMeta;
+  },
+  remote: SyncedStudyExtrasEnvelope | null,
+  nowIso = new Date().toISOString(),
+): {
+  merged: SyncedStudyExtrasEnvelope;
+  localChanged: boolean;
+  shouldPush: boolean;
+} {
+  const localEnv: SyncedStudyExtrasEnvelope = {
+    version: 1,
+    exams: local.exams,
+    examsUpdatedAt: local.meta.examsUpdatedAt,
+    sessionMarkers: local.sessionMarkers,
+    markersUpdatedAt: local.meta.markersUpdatedAt,
+    attendance: local.attendance,
+    attendanceUpdatedAt: local.meta.attendanceUpdatedAt,
+    courseNotes: local.courseNotes,
+    notesUpdatedAt: local.meta.notesUpdatedAt,
+  };
+
+  if (!remote) {
+    const hasData = hasAnyExtrasData(localEnv);
+    if (!hasData && !local.meta.dirty) {
+      return { merged: localEnv, localChanged: false, shouldPush: false };
+    }
+    const seeded: SyncedStudyExtrasEnvelope = {
+      version: 1,
+      exams: localEnv.exams,
+      examsUpdatedAt:
+        localEnv.examsUpdatedAt || (localEnv.exams.length > 0 ? nowIso : ''),
+      sessionMarkers: localEnv.sessionMarkers,
+      markersUpdatedAt:
+        localEnv.markersUpdatedAt ||
+        latestEntryTimestamp(localEnv.sessionMarkers) ||
+        (Object.keys(localEnv.sessionMarkers).length > 0 ? nowIso : ''),
+      attendance: localEnv.attendance,
+      attendanceUpdatedAt:
+        localEnv.attendanceUpdatedAt ||
+        latestEntryTimestamp(localEnv.attendance) ||
+        (Object.keys(localEnv.attendance).length > 0 ? nowIso : ''),
+      courseNotes: localEnv.courseNotes,
+      notesUpdatedAt:
+        localEnv.notesUpdatedAt ||
+        latestEntryTimestamp(localEnv.courseNotes) ||
+        (Object.keys(localEnv.courseNotes).length > 0 ? nowIso : ''),
+    };
+    return { merged: seeded, localChanged: false, shouldPush: true };
+  }
+
+  // Merge exams (array without per-item timestamp)
+  let mergedExams: ExamRecord[];
+  let mergedExamsAt: string;
+  if (!localEnv.examsUpdatedAt && !remote.examsUpdatedAt) {
+    if (localEnv.exams.length > 0 && remote.exams.length === 0) {
+      mergedExams = localEnv.exams;
+      mergedExamsAt = nowIso;
+    } else if (remote.exams.length > 0 && localEnv.exams.length === 0) {
+      mergedExams = remote.exams;
+      mergedExamsAt = nowIso;
+    } else {
+      const byId = new Map<string, ExamRecord>();
+      for (const e of localEnv.exams) byId.set(e.id, e);
+      for (const e of remote.exams) byId.set(e.id, e);
+      mergedExams = Array.from(byId.values()).sort((a, b) => a.startAt.localeCompare(b.startAt));
+      mergedExamsAt = mergedExams.length > 0 ? nowIso : '';
+    }
+  } else if (
+    remote.examsUpdatedAt &&
+    (!localEnv.examsUpdatedAt || isRemoteNewerOrEqual(remote.examsUpdatedAt, localEnv.examsUpdatedAt))
+  ) {
+    mergedExams = remote.exams;
+    mergedExamsAt = remote.examsUpdatedAt;
+  } else {
+    mergedExams = localEnv.exams;
+    mergedExamsAt = localEnv.examsUpdatedAt;
+  }
+
+  const watermark = local.meta.lastSyncedAt ?? '';
+  const markersRes = mergeTimedMap(
+    localEnv.sessionMarkers,
+    localEnv.markersUpdatedAt,
+    remote.sessionMarkers,
+    remote.markersUpdatedAt,
+    local.meta.dirty,
+    watermark,
+    nowIso,
+  );
+  const attRes = mergeTimedMap(
+    localEnv.attendance,
+    localEnv.attendanceUpdatedAt,
+    remote.attendance,
+    remote.attendanceUpdatedAt,
+    local.meta.dirty,
+    watermark,
+    nowIso,
+  );
+  const notesRes = mergeTimedMap(
+    localEnv.courseNotes,
+    localEnv.notesUpdatedAt,
+    remote.courseNotes,
+    remote.notesUpdatedAt,
+    local.meta.dirty,
+    watermark,
+    nowIso,
+  );
+
+  const merged: SyncedStudyExtrasEnvelope = {
+    version: 1,
+    exams: mergedExams,
+    examsUpdatedAt: mergedExamsAt,
+    sessionMarkers: markersRes.merged,
+    markersUpdatedAt: markersRes.updatedAt,
+    attendance: attRes.merged,
+    attendanceUpdatedAt: attRes.updatedAt,
+    courseNotes: notesRes.merged,
+    notesUpdatedAt: notesRes.updatedAt,
+  };
+
+  const localChanged =
+    stableJson({
+      exams: localEnv.exams,
+      sessionMarkers: localEnv.sessionMarkers,
+      attendance: localEnv.attendance,
+      courseNotes: localEnv.courseNotes,
+    }) !==
+    stableJson({
+      exams: merged.exams,
+      sessionMarkers: merged.sessionMarkers,
+      attendance: merged.attendance,
+      courseNotes: merged.courseNotes,
+    });
+
+  const remoteChanged =
+    stableJson({
+      exams: remote.exams,
+      sessionMarkers: remote.sessionMarkers,
+      attendance: remote.attendance,
+      courseNotes: remote.courseNotes,
+    }) !==
+    stableJson({
+      exams: merged.exams,
+      sessionMarkers: merged.sessionMarkers,
+      attendance: merged.attendance,
+      courseNotes: merged.courseNotes,
+    });
+
+  const shouldPush = local.meta.dirty || remoteChanged;
+  return { merged, localChanged, shouldPush };
+}
+
 /**
  * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
  */
@@ -460,6 +840,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
   let pulledGrades = 0;
   let pushedDrl = 0;
   let pulledDrl = 0;
+  let syncedExtras = false;
   let extraTableWarning = '';
 
   try {
@@ -507,14 +888,17 @@ export async function syncWithCloud(): Promise<SyncResult> {
       .toArray();
     if (dirtySessions.length > 0) {
       const nowIso = new Date().toISOString();
-      const { itemsToPush: scopedSessions, rekeyedOldIds: rekeyedSessOldIds } =
-        reconcileUserScopedRecords(
-          dirtySessions,
-          remoteSessIds,
-          user.id,
-          (s) =>
-            `sess|${(s.semesterKey || '').trim()}|${(s.courseCode || '').trim().toUpperCase()}|${s.date}|${s.startPeriod}|${(s.room || '').trim().toUpperCase()}`,
-        );
+      const {
+        itemsToPush: scopedSessions,
+        rekeyedOldIds: rekeyedSessOldIds,
+        rekeyMap: sessRekeyMap,
+      } = reconcileUserScopedRecords(
+        dirtySessions,
+        remoteSessIds,
+        user.id,
+        (s) =>
+          `sess|${(s.semesterKey || '').trim()}|${(s.courseCode || '').trim().toUpperCase()}|${s.date}|${s.startPeriod}|${(s.room || '').trim().toUpperCase()}`,
+      );
 
       const preserved: ClassSession[] = scopedSessions.map((local) => {
         const startAt = sanitizeIsoTimestamp(local.startAt, nowIso);
@@ -565,6 +949,26 @@ export async function syncWithCloud(): Promise<SyncResult> {
         pushedSessions = preserved.length;
         if (rekeyedSessOldIds.length > 0) {
           await db.classSessions.bulkDelete(rekeyedSessOldIds);
+        }
+        // Migrate any local SessionMarkers whose sessionId was re-keyed to the user-scoped UUID
+        if (Object.keys(sessRekeyMap).length > 0) {
+          const curMarkers = loadSessionMarkers();
+          let migratedAny = false;
+          const nextMarkers = { ...curMarkers };
+          for (const [oldId, newId] of Object.entries(sessRekeyMap)) {
+            const oldMarker = nextMarkers[oldId];
+            if (oldMarker) {
+              if (!nextMarkers[newId]) {
+                nextMarkers[newId] = { ...oldMarker, sessionId: newId };
+              }
+              delete nextMarkers[oldId];
+              migratedAny = true;
+            }
+          }
+          if (migratedAny) {
+            saveSessionMarkersMap(nextMarkers);
+            touchExtrasSyncMeta('markers');
+          }
         }
         await db.classSessions.bulkPut(
           preserved.map((s) => ({ ...s, dirty: false })),
@@ -621,30 +1025,129 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 5. Sync user_settings (LMS .ics URL, campus preset, semester key, online course links, evening report config)
+    // 5. Sync user_settings + embedded study extras (Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn)
     const localSettings = await ensureDefaultSettings();
-    if (localSettings.settingsDirty) {
+    const { data: remoteSettings } = await supabase
+      .from('user_settings')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    const { cleanLinks: localCleanLinks } = extractCourseLinksAndExtras(
+      localSettings.courseLinks ?? {},
+    );
+    const { cleanLinks: remoteCleanLinks, extras: remoteExtras } = extractCourseLinksAndExtras(
+      remoteSettings?.course_links,
+    );
+
+    const localExtrasInput = {
+      exams: loadExams(),
+      sessionMarkers: loadSessionMarkers(),
+      attendance: loadAttendanceMap(),
+      courseNotes: loadCourseNotes(),
+      meta: loadExtrasSyncMeta(),
+    };
+    const {
+      merged: mergedExtras,
+      localChanged: extrasLocalChanged,
+      shouldPush: extrasShouldPush,
+    } = mergeSyncedStudyExtras(localExtrasInput, remoteExtras);
+
+    if (extrasLocalChanged) {
+      saveExams(mergedExtras.exams, { fromCloud: true });
+      saveSessionMarkersMap(mergedExtras.sessionMarkers);
+      saveAttendanceMap(mergedExtras.attendance);
+      saveCourseNotesMap(mergedExtras.courseNotes);
+      syncedExtras = true;
+    }
+    if (extrasLocalChanged || (remoteExtras && !localExtrasInput.meta.dirty)) {
+      saveExtrasSyncMeta({
+        examsUpdatedAt: mergedExtras.examsUpdatedAt,
+        markersUpdatedAt: mergedExtras.markersUpdatedAt,
+        attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
+        notesUpdatedAt: mergedExtras.notesUpdatedAt,
+        lastSyncedAt: extrasShouldPush
+          ? localExtrasInput.meta.lastSyncedAt
+          : new Date().toISOString(),
+        dirty: extrasShouldPush,
+      });
+    }
+
+    const mergedCleanLinks: Record<string, string> = localSettings.settingsDirty
+      ? localCleanLinks
+      : Object.keys(remoteCleanLinks).length > 0
+        ? remoteCleanLinks
+        : localCleanLinks;
+
+    let effectiveSettings = { ...localSettings, courseLinks: mergedCleanLinks };
+    if (!localSettings.settingsDirty && remoteSettings) {
+      const patch: Partial<typeof localSettings> = {};
+      if (
+        typeof remoteSettings.lms_ics_url === 'string' &&
+        remoteSettings.lms_ics_url.trim() &&
+        remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
+      ) {
+        patch.lmsIcsUrl = remoteSettings.lms_ics_url.trim();
+      }
+      if (stableJson(mergedCleanLinks) !== stableJson(localSettings.courseLinks ?? {})) {
+        patch.courseLinks = mergedCleanLinks;
+      }
+      if (typeof remoteSettings.evening_report_enabled === 'boolean') {
+        patch.eveningReportEnabled = remoteSettings.evening_report_enabled;
+      }
+      if (
+        typeof remoteSettings.evening_report_time === 'string' &&
+        remoteSettings.evening_report_time
+      ) {
+        patch.eveningReportTime = remoteSettings.evening_report_time;
+      }
+      if (typeof remoteSettings.evening_report_email === 'boolean') {
+        patch.eveningReportEmail = remoteSettings.evening_report_email;
+      }
+      if (
+        remoteSettings.timetable_palette &&
+        typeof remoteSettings.timetable_palette === 'object'
+      ) {
+        patch.timetablePalette = sanitizeTimetablePalette(
+          remoteSettings.timetable_palette as Partial<
+            NonNullable<typeof localSettings.timetablePalette>
+          >,
+        );
+      }
+      if (Array.isArray(remoteSettings.custom_campuses)) {
+        patch.customCampuses = sanitizeCustomCampuses(remoteSettings.custom_campuses);
+      }
+      if (Object.keys(patch).length > 0) {
+        await updateSettings({ ...patch, settingsDirty: false });
+        effectiveSettings = { ...effectiveSettings, ...patch };
+      }
+    }
+
+    if (localSettings.settingsDirty || extrasShouldPush) {
+      const packedCourseLinks = packCourseLinksWithExtras(mergedCleanLinks, mergedExtras);
       const basePayload = {
         user_id: user.id,
-        lms_ics_url: (localSettings.lmsIcsUrl ?? '').trim(),
-        campus_preset: localSettings.campusPreset,
-        semester_key: localSettings.semesterKey,
+        lms_ics_url: (effectiveSettings.lmsIcsUrl ?? '').trim(),
+        campus_preset: effectiveSettings.campusPreset,
+        semester_key: effectiveSettings.semesterKey,
         updated_at: new Date().toISOString(),
       };
       const extendedPayload = {
         ...basePayload,
-        course_links: localSettings.courseLinks ?? {},
-        evening_report_enabled: localSettings.eveningReportEnabled ?? true,
-        evening_report_time: localSettings.eveningReportTime ?? '21:00',
-        evening_report_email: localSettings.eveningReportEmail ?? false,
-        timetable_palette: localSettings.timetablePalette ?? null,
-        custom_campuses: localSettings.customCampuses ?? [],
+        course_links: packedCourseLinks,
+        evening_report_enabled: effectiveSettings.eveningReportEnabled ?? true,
+        evening_report_time: effectiveSettings.eveningReportTime ?? '21:00',
+        evening_report_email: effectiveSettings.eveningReportEmail ?? false,
+        timetable_palette: effectiveSettings.timetablePalette ?? null,
+        custom_campuses: effectiveSettings.customCampuses ?? [],
       };
+      let pushedWithCourseLinks = false;
+      let pushedBaseOnly = false;
       const { error: settingsPushErr } = await supabase
         .from('user_settings')
         .upsert(extendedPayload, { onConflict: 'user_id' });
       if (!settingsPushErr) {
-        await updateSettings({ settingsDirty: false });
+        pushedWithCourseLinks = true;
       } else {
         // Fallback if custom_campuses / timetable_palette / evening_report_* / course_links columns haven't been added on Supabase yet
         const { error: paletteErr } = await supabase
@@ -652,97 +1155,64 @@ export async function syncWithCloud(): Promise<SyncResult> {
           .upsert(
             {
               ...basePayload,
-              course_links: localSettings.courseLinks ?? {},
-              evening_report_enabled: localSettings.eveningReportEnabled ?? true,
-              evening_report_time: localSettings.eveningReportTime ?? '21:00',
-              evening_report_email: localSettings.eveningReportEmail ?? false,
-              timetable_palette: localSettings.timetablePalette ?? null,
+              course_links: packedCourseLinks,
+              evening_report_enabled: effectiveSettings.eveningReportEnabled ?? true,
+              evening_report_time: effectiveSettings.eveningReportTime ?? '21:00',
+              evening_report_email: effectiveSettings.eveningReportEmail ?? false,
+              timetable_palette: effectiveSettings.timetablePalette ?? null,
             },
             { onConflict: 'user_id' },
           );
         if (!paletteErr) {
-          await updateSettings({ settingsDirty: false });
+          pushedWithCourseLinks = true;
         } else {
           const { error: eveningOnlyErr } = await supabase
             .from('user_settings')
             .upsert(
               {
                 ...basePayload,
-                course_links: localSettings.courseLinks ?? {},
-                evening_report_enabled: localSettings.eveningReportEnabled ?? true,
-                evening_report_time: localSettings.eveningReportTime ?? '21:00',
-                evening_report_email: localSettings.eveningReportEmail ?? false,
+                course_links: packedCourseLinks,
+                evening_report_enabled: effectiveSettings.eveningReportEnabled ?? true,
+                evening_report_time: effectiveSettings.eveningReportTime ?? '21:00',
+                evening_report_email: effectiveSettings.eveningReportEmail ?? false,
               },
               { onConflict: 'user_id' },
             );
           if (!eveningOnlyErr) {
-            await updateSettings({ settingsDirty: false });
+            pushedWithCourseLinks = true;
           } else {
             const { error: midErr } = await supabase
               .from('user_settings')
               .upsert(
-                { ...basePayload, course_links: localSettings.courseLinks ?? {} },
+                { ...basePayload, course_links: packedCourseLinks },
                 { onConflict: 'user_id' },
               );
             if (!midErr) {
-              await updateSettings({ settingsDirty: false });
+              pushedWithCourseLinks = true;
             } else {
               const { error: fallbackErr } = await supabase
                 .from('user_settings')
                 .upsert(basePayload, { onConflict: 'user_id' });
-              if (!fallbackErr) await updateSettings({ settingsDirty: false });
+              if (!fallbackErr) pushedBaseOnly = true;
             }
           }
         }
       }
-    } else {
-      const { data: remoteSettings } = await supabase
-        .from('user_settings')
-        .select('*')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      if (remoteSettings) {
-        const patch: Partial<typeof localSettings> = {};
-        if (
-          typeof remoteSettings.lms_ics_url === 'string' &&
-          remoteSettings.lms_ics_url.trim() &&
-          remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
-        ) {
-          patch.lmsIcsUrl = remoteSettings.lms_ics_url.trim();
+
+      if (pushedWithCourseLinks || pushedBaseOnly) {
+        if (localSettings.settingsDirty) {
+          await updateSettings({ courseLinks: mergedCleanLinks, settingsDirty: false });
         }
-        if (
-          remoteSettings.course_links &&
-          typeof remoteSettings.course_links === 'object'
-        ) {
-          patch.courseLinks = {
-            ...(remoteSettings.course_links as Record<string, string>),
-            ...(localSettings.courseLinks ?? {}),
-          };
-        }
-        if (typeof remoteSettings.evening_report_enabled === 'boolean') {
-          patch.eveningReportEnabled = remoteSettings.evening_report_enabled;
-        }
-        if (typeof remoteSettings.evening_report_time === 'string' && remoteSettings.evening_report_time) {
-          patch.eveningReportTime = remoteSettings.evening_report_time;
-        }
-        if (typeof remoteSettings.evening_report_email === 'boolean') {
-          patch.eveningReportEmail = remoteSettings.evening_report_email;
-        }
-        if (
-          remoteSettings.timetable_palette &&
-          typeof remoteSettings.timetable_palette === 'object'
-        ) {
-          patch.timetablePalette = sanitizeTimetablePalette(
-            remoteSettings.timetable_palette as Partial<
-              NonNullable<typeof localSettings.timetablePalette>
-            >,
-          );
-        }
-        if (Array.isArray(remoteSettings.custom_campuses)) {
-          patch.customCampuses = sanitizeCustomCampuses(remoteSettings.custom_campuses);
-        }
-        if (Object.keys(patch).length > 0) {
-          await updateSettings({ ...patch, settingsDirty: false });
+        if (pushedWithCourseLinks && extrasShouldPush) {
+          saveExtrasSyncMeta({
+            examsUpdatedAt: mergedExtras.examsUpdatedAt,
+            markersUpdatedAt: mergedExtras.markersUpdatedAt,
+            attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
+            notesUpdatedAt: mergedExtras.notesUpdatedAt,
+            lastSyncedAt: new Date().toISOString(),
+            dirty: false,
+          });
+          syncedExtras = true;
         }
       }
     }
@@ -1032,6 +1502,9 @@ export async function syncWithCloud(): Promise<SyncResult> {
     }
     if (pushedDrl + pulledDrl > 0) {
       statsParts.push(`ĐRL ↑${pushedDrl}/↓${pulledDrl}`);
+    }
+    if (syncedExtras) {
+      statsParts.push('Lịch thi/Ghi chú ✓');
     }
     const baseMsg =
       statsParts.length > 0

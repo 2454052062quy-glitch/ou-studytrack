@@ -265,7 +265,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   2. Đồng bộ nhiều thiết bị (Cloud Sync) &amp; Thông báo
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li>Vào <strong>Cài đặt &amp; Sync → Tạo tài khoản mới</strong> (Email + Mật khẩu riêng) để đồng bộ TKB, Task, GPA, ĐRL giữa máy tính và điện thoại. Dữ liệu mỗi tài khoản được tách biệt hoàn toàn bằng bảo mật <strong>Supabase RLS</strong>.</li>
+                  <li>Vào <strong>Cài đặt &amp; Sync → Tạo tài khoản mới</strong> (Email + Mật khẩu riêng) để đồng bộ toàn bộ TKB, Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn, Task, GPA, ĐRL và Bảng màu giữa máy tính và điện thoại. Dữ liệu mỗi tài khoản được tách biệt hoàn toàn bằng bảo mật <strong>Supabase RLS</strong>.</li>
                   <li>Sau khi đăng nhập, bấm <strong>Bật Push trên thiết bị này</strong> và bật <strong>Báo cáo mỗi tối</strong> để nhận tổng kết việc đã làm và lịch học ngày mai.</li>
                 </ul>
               </div>

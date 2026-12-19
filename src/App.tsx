@@ -62,6 +62,7 @@ import {
 import {
   loadAttendanceMap,
   loadCourseNotes,
+  loadExtrasSyncMeta,
   loadSessionMarkers,
   saveCourseNote,
   saveSessionMarker,
@@ -323,13 +324,25 @@ export function App() {
   }, [refreshAuth]);
 
   const dirtyCount = useMemo(() => {
+    const extrasDirty = loadExtrasSyncMeta().dirty ? 1 : 0;
     return (
       tasks.filter((t) => t.dirty).length +
       sessions.filter((s) => s.dirty).length +
       gradeRecords.filter((g) => g.dirty).length +
-      drlActivities.filter((d) => d.dirty).length
+      drlActivities.filter((d) => d.dirty).length +
+      extrasDirty
     );
-  }, [tasks, sessions, gradeRecords, drlActivities]);
+  }, [
+    tasks,
+    sessions,
+    gradeRecords,
+    drlActivities,
+    exams,
+    sessionMarkers,
+    attendanceMap,
+    courseNotes,
+    settings.lastSyncedAt,
+  ]);
 
   const urgentCount = useMemo(
     () =>
@@ -473,8 +486,9 @@ export function App() {
           deletedAt: null,
         });
       }
-      if (navigator.onLine) void syncWithCloud();
     }
+
+    if (navigator.onLine) void syncWithCloud();
 
     showToast(
       createReminderTasks
@@ -487,12 +501,14 @@ export function App() {
     const next = saveExams(exams.filter((e) => e.id !== id));
     setExams(next);
     showToast('Đã xóa lịch thi.');
+    if (navigator.onLine) void syncWithCloud();
   };
 
   const handleClearExams = () => {
     saveExams([]);
     setExams([]);
     showToast('Đã xóa toàn bộ lịch thi.');
+    if (navigator.onLine) void syncWithCloud();
   };
 
   const handleSaveSessionMarker = async (
@@ -505,6 +521,7 @@ export function App() {
       const next = saveSessionMarker(session.id, null);
       setSessionMarkers(next);
       showToast('Đã trả buổi học về màu mặc định.');
+      if (navigator.onLine) void syncWithCloud();
       return;
     }
 
@@ -529,11 +546,11 @@ export function App() {
         deletedAt: null,
       });
       linkedTaskId = savedTask.id;
-      if (navigator.onLine) void syncWithCloud();
     }
 
     const next = saveSessionMarker(session.id, { kind, note, linkedTaskId });
     setSessionMarkers(next);
+    if (navigator.onLine) void syncWithCloud();
     showToast(
       createTask
         ? `Đã đánh dấu "${SESSION_MARKER_META[kind].label}" & tạo Task nhắc Deadline!`
@@ -541,6 +558,7 @@ export function App() {
     );
   };
 
+  const attendanceSyncTimerRef = useRef<number | null>(null);
   const handleUpdateAttendance = (
     semKey: string,
     courseCode: string,
@@ -548,6 +566,15 @@ export function App() {
   ) => {
     const next = updateCourseAttendance(semKey, courseCode, absentCount);
     setAttendanceMap(next);
+    if (navigator.onLine) {
+      if (attendanceSyncTimerRef.current) {
+        window.clearTimeout(attendanceSyncTimerRef.current);
+      }
+      attendanceSyncTimerRef.current = window.setTimeout(() => {
+        attendanceSyncTimerRef.current = null;
+        void syncWithCloud();
+      }, 800);
+    }
   };
 
   const handleSaveCourseNote = (courseCode: string, text: string) => {
@@ -558,6 +585,7 @@ export function App() {
         ? `Đã lưu ghi chú cho môn ${courseCode.toUpperCase()}!`
         : `Đã xóa ghi chú môn ${courseCode.toUpperCase()}.`,
     );
+    if (navigator.onLine) void syncWithCloud();
   };
 
   const unreadNotifCount = useMemo(

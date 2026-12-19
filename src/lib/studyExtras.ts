@@ -81,6 +81,74 @@ export interface CourseNote {
 const MARKERS_KEY = 'ou-track-session-markers-v1';
 const ATTENDANCE_KEY = 'ou-track-attendance-v1';
 const COURSE_NOTES_KEY = 'ou-track-course-notes-v1';
+const EXTRAS_META_KEY = 'ou-track-extras-sync-meta-v1';
+
+export interface ExtrasSyncMeta {
+  examsUpdatedAt: string;
+  markersUpdatedAt: string;
+  attendanceUpdatedAt: string;
+  notesUpdatedAt: string;
+  lastSyncedAt?: string;
+  dirty: boolean;
+}
+
+const DEFAULT_EXTRAS_META: ExtrasSyncMeta = {
+  examsUpdatedAt: '',
+  markersUpdatedAt: '',
+  attendanceUpdatedAt: '',
+  notesUpdatedAt: '',
+  lastSyncedAt: '',
+  dirty: false,
+};
+
+export function loadExtrasSyncMeta(): ExtrasSyncMeta {
+  if (typeof window === 'undefined') return { ...DEFAULT_EXTRAS_META };
+  try {
+    const raw = window.localStorage.getItem(EXTRAS_META_KEY);
+    if (!raw) return { ...DEFAULT_EXTRAS_META };
+    const obj = JSON.parse(raw) as Partial<ExtrasSyncMeta>;
+    return {
+      examsUpdatedAt: typeof obj.examsUpdatedAt === 'string' ? obj.examsUpdatedAt : '',
+      markersUpdatedAt: typeof obj.markersUpdatedAt === 'string' ? obj.markersUpdatedAt : '',
+      attendanceUpdatedAt:
+        typeof obj.attendanceUpdatedAt === 'string' ? obj.attendanceUpdatedAt : '',
+      notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
+      lastSyncedAt: typeof obj.lastSyncedAt === 'string' ? obj.lastSyncedAt : '',
+      dirty: Boolean(obj.dirty),
+    };
+  } catch {
+    return { ...DEFAULT_EXTRAS_META };
+  }
+}
+
+export function saveExtrasSyncMeta(meta: ExtrasSyncMeta): ExtrasSyncMeta {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(EXTRAS_META_KEY, JSON.stringify(meta));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return meta;
+}
+
+export function touchExtrasSyncMeta(
+  section: 'exams' | 'markers' | 'attendance' | 'notes',
+  iso = new Date().toISOString(),
+): ExtrasSyncMeta {
+  const cur = loadExtrasSyncMeta();
+  const next: ExtrasSyncMeta = { ...cur, dirty: true };
+  if (section === 'exams') next.examsUpdatedAt = iso;
+  else if (section === 'markers') next.markersUpdatedAt = iso;
+  else if (section === 'attendance') next.attendanceUpdatedAt = iso;
+  else if (section === 'notes') next.notesUpdatedAt = iso;
+  return saveExtrasSyncMeta(next);
+}
+
+export function clearExtrasSyncDirty(): ExtrasSyncMeta {
+  const cur = loadExtrasSyncMeta();
+  return saveExtrasSyncMeta({ ...cur, dirty: false });
+}
 
 type MarkersListener = (map: Record<string, SessionMarker>) => void;
 type AttendanceListener = (map: Record<string, AttendanceRecord>) => void;
@@ -150,6 +218,7 @@ export function saveSessionMarker(
       updatedAt: new Date().toISOString(),
     };
   }
+  touchExtrasSyncMeta('markers');
   return saveSessionMarkersMap(next);
 }
 
@@ -209,6 +278,7 @@ export function updateCourseAttendance(
       updatedAt: new Date().toISOString(),
     };
   }
+  touchExtrasSyncMeta('attendance');
   return saveAttendanceMap(next);
 }
 
@@ -315,6 +385,7 @@ export function saveCourseNote(courseCode: string, rawText: string): Record<stri
       updatedAt: new Date().toISOString(),
     };
   }
+  touchExtrasSyncMeta('notes');
   return saveCourseNotesMap(next);
 }
 

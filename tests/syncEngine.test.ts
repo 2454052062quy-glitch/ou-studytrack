@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   deterministicUserUuid,
+  EXTRAS_ENVELOPE_KEY,
+  extractCourseLinksAndExtras,
   extractErrorMessage,
+  mergeSyncedStudyExtras,
+  packCourseLinksWithExtras,
   reconcileDirtyTasksForUpsert,
   reconcileUserScopedRecords,
+  type SyncedStudyExtrasEnvelope,
 } from '../src/lib/syncEngine';
+import type { ExamRecord } from '../src/lib/ouExamParser';
 import type { TaskItem } from '../src/types/models';
 
 function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
@@ -139,5 +145,249 @@ describe('syncEngine (Error formatting & external_id conflict reconciliation)', 
     expect(reimportRes.itemsToPush).toHaveLength(1);
     expect(reimportRes.itemsToPush[0].id).toBe(idB);
     expect(reimportRes.itemsToPush[0].deletedAt).toBeNull();
+    expect(reimportRes.rekeyMap[legacyId]).toBe(idB);
+  });
+
+  it('packs & extracts study extras inside course_links without leaking envelope keys into UI links', () => {
+    const sampleExam: ExamRecord = {
+      id: 'exam-ITEC2303-2027-01-14-1520-01',
+      examType: 'Thi kết thúc môn',
+      courseCode: 'ITEC2303',
+      courseName: 'Phân tích dữ liệu',
+      groupCode: '01',
+      examDate: '2027-01-14',
+      startTime: '15:20',
+      startAt: '2027-01-14T15:20:00+07:00',
+      room: 'NB.B203',
+      location: 'Cơ sở Nhà Bè',
+      note: '',
+      isBanned: false,
+    };
+
+    const envelope: SyncedStudyExtrasEnvelope = {
+      version: 1,
+      exams: [sampleExam],
+      examsUpdatedAt: '2026-12-19T10:00:00.000Z',
+      sessionMarkers: {
+        'sess-1': {
+          sessionId: 'sess-1',
+          kind: 'exam',
+          note: 'Thi giữa kỳ',
+          updatedAt: '2026-12-19T10:01:00.000Z',
+        },
+      },
+      markersUpdatedAt: '2026-12-19T10:01:00.000Z',
+      attendance: {
+        '20261::ITEC2303': {
+          absentCount: 2,
+          updatedAt: '2026-12-19T10:02:00.000Z',
+        },
+      },
+      attendanceUpdatedAt: '2026-12-19T10:02:00.000Z',
+      courseNotes: {
+        ITEC2303: {
+          courseCode: 'ITEC2303',
+          text: '40% QT - 60% CK https://zalo.me/g/test',
+          updatedAt: '2026-12-19T10:03:00.000Z',
+        },
+      },
+      notesUpdatedAt: '2026-12-19T10:03:00.000Z',
+    };
+
+    const packed = packCourseLinksWithExtras(
+      {
+        ITEC2303: 'https://meet.google.com/abc-defg-hij',
+        [EXTRAS_ENVELOPE_KEY]: 'should-be-overwritten',
+      },
+      envelope,
+    );
+
+    const { cleanLinks, extras } = extractCourseLinksAndExtras(packed);
+    expect(cleanLinks).toEqual({ ITEC2303: 'https://meet.google.com/abc-defg-hij' });
+    expect(cleanLinks[EXTRAS_ENVELOPE_KEY]).toBeUndefined();
+    expect(extras?.exams).toHaveLength(1);
+    expect(extras?.courseNotes.ITEC2303?.text).toContain('zalo.me');
+    expect(extras?.attendance['20261::ITEC2303']?.absentCount).toBe(2);
+    expect(extras?.sessionMarkers['sess-1']?.kind).toBe('exam');
+  });
+
+  it('merges study extras cleanly across Laptop <-> Phone (initial pull, concurrent edits, deletions, and empty fresh phone safety)', () => {
+    const emptyMeta = {
+      examsUpdatedAt: '',
+      markersUpdatedAt: '',
+      attendanceUpdatedAt: '',
+      notesUpdatedAt: '',
+      dirty: false,
+    };
+
+    // 1. Fresh empty phone syncing before laptop has pushed must NOT push an empty envelope
+    const freshEmpty = mergeSyncedStudyExtras(
+      { exams: [], sessionMarkers: {}, attendance: {}, courseNotes: {}, meta: emptyMeta },
+      null,
+      '2026-12-19T10:00:00.000Z',
+    );
+    expect(freshEmpty.shouldPush).toBe(false);
+    expect(freshEmpty.localChanged).toBe(false);
+
+    // 2. Laptop with pre-existing local data (no meta timestamps yet) seeds Cloud on first sync
+    const examA: ExamRecord = {
+      id: 'exam-1',
+      examType: 'Thi kết thúc môn',
+      courseCode: 'ITEC2303',
+      courseName: 'Phân tích dữ liệu',
+      groupCode: '01',
+      examDate: '2027-01-14',
+      startTime: '15:20',
+      startAt: '2027-01-14T15:20:00+07:00',
+      room: 'NB.B203',
+      location: 'Cơ sở Nhà Bè',
+      note: '',
+      isBanned: false,
+    };
+    const laptopSeed = mergeSyncedStudyExtras(
+      {
+        exams: [examA],
+        sessionMarkers: {},
+        attendance: { '20261::ITEC2303': { absentCount: 1, updatedAt: '2026-12-19T09:00:00.000Z' } },
+        courseNotes: {
+          ITEC2303: {
+            courseCode: 'ITEC2303',
+            text: 'Pass LMS: 1234',
+            updatedAt: '2026-12-19T09:05:00.000Z',
+          },
+        },
+        meta: emptyMeta,
+      },
+      null,
+      '2026-12-19T10:00:00.000Z',
+    );
+    expect(laptopSeed.shouldPush).toBe(true);
+    expect(laptopSeed.merged.examsUpdatedAt).toBe('2026-12-19T10:00:00.000Z');
+    expect(laptopSeed.merged.notesUpdatedAt).toBe('2026-12-19T09:05:00.000Z');
+
+    // 3. Fresh phone pulls Laptop's seeded Cloud envelope
+    const phonePull = mergeSyncedStudyExtras(
+      { exams: [], sessionMarkers: {}, attendance: {}, courseNotes: {}, meta: emptyMeta },
+      laptopSeed.merged,
+      '2026-12-19T10:05:00.000Z',
+    );
+    expect(phonePull.localChanged).toBe(true);
+    expect(phonePull.shouldPush).toBe(false);
+    expect(phonePull.merged.exams).toHaveLength(1);
+    expect(phonePull.merged.courseNotes.ITEC2303?.text).toBe('Pass LMS: 1234');
+    expect(phonePull.merged.attendance['20261::ITEC2303']?.absentCount).toBe(1);
+
+    // 4. Phone clears exams at 11:00 -> Laptop (not dirty, at 10:00) pulls deletion cleanly
+    const cloudAfterDelete: SyncedStudyExtrasEnvelope = {
+      ...laptopSeed.merged,
+      exams: [],
+      examsUpdatedAt: '2026-12-19T11:00:00.000Z',
+      courseNotes: {},
+      notesUpdatedAt: '2026-12-19T11:00:00.000Z',
+    };
+    const laptopPullDelete = mergeSyncedStudyExtras(
+      {
+        exams: [examA],
+        sessionMarkers: {},
+        attendance: laptopSeed.merged.attendance,
+        courseNotes: laptopSeed.merged.courseNotes,
+        meta: {
+          examsUpdatedAt: '2026-12-19T10:00:00.000Z',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '2026-12-19T09:00:00.000Z',
+          notesUpdatedAt: '2026-12-19T09:05:00.000Z',
+          dirty: false,
+        },
+      },
+      cloudAfterDelete,
+      '2026-12-19T11:05:00.000Z',
+    );
+    expect(laptopPullDelete.localChanged).toBe(true);
+    expect(laptopPullDelete.merged.exams).toHaveLength(0);
+    expect(Object.keys(laptopPullDelete.merged.courseNotes)).toHaveLength(0);
+
+    // 5. Concurrent offline edits on two different courses after lastSyncedAt (10:00) preserve BOTH!
+    const concurrent = mergeSyncedStudyExtras(
+      {
+        exams: [],
+        sessionMarkers: {},
+        attendance: {},
+        courseNotes: {
+          MISY3301: {
+            courseCode: 'MISY3301',
+            text: 'Ghi chú từ điện thoại',
+            updatedAt: '2026-12-19T12:15:00.000Z',
+          },
+        },
+        meta: {
+          examsUpdatedAt: '',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '',
+          notesUpdatedAt: '2026-12-19T12:15:00.000Z',
+          lastSyncedAt: '2026-12-19T10:00:00.000Z',
+          dirty: true,
+        },
+      },
+      {
+        version: 1,
+        exams: [],
+        examsUpdatedAt: '',
+        sessionMarkers: {},
+        markersUpdatedAt: '',
+        attendance: {},
+        attendanceUpdatedAt: '',
+        courseNotes: {
+          ITEC2303: {
+            courseCode: 'ITEC2303',
+            text: 'Ghi chú từ laptop',
+            updatedAt: '2026-12-19T12:10:00.000Z',
+          },
+        },
+        notesUpdatedAt: '2026-12-19T12:10:00.000Z',
+      },
+      '2026-12-19T12:20:00.000Z',
+    );
+    expect(concurrent.merged.courseNotes.ITEC2303?.text).toBe('Ghi chú từ laptop');
+    expect(concurrent.merged.courseNotes.MISY3301?.text).toBe('Ghi chú từ điện thoại');
+    expect(concurrent.localChanged).toBe(true);
+    expect(concurrent.shouldPush).toBe(true);
+
+    // 6. Genuine local deletion (item older than lastSyncedAt) does NOT get resurrected on push!
+    const localDelete = mergeSyncedStudyExtras(
+      {
+        exams: [],
+        sessionMarkers: {},
+        attendance: {},
+        courseNotes: {},
+        meta: {
+          examsUpdatedAt: '',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '',
+          notesUpdatedAt: '2026-12-19T12:30:00.000Z',
+          lastSyncedAt: '2026-12-19T10:00:00.000Z',
+          dirty: true,
+        },
+      },
+      {
+        version: 1,
+        exams: [],
+        examsUpdatedAt: '',
+        sessionMarkers: {},
+        markersUpdatedAt: '',
+        attendance: {},
+        attendanceUpdatedAt: '',
+        courseNotes: {
+          ITEC2303: {
+            courseCode: 'ITEC2303',
+            text: 'Ghi chú cũ trước khi xóa',
+            updatedAt: '2026-12-19T09:00:00.000Z',
+          },
+        },
+        notesUpdatedAt: '2026-12-19T09:00:00.000Z',
+      },
+      '2026-12-19T12:35:00.000Z',
+    );
+    expect(Object.keys(localDelete.merged.courseNotes)).toHaveLength(0);
+    expect(localDelete.shouldPush).toBe(true);
   });
 });

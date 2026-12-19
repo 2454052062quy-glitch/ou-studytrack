@@ -1,3 +1,5 @@
+import { touchExtrasSyncMeta } from './studyExtras';
+
 export interface ExamRecord {
   id: string;
   examType: string; // e.g., "Thi kết thúc môn"
@@ -44,7 +46,10 @@ export function loadExams(): ExamRecord[] {
   }
 }
 
-export function saveExams(exams: ExamRecord[]): ExamRecord[] {
+export function saveExams(
+  exams: ExamRecord[],
+  options?: { fromCloud?: boolean },
+): ExamRecord[] {
   const sorted = [...exams].sort((a, b) => a.startAt.localeCompare(b.startAt));
   if (typeof window !== 'undefined') {
     try {
@@ -52,6 +57,9 @@ export function saveExams(exams: ExamRecord[]): ExamRecord[] {
     } catch {
       // Ignore quota errors
     }
+  }
+  if (!options?.fromCloud) {
+    touchExtrasSyncMeta('exams');
   }
   for (const fn of examListeners) fn(sorted);
   return sorted;
