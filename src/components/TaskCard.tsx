@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Clock,
   ExternalLink,
@@ -61,6 +64,7 @@ export function TaskCard({
 }: TaskCardProps) {
   const isDone = task.status === 'done';
   const clampedProgress = Math.max(0, Math.min(95, task.progress));
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const personal = isPersonalTask(task);
   const personalTag = personal ? getPersonalTag(task) : '';
@@ -186,12 +190,27 @@ export function TaskCard({
             ) : (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-400 whitespace-nowrap">
-                    Tiến độ: <strong className="text-sky-300 font-mono">{clampedProgress}%</strong>
-                  </span>
                   <button
                     type="button"
-                    onClick={() => onToggleDone(task)}
+                    onClick={() => setPickerOpen((v) => !v)}
+                    aria-expanded={pickerOpen}
+                    className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 whitespace-nowrap transition cursor-pointer"
+                  >
+                    <span>
+                      Tiến độ: <strong className="text-sky-300 font-mono">{clampedProgress}%</strong>
+                    </span>
+                    {pickerOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerOpen(false);
+                      onToggleDone(task);
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/35 whitespace-nowrap transition cursor-pointer"
                   >
                     <Check className="w-3 h-3 shrink-0" />
@@ -199,36 +218,46 @@ export function TaskCard({
                   </button>
                 </div>
 
-                {/* Read-only smooth progress bar (never hijacks mobile touch scrolling!) */}
-                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-200"
-                    style={{ width: `${clampedProgress}%` }}
-                  />
-                </div>
+                {/* Clickable read-only progress bar (opens quick milestone picker on tap) */}
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen((v) => !v)}
+                  aria-label={`Mở chọn mốc tiến độ cho ${task.title}`}
+                  className="block w-full py-1 -my-1 cursor-pointer text-left"
+                >
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-200"
+                      style={{ width: `${clampedProgress}%` }}
+                    />
+                  </div>
+                </button>
 
-                {/* Safe milestone taps (max 90% — strictly requires explicit Tick/Hoàn thành to finish) */}
-                <div className="grid grid-cols-5 gap-1">
-                  {[0, 25, 50, 75, 90].map((val) => {
-                    const active = clampedProgress === val;
-                    return (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => {
-                          if (val !== clampedProgress) onProgressChange(task.id, val);
-                        }}
-                        className={`py-1 rounded-lg text-[11px] font-semibold text-center whitespace-nowrap transition cursor-pointer ${
-                          active
-                            ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/45'
-                            : 'bg-slate-950/70 text-slate-400 hover:text-slate-200 border border-slate-800'
-                        }`}
-                      >
-                        {val}%
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* Collapsible safe milestone taps (max 90% — auto-collapses after selection) */}
+                {pickerOpen && (
+                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                    {[0, 25, 50, 75, 90].map((val) => {
+                      const active = clampedProgress === val;
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => {
+                            if (val !== clampedProgress) onProgressChange(task.id, val);
+                            setPickerOpen(false);
+                          }}
+                          className={`py-1 rounded-lg text-[11px] font-semibold text-center whitespace-nowrap transition cursor-pointer ${
+                            active
+                              ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/45'
+                              : 'bg-slate-950/70 text-slate-400 hover:text-slate-200 border border-slate-800'
+                          }`}
+                        >
+                          {val}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
