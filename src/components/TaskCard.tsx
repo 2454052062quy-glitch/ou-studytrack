@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Check,
   CheckCircle2,
   Circle,
   Clock,
@@ -60,22 +60,7 @@ export function TaskCard({
   onDelete,
 }: TaskCardProps) {
   const isDone = task.status === 'done';
-  const [draftProgress, setDraftProgress] = useState<number>(task.progress);
-  const draggingRef = useRef(false);
-
-  useEffect(() => {
-    if (!draggingRef.current) {
-      setDraftProgress(task.progress);
-    }
-  }, [task.progress]);
-
-  const commitSliderProgress = (val: number) => {
-    if (!draggingRef.current) return;
-    draggingRef.current = false;
-    if (val !== task.progress) {
-      onProgressChange(task.id, val);
-    }
-  };
+  const clampedProgress = Math.max(0, Math.min(95, task.progress));
 
   const personal = isPersonalTask(task);
   const personalTag = personal ? getPersonalTag(task) : '';
@@ -176,7 +161,7 @@ export function TaskCard({
             )}
           </div>
 
-          {/* Progress bar: locked when Done (prevents accidental swipe reopening old tasks as overdue!) */}
+          {/* Safe Progress Indicator: Read-only bar + 1-tap milestone buttons (0..90%, NEVER auto-completes!) */}
           <div className="mt-3 pt-3 border-t border-slate-800/70">
             {isDone ? (
               <div className="space-y-1.5">
@@ -199,58 +184,52 @@ export function TaskCard({
                 </div>
               </div>
             ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mb-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-400 whitespace-nowrap">
-                    Tiến độ: <strong className="text-sky-300">{draftProgress}%</strong>
+                    Tiến độ: <strong className="text-sky-300 font-mono">{clampedProgress}%</strong>
                   </span>
-                  <div className="flex items-center gap-1">
-                    {[0, 25, 50, 75, 100].map((val) => (
+                  <button
+                    type="button"
+                    onClick={() => onToggleDone(task)}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/35 whitespace-nowrap transition cursor-pointer"
+                  >
+                    <Check className="w-3 h-3 shrink-0" />
+                    Hoàn thành
+                  </button>
+                </div>
+
+                {/* Read-only smooth progress bar (never hijacks mobile touch scrolling!) */}
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 transition-all duration-200"
+                    style={{ width: `${clampedProgress}%` }}
+                  />
+                </div>
+
+                {/* Safe milestone taps (max 90% — strictly requires explicit Tick/Hoàn thành to finish) */}
+                <div className="grid grid-cols-5 gap-1">
+                  {[0, 25, 50, 75, 90].map((val) => {
+                    const active = clampedProgress === val;
+                    return (
                       <button
                         key={val}
                         type="button"
                         onClick={() => {
-                          setDraftProgress(val);
-                          onProgressChange(task.id, val);
+                          if (val !== clampedProgress) onProgressChange(task.id, val);
                         }}
-                        className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
-                          draftProgress === val
-                            ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/40'
-                            : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                        className={`py-1 rounded-lg text-[11px] font-semibold text-center whitespace-nowrap transition cursor-pointer ${
+                          active
+                            ? 'bg-sky-500/25 text-sky-300 ring-1 ring-sky-500/45'
+                            : 'bg-slate-950/70 text-slate-400 hover:text-slate-200 border border-slate-800'
                         }`}
                       >
                         {val}%
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={draftProgress}
-                  onPointerDown={() => {
-                    draggingRef.current = true;
-                  }}
-                  onChange={(e) => {
-                    draggingRef.current = true;
-                    setDraftProgress(Number(e.target.value));
-                  }}
-                  onPointerUp={(e) =>
-                    commitSliderProgress(Number((e.target as HTMLInputElement).value))
-                  }
-                  onTouchEnd={(e) =>
-                    commitSliderProgress(Number((e.target as HTMLInputElement).value))
-                  }
-                  onKeyUp={(e) =>
-                    commitSliderProgress(Number((e.target as HTMLInputElement).value))
-                  }
-                  onBlur={() => commitSliderProgress(draftProgress)}
-                  aria-label={`Tiến độ ${task.title}`}
-                  className="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer progress-slider"
-                />
-              </>
+              </div>
             )}
           </div>
         </div>

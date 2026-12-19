@@ -1,21 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   CheckCircle2,
   CloudRain,
   Lock,
+  Maximize2,
+  Minimize2,
   Music,
   Pause,
   Play,
   RotateCcw,
   ShieldAlert,
   Timer,
+  Unlock,
+  Video,
   Volume2,
   VolumeX,
   Wind,
   X,
-  Video,
 } from 'lucide-react';
 import type { TaskItem } from '../types/models';
 import {
@@ -60,8 +63,59 @@ const BUDDY_CHOICES: { kind: FocusBuddyKind; label: string }[] = [
   { kind: 'none', label: 'Tắt' },
 ];
 
+const HOLD_UNLOCK_MS = 3000;
+
 interface WakeLockSentinelLike {
   release: () => Promise<void>;
+}
+
+type FullscreenDoc = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenEl = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+function canUseFullscreenApi(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.documentElement as FullscreenEl;
+  return Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
+}
+
+function getIsFullscreen(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as FullscreenDoc;
+  return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+async function enterFullscreenSafe(): Promise<void> {
+  if (typeof document === 'undefined' || getIsFullscreen()) return;
+  const el = document.documentElement as FullscreenEl;
+  try {
+    if (el.requestFullscreen) {
+      await el.requestFullscreen();
+    } else if (el.webkitRequestFullscreen) {
+      await el.webkitRequestFullscreen();
+    }
+  } catch {
+    // Gracefully ignored on browsers that restrict fullscreen (e.g. iOS Safari non-PWA)
+  }
+}
+
+async function exitFullscreenSafe(): Promise<void> {
+  if (typeof document === 'undefined' || !getIsFullscreen()) return;
+  const doc = document as FullscreenDoc;
+  try {
+    if (doc.exitFullscreen) {
+      await doc.exitFullscreen();
+    } else if (doc.webkitExitFullscreen) {
+      await doc.webkitExitFullscreen();
+    }
+  } catch {
+    // Ignore
+  }
 }
 
 export function FocusModeModal({
@@ -78,6 +132,13 @@ export function FocusModeModal({
   const [distractions, setDistractions] = useState(0);
   const [wakeLockActive, setWakeLockActive] = useState(false);
 
+  // Focus Lock: armed by default; once started, stays locked even if paused until finished or held 3s!
+  const [lockEnabled, setLockEnabled] = useState(true);
+  const [sessionLocked, setSessionLocked] = useState(false);
+  const [lockHint, setLockHint] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(() => getIsFullscreen());
+  const supportsFullscreen = canUseFullscreenApi();
+
   const [ytInput, setYtInput] = useState(prefs.youtubeUrl);
   const [ytActiveId, setYtActiveId] = useState<string | null>(() =>
     extractYouTubeVideoId(prefs.youtubeUrl),
@@ -86,20 +147,59 @@ export function FocusModeModal({
   const [ambientKind, setAmbientKind] = useState<AmbientSoundKind>(prefs.ambientSound);
   const [ambientVolume, setAmbientVolume] = useState<number>(prefs.ambientVolume);
 
-  // Hold-to-exit lock progress (0..100 over 3 seconds while timer is actively running!)
+  // Mobile-safe Hold-3s-to-unlock state
   const [holdPct, setHoldPct] = useState(0);
+  const [holdSecLeft, setHoldSecLeft] = useState<number | null>(null);
+  const holdingRef = useRef(false);
+  const holdStartMsRef = useRef(0);
   const holdIntervalRef = useRef<number | null>(null);
+  const lockHintTimerRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const backGuardPushedRef = useRef(false);
 
-  // Reset state cleanly when modal opens
+  const isLocked = sessionLocked && !finished;
+
+  const flashLockHint = useCallback((msg: string) => {
+    setLockHint(msg);
+    if (lockHintTimerRef.current) window.clearTimeout(lockHintTimerRef.current);
+    lockHintTimerRef.current = window.setTimeout(() => {
+      setLockHint(null);
+      lockHintTimerRef.current = null;
+    }, 3600);
+  }, []);
+
+  const clearHoldTimer = useCallback(() => {
+    holdingRef.current = false;
+    if (holdIntervalRef.current) {
+      window.clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+    setHoldPct(0);
+    setHoldSecLeft(null);
+  }, []);
+
+  const closeCleanly = useCallback(() => {
+    clearHoldTimer();
+    ambientSoundEngine.stop();
+    setRunning(false);
+    setSessionLocked(false);
+    setLockHint(null);
+    void exitFullscreenSafe();
+    onClose();
+  }, [clearHoldTimer, onClose]);
+
+  // Reset state cleanly when modal opens/closes
   useEffect(() => {
     if (!open) {
+      clearHoldTimer();
       ambientSoundEngine.stop();
       void wakeLockRef.current?.release().catch(() => {});
       wakeLockRef.current = null;
       setWakeLockActive(false);
       setRunning(false);
-      setHoldPct(0);
+      setSessionLocked(false);
+      setLockHint(null);
+      void exitFullscreenSafe();
       return;
     }
     const fresh = loadFocusPreferences();
@@ -108,12 +208,55 @@ export function FocusModeModal({
     setRemainingSeconds(fresh.defaultMinutes * 60);
     setRunning(false);
     setFinished(false);
+    setSessionLocked(false);
+    setLockHint(null);
     setDistractions(0);
     setYtInput(fresh.youtubeUrl);
     setYtActiveId(extractYouTubeVideoId(fresh.youtubeUrl));
     setAmbientKind(fresh.ambientSound);
     setAmbientVolume(fresh.ambientVolume);
-  }, [open, task?.id]);
+    setIsFullscreen(getIsFullscreen());
+  }, [open, task?.id, clearHoldTimer]);
+
+  // Sync fullscreen state with browser events
+  useEffect(() => {
+    if (!open) return;
+    const onFsChange = () => setIsFullscreen(getIsFullscreen());
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, [open]);
+
+  // Android Back-button / swipe-back guard while Focus Lock is active
+  useEffect(() => {
+    if (!open || !isLocked) {
+      backGuardPushedRef.current = false;
+      return;
+    }
+    const pushGuard = () => {
+      try {
+        const curState = (window.history.state as Record<string, unknown> | null) ?? {};
+        window.history.pushState({ ...curState, ouFocusLock: true }, '', window.location.href);
+        backGuardPushedRef.current = true;
+      } catch {
+        // Ignore restricted history contexts
+      }
+    };
+    if (!backGuardPushedRef.current) {
+      pushGuard();
+    }
+    const onPopState = () => {
+      pushGuard();
+      flashLockHint('Đang bật Khóa tập trung — nhấn giữ nút "Giữ 3s để thoát" đủ 3 giây để mở khóa!');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [open, isLocked, flashLockHint]);
 
   // Countdown tick
   useEffect(() => {
@@ -124,6 +267,7 @@ export function FocusModeModal({
           window.clearInterval(id);
           setRunning(false);
           setFinished(true);
+          setSessionLocked(false);
           ambientSoundEngine.stop();
           playPomodoroCompleteChime();
           const pCfg = loadPersonalizationConfig();
@@ -185,6 +329,14 @@ export function FocusModeModal({
     };
   }, [open, running]);
 
+  useEffect(
+    () => () => {
+      clearHoldTimer();
+      if (lockHintTimerRef.current) window.clearTimeout(lockHintTimerRef.current);
+    },
+    [clearHoldTimer],
+  );
+
   // Sync ambient sound loop with running state / selection
   const handleSelectAmbient = (kind: AmbientSoundKind) => {
     setAmbientKind(kind);
@@ -209,10 +361,24 @@ export function FocusModeModal({
     }
     const nextRunning = !running;
     setRunning(nextRunning);
-    if (nextRunning && ambientKind !== 'off' && ambientSoundEngine.getActiveKind() === 'off') {
-      ambientSoundEngine.start(ambientKind, ambientVolume);
-    } else if (!nextRunning) {
+    if (nextRunning) {
+      if (lockEnabled) {
+        setSessionLocked(true);
+        void enterFullscreenSafe();
+      }
+      if (ambientKind !== 'off' && ambientSoundEngine.getActiveKind() === 'off') {
+        ambientSoundEngine.start(ambientKind, ambientVolume);
+      }
+    } else {
       ambientSoundEngine.stop();
+    }
+  };
+
+  const handleToggleFullscreen = () => {
+    if (getIsFullscreen()) {
+      void exitFullscreenSafe();
+    } else {
+      void enterFullscreenSafe();
     }
   };
 
@@ -252,38 +418,47 @@ export function FocusModeModal({
     setPrefs(next);
   };
 
-  // Hold 3 seconds to unlock & exit while Focus Lock is active
-  const startHoldToExit = () => {
-    if (!running) {
-      ambientSoundEngine.stop();
-      onClose();
+  // Mobile-proof Hold 3 seconds to unlock & exit (blocks iOS/Android long-press cancel + captures pointer!)
+  const handleHoldPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    if (!isLocked) {
+      closeCleanly();
       return;
     }
-    const startMs = Date.now();
-    const durationMs = 2600;
+    if (holdingRef.current) return;
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture isn't available
+    }
+
+    holdingRef.current = true;
+    holdStartMsRef.current = Date.now();
+    setHoldPct(2);
+    setHoldSecLeft(3.0);
+
     if (holdIntervalRef.current) window.clearInterval(holdIntervalRef.current);
     holdIntervalRef.current = window.setInterval(() => {
-      const pct = Math.min(100, Math.round(((Date.now() - startMs) / durationMs) * 100));
+      if (!holdingRef.current) return;
+      const elapsed = Date.now() - holdStartMsRef.current;
+      const pct = Math.min(100, Math.round((elapsed / HOLD_UNLOCK_MS) * 100));
+      const leftSec = Math.max(0, Math.ceil((HOLD_UNLOCK_MS - elapsed) / 100) / 10);
       setHoldPct(pct);
-      if (pct >= 100) {
-        if (holdIntervalRef.current) window.clearInterval(holdIntervalRef.current);
-        holdIntervalRef.current = null;
-        ambientSoundEngine.stop();
-        setRunning(false);
-        onClose();
+      setHoldSecLeft(leftSec);
+      if (elapsed >= HOLD_UNLOCK_MS) {
+        closeCleanly();
       }
-    }, 50);
+    }, 40);
   };
 
-  const cancelHoldToExit = () => {
-    if (holdIntervalRef.current) {
-      window.clearInterval(holdIntervalRef.current);
-      holdIntervalRef.current = null;
+  const handleHoldPointerEnd = () => {
+    if (!holdingRef.current) return;
+    const elapsed = Date.now() - holdStartMsRef.current;
+    clearHoldTimer();
+    if (elapsed < HOLD_UNLOCK_MS && isLocked) {
+      flashLockHint('Nhấn giữ chặt nút "Giữ 3s để thoát" đủ 3 giây để mở khóa và thoát!');
     }
-    setHoldPct(0);
   };
-
-  useEffect(() => () => cancelHoldToExit(), []);
 
   if (!open) return null;
 
@@ -295,11 +470,11 @@ export function FocusModeModal({
   return createPortal(
     <div className="fixed inset-0 z-[120] bg-slate-950 text-slate-100 flex flex-col overflow-y-auto safe-top safe-bottom">
       {/* Top Lock Bar */}
-      <div className="shrink-0 px-3 sm:px-6 py-3.5 border-b border-slate-800/80 flex items-center justify-between gap-2 bg-slate-900/90 backdrop-blur">
+      <div className="shrink-0 px-3 sm:px-6 py-3 border-b border-slate-800/80 flex items-center justify-between gap-2 bg-slate-900/90 backdrop-blur">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className="w-8 h-8 rounded-xl bg-sky-600/20 border border-sky-500/40 flex items-center justify-center shrink-0">
-            {running ? (
-              <Lock className="w-4 h-4 text-sky-400" />
+            {isLocked ? (
+              <Lock className="w-4 h-4 text-emerald-400" />
             ) : (
               <Timer className="w-4 h-4 text-sky-400" />
             )}
@@ -307,7 +482,7 @@ export function FocusModeModal({
           <div className="min-w-0 flex-1">
             <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 min-w-0">
               <span className="truncate">OUMate Focus</span>
-              {running && (
+              {isLocked && (
                 <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35 whitespace-nowrap shrink-0">
                   Đang khóa tập trung
                 </span>
@@ -315,15 +490,11 @@ export function FocusModeModal({
             </div>
             <div className="text-[11px] text-slate-400 truncate flex items-center gap-1.5">
               <span className="sm:hidden inline-flex items-center gap-1 min-w-0 truncate">
-                {running ? (
-                  <>
-                    <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Đang khóa
-                    </span>
-                    <span className="text-slate-600">•</span>
-                    <span className="truncate">{prefs.completedSessions} phiên</span>
-                  </>
+                {isLocked ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    Đang khóa
+                  </span>
                 ) : (
                   <span className="truncate">
                     {wakeLockActive ? 'Giữ sáng • ' : ''}
@@ -341,42 +512,73 @@ export function FocusModeModal({
           </div>
         </div>
 
-        {/* Exit button: Instant when paused, Hold 3s when actively running! */}
-        {running ? (
-          <button
-            type="button"
-            onPointerDown={startHoldToExit}
-            onPointerUp={cancelHoldToExit}
-            onPointerLeave={cancelHoldToExit}
-            onPointerCancel={cancelHoldToExit}
-            className="relative overflow-hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-700 select-none touch-none cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            <span
-              className="absolute inset-y-0 left-0 bg-rose-600/70 transition-all duration-75"
-              style={{ width: `${holdPct}%` }}
-            />
-            <Lock className="w-3.5 h-3.5 relative z-10 shrink-0" />
-            <span className="relative z-10">
-              {holdPct > 0 ? 'Đang mở khóa...' : 'Giữ 3s để thoát'}
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              ambientSoundEngine.stop();
-              onClose();
-            }}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            <X className="w-4 h-4" />
-            Đóng
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* True Fullscreen toggle button (Android Chrome, Mac, Desktop) */}
+          {supportsFullscreen && (
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={isFullscreen ? 'Thu nhỏ khỏi toàn màn hình' : 'Bật toàn màn hình'}
+              aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Bật toàn màn hình'}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer shrink-0"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
+          {/* Exit button: Hold 3s while locked (stays locked even when paused!), instant when unlocked */}
+          {isLocked ? (
+            <button
+              type="button"
+              onPointerDown={handleHoldPointerDown}
+              onPointerUp={handleHoldPointerEnd}
+              onPointerCancel={handleHoldPointerEnd}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{
+                WebkitTouchCallout: 'none',
+                WebkitUserSelect: 'none',
+                userSelect: 'none',
+                touchAction: 'none',
+              }}
+              className="relative overflow-hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-700 select-none touch-none cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <span
+                className="absolute inset-y-0 left-0 bg-rose-600/80 transition-[width] duration-75"
+                style={{ width: `${holdPct}%` }}
+              />
+              <Lock className="w-3.5 h-3.5 relative z-10 shrink-0" />
+              <span className="relative z-10 font-mono">
+                {holdSecLeft !== null
+                  ? `Giữ ${holdSecLeft.toFixed(1)}s...`
+                  : 'Giữ 3s để thoát'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={closeCleanly}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <X className="w-4 h-4" />
+              Đóng
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Live Focus Lock Hint Banner (shown if user quick-taps exit or swipes Back on Android) */}
+      {lockHint && (
+        <div className="shrink-0 px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 text-center text-[11.5px] font-medium text-amber-200">
+          {lockHint}
+        </div>
+      )}
+
       {/* Main Focus Content */}
-      <div className="flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-6 flex flex-col justify-between gap-5">
+      <div className="flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-5 flex flex-col justify-between gap-4">
         {/* Active Task Pill */}
         {task && (
           <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
@@ -393,7 +595,7 @@ export function FocusModeModal({
         )}
 
         {/* Timer Display */}
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/85 border border-slate-800 text-center space-y-5">
+        <div className="p-5 sm:p-7 rounded-3xl bg-slate-900/85 border border-slate-800 text-center space-y-4">
           {/* Duration Presets (strictly single horizontal row — never drops 15p nghỉ lonely onto row 2) */}
           <div className="flex flex-nowrap items-center justify-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
             {PRESET_MINUTES.map((p) => {
@@ -402,7 +604,7 @@ export function FocusModeModal({
                 <button
                   key={p.label}
                   type="button"
-                  disabled={running}
+                  disabled={running || isLocked}
                   onClick={() => handleSelectPreset(p.mins)}
                   className={`px-2 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-40 ${
                     active
@@ -417,7 +619,7 @@ export function FocusModeModal({
           </div>
 
           {/* Animated Cute Focus Buddy + Compact Single-Row Selector */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <FocusBuddy
               kind={prefs.buddy}
               running={running}
@@ -446,7 +648,7 @@ export function FocusModeModal({
           </div>
 
           {/* Big Clock */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="text-6xl sm:text-7xl font-mono font-extrabold tracking-tight text-white">
               {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
             </div>
@@ -458,9 +660,33 @@ export function FocusModeModal({
             </div>
           </div>
 
+          {/* Visible Focus Lock 3s Toggle (visible BEFORE starting so users clearly see & control it!) */}
+          {!isLocked && !finished && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setLockEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                  lockEnabled
+                    ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lockEnabled ? (
+                  <Lock className="w-3 h-3 shrink-0" />
+                ) : (
+                  <Unlock className="w-3 h-3 shrink-0" />
+                )}
+                <span>
+                  Khóa tập trung (giữ 3s để thoát): {lockEnabled ? 'Bật' : 'Tắt'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {distractions > 0 && (
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300">
-              <ShieldAlert className="w-3.5 h-3.5" />
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
               Đã rời màn hình {distractions} lần trong phiên này — cố giữ tập trung nhé!
             </div>
           )}
@@ -477,7 +703,7 @@ export function FocusModeModal({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = Math.min(100, task.progress + 25);
+                      const next = Math.min(90, task.progress + 25);
                       void onUpdateTaskProgress(task.id, next);
                     }}
                     className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"

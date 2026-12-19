@@ -191,7 +191,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <div className="font-bold text-white text-sm">1. Tách riêng Học tập &amp; Việc cá nhân</div>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Tab <strong>Tasks</strong> hỗ trợ chuyển nhanh giữa <strong>Tất cả</strong>, <strong>Học tập</strong> (bài tập LMS, ĐRL, kiểm tra) và <strong>Cá nhân</strong> (gắn thẻ Sức khỏe, Tài chính, Việc nhà, Dự án riêng...).</li>
-                  <li>Kéo thanh tiến độ <code>0% → 100%</code> cho việc đang làm. Khi đã tick <strong>Hoàn thành (100%)</strong>, thanh kéo sẽ tự khóa tránh quẹt nhầm trên điện thoại (bấm <em>Mở lại</em> nếu cần điều chỉnh).</li>
+                  <li>Bấm các nút mốc tiến độ <code>0% · 25% · 50% · 75% · 90%</code> để cập nhật mức đang làm (không bao giờ tự tick nhầm thành Hoàn thành). Khi thực sự xong, bấm vòng tròn Tick hoặc nút <strong>Hoàn thành</strong> (có kèm nút <strong>Hoàn tác</strong> trong 5 giây).</li>
                 </ul>
               </div>
 

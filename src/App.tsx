@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { User } from '@supabase/supabase-js';
 import {
@@ -110,7 +110,12 @@ export function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [isSyncing, setIsSyncing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    msg: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [user, setUser] = useState<User | null>(null);
 
@@ -234,12 +239,24 @@ export function App() {
     if (navigator.onLine) void syncWithCloud();
   };
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 4500);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, action?: { label: string; onAction: () => void }) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      setToast({
+        msg,
+        actionLabel: action?.label,
+        onAction: action?.onAction,
+      });
+      toastTimerRef.current = window.setTimeout(
+        () => {
+          setToast(null);
+          toastTimerRef.current = null;
+        },
+        action ? 5500 : 4500,
+      );
+    },
+    [],
+  );
 
   const refreshAuth = useCallback(async () => {
     const u = await getCurrentUser();
@@ -590,6 +607,8 @@ export function App() {
 
   const handleToggleDone = async (task: TaskItem) => {
     const becomingDone = task.status !== 'done';
+    const prevStatus = task.status;
+    const prevProgress = task.progress;
     // Trigger voice SYNCHRONOUSLY before IndexedDB await so iOS/macOS Safari preserves user gesture token!
     if (becomingDone) {
       const pCfg = loadPersonalizationConfig();
@@ -598,17 +617,37 @@ export function App() {
       }
     }
     await toggleTaskDoneLocal(task);
+    if (becomingDone) {
+      showToast(`Đã hoàn thành "${task.title}"`, {
+        label: 'Hoàn tác',
+        onAction: () => {
+          void db.tasks
+            .update(task.id, {
+              status: prevStatus,
+              progress: prevProgress,
+              updatedAt: new Date().toISOString(),
+              dirty: true,
+            })
+            .then(() => {
+              showToast('Đã hoàn tác — khôi phục lại trạng thái trước đó.');
+              if (navigator.onLine) void syncWithCloud();
+            });
+        },
+      });
+    } else {
+      showToast('Đã mở lại công việc.');
+    }
     if (navigator.onLine) void syncWithCloud();
   };
 
-  const handleProgressChange = async (id: string, progress: number) => {
-    if (progress >= 100) {
+  const handleProgressChange = async (id: string, progress: number, allowComplete = false) => {
+    if (allowComplete && progress >= 100) {
       const pCfg = loadPersonalizationConfig();
       if (pCfg.companionEnabled && pCfg.autoPlayDoneVoice) {
         void playLocalVoice('voice_done');
       }
     }
-    await updateTaskProgressLocal(id, progress);
+    await updateTaskProgressLocal(id, progress, allowComplete);
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -910,7 +949,9 @@ export function App() {
       <FocusModeModal
         open={focusModalOpen}
         task={activeFocusTask}
-        onUpdateTaskProgress={handleProgressChange}
+        onUpdateTaskProgress={(id, nextProgress) =>
+          handleProgressChange(id, nextProgress, nextProgress >= 100)
+        }
         onClose={() => {
           setFocusModalOpen(false);
           setFocusTaskId(null);
@@ -980,10 +1021,23 @@ export function App() {
         />
       )}
 
-      {/* Toast Notification */}
+      {/* Toast Notification (supports 1-tap Undo action) */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:max-w-sm z-50 px-4 py-3 rounded-2xl bg-slate-800/95 text-slate-100 text-xs sm:text-sm font-medium border border-slate-700 shadow-2xl backdrop-blur">
-          {toast}
+        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:max-w-md z-50 px-4 py-3 rounded-2xl bg-slate-800/95 text-slate-100 text-xs sm:text-sm font-medium border border-slate-700 shadow-2xl backdrop-blur flex items-center justify-between gap-3">
+          <span className="min-w-0 leading-snug">{toast.msg}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.onAction;
+                setToast(null);
+                fn?.();
+              }}
+              className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </>

@@ -115,8 +115,10 @@ export async function saveTaskLocal(
 export async function updateTaskProgressLocal(
   id: string,
   progress: number,
+  allowComplete = false,
 ): Promise<void> {
-  const clamped = Math.max(0, Math.min(100, Math.round(progress)));
+  const maxAllowed = allowComplete ? 100 : 95;
+  const clamped = Math.max(0, Math.min(maxAllowed, Math.round(progress)));
   const status = clamped >= 100 ? 'done' : clamped > 0 ? 'in_progress' : 'todo';
   await db.tasks.update(id, {
     progress: clamped,
