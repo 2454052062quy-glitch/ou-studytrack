@@ -39,6 +39,10 @@ import {
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
 import type { TaskCategory } from './lib/taskCategory';
 import {
+  getDefaultMilestoneReminders,
+  isTaskEffectivelyClosed,
+} from './lib/taskHighlight';
+import {
   analyzeCampusWeatherAndCommute,
   fetchCampusWeather,
   loadHomeAddress,
@@ -347,7 +351,7 @@ export function App() {
   const urgentCount = useMemo(
     () =>
       tasks.filter((t) => {
-        if (t.deletedAt || t.status === 'done') return false;
+        if (t.deletedAt || isTaskEffectivelyClosed(t, now)) return false;
         const diffHours = (new Date(t.dueAt).getTime() - now.getTime()) / 3600000;
         return diffHours <= 48;
       }).length,
@@ -481,7 +485,7 @@ export function App() {
           progress: 0,
           priority: 'high',
           dueAt: ex.startAt,
-          reminderOffsets: [1440, 120],
+          reminderOffsets: getDefaultMilestoneReminders('final_exam'),
           sentReminders: [],
           deletedAt: null,
         });
@@ -492,7 +496,7 @@ export function App() {
 
     showToast(
       createReminderTasks
-        ? `Đã lưu ${incoming.length} môn thi & tạo Task nhắc trước 24h / 2h!`
+        ? `Đã lưu ${incoming.length} môn thi & đặt nhắc trước 7 ngày, 3 ngày, 24h & 2h!`
         : `Đã lưu ${incoming.length} lịch thi!`,
     );
   };
@@ -541,7 +545,10 @@ export function App() {
         progress: 0,
         priority: 'high',
         dueAt: session.startAt,
-        reminderOffsets: settings.defaultReminderOffsets,
+        reminderOffsets: getDefaultMilestoneReminders(
+          kind === 'exam' ? 'midterm' : kind === 'presentation' ? 'presentation' : 'report',
+          settings.defaultReminderOffsets,
+        ),
         sentReminders: [],
         deletedAt: null,
       });

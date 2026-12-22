@@ -3,6 +3,9 @@ import {
   applyStudyEventPresetToTitle,
   classifyTaskHighlight,
   compareTasksByDueAndPriority,
+  getDefaultMilestoneReminders,
+  isTaskAutoPassed,
+  isTaskEffectivelyClosed,
   stripTaskEventPrefix,
 } from '../src/lib/taskHighlight';
 import type { TaskItem } from '../src/types/models';
@@ -154,5 +157,33 @@ describe('taskHighlight (OU priority colors & no Quiz labels)', () => {
       compareTasksByDueAndPriority(a, b, new Date('2026-12-22T08:00:00+07:00').getTime()),
     );
     expect(sorted.map((t) => t.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('auto-passes time-bound milestones (exams/midterms/presentations) 2h after start while keeping reports/homework actionable', () => {
+    const now = new Date('2026-12-22T12:00:00+07:00');
+    const passedExam = makeTask({
+      externalId: 'oumate-exam-1',
+      title: 'Thi Phân tích dữ liệu',
+      dueAt: '2026-12-22T09:00:00+07:00', // 3h ago
+      priority: 'high',
+    });
+    const happeningPres = makeTask({
+      title: '[THUYẾT TRÌNH] Nhóm 4',
+      dueAt: '2026-12-22T11:15:00+07:00', // 45m ago -> still ongoing
+      priority: 'high',
+    });
+    const overdueReport = makeTask({
+      title: '[BÁO CÁO BTL] Dự báo trong kinh doanh',
+      dueAt: '2026-12-21T23:59:00+07:00', // 12h ago -> report needs submission, must NOT auto-pass!
+      priority: 'high',
+    });
+
+    expect(isTaskAutoPassed(passedExam, now)).toBe(true);
+    expect(isTaskEffectivelyClosed(passedExam, now)).toBe(true);
+    expect(isTaskAutoPassed(happeningPres, now)).toBe(false);
+    expect(isTaskAutoPassed(overdueReport, now)).toBe(false);
+
+    expect(getDefaultMilestoneReminders('final_exam')).toEqual([10080, 4320, 1440, 120]);
+    expect(getDefaultMilestoneReminders('presentation')).toEqual([4320, 1440, 120]);
   });
 });

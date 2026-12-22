@@ -853,7 +853,7 @@ export function SchedulePage({
           </button>
         </div>
 
-        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
           <div className="flex items-center justify-between sm:justify-start gap-2">
             {availableSemesters.length > 0 && (
               <select

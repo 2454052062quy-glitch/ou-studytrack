@@ -86,7 +86,7 @@ interface SettingsPageProps {
   onAuthChanged: () => Promise<void>;
 }
 
-const REMINDER_OPTIONS = [2880, 1440, 360, 120, 30, 15];
+const REMINDER_OPTIONS = [10080, 4320, 1440, 360, 120, 30];
 const EVENING_TIME_OPTIONS = ['19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];
 
 export function SettingsPage({

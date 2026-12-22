@@ -8,8 +8,13 @@ import {
   CloudRain,
   Clock,
   ExternalLink,
+  FileText,
+  Flag,
+  Flame,
+  GraduationCap,
   Moon,
   Navigation,
+  Presentation,
   X,
 } from 'lucide-react';
 import type { InAppNotificationItem } from '../lib/notifications';
@@ -54,6 +59,21 @@ export function NotificationCenterModal({
   });
 
   const renderCategoryIcon = (item: InAppNotificationItem) => {
+    if (item.highlightKind === 'final_exam') {
+      return <GraduationCap className="w-4 h-4 ou-exam-accent shrink-0 mt-0.5" />;
+    }
+    if (item.highlightKind === 'midterm') {
+      return <Flag className="w-4 h-4 ou-exam-accent shrink-0 mt-0.5" />;
+    }
+    if (item.highlightKind === 'presentation') {
+      return <Presentation className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />;
+    }
+    if (item.highlightKind === 'report') {
+      return <FileText className="w-4 h-4 text-violet-400 shrink-0 mt-0.5" />;
+    }
+    if (item.highlightKind === 'high_priority') {
+      return <Flame className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />;
+    }
     if (item.category === 'weather') {
       return <CloudRain className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />;
     }
@@ -122,7 +142,7 @@ export function NotificationCenterModal({
               ['all', `Tất cả (${items.length})`],
               [
                 'deadline',
-                `Deadline (${items.filter((i) => i.category === 'deadline').length})`,
+                `Thi & Deadline (${items.filter((i) => i.category === 'deadline').length})`,
               ],
               [
                 'weather_class',
@@ -161,11 +181,19 @@ export function NotificationCenterModal({
             visible.map((item) => {
               const unread = !readIds.has(item.id);
               const badgeCls =
-                item.severity === 'critical'
-                  ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/35'
-                  : item.severity === 'warn'
-                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/35'
-                    : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30';
+                item.highlightKind === 'final_exam' || item.highlightKind === 'midterm'
+                  ? 'ou-task-badge-exam'
+                  : item.highlightKind === 'presentation'
+                    ? 'ou-task-badge-presentation'
+                    : item.highlightKind === 'report'
+                      ? 'ou-task-badge-report'
+                      : item.highlightKind === 'high_priority'
+                        ? 'ou-task-badge-high'
+                        : item.severity === 'critical'
+                          ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/35'
+                          : item.severity === 'warn'
+                            ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/35'
+                            : 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30';
 
               return (
                 <div

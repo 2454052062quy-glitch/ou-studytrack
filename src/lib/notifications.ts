@@ -1,10 +1,16 @@
 import type { ClassSession, TaskItem } from '../types/models';
 import type { CampusWeatherInsight } from './campusWeather';
-import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
+import { formatDateTimeVN, formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { buildEveningReport } from './eveningReport';
 import { formatExamCountdown, type ExamRecord } from './ouExamParser';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
+import {
+  classifyTaskHighlight,
+  isTaskEffectivelyClosed,
+  stripTaskEventPrefix,
+  type TaskHighlightKind,
+} from './taskHighlight';
 
 export type InAppNotificationCategory = 'deadline' | 'weather' | 'class' | 'briefing';
 export type InAppNotificationSeverity = 'critical' | 'warn' | 'info';
@@ -13,6 +19,7 @@ export interface InAppNotificationItem {
   id: string;
   category: InAppNotificationCategory;
   severity: InAppNotificationSeverity;
+  highlightKind?: TaskHighlightKind;
   title: string;
   body: string;
   badge: string;
@@ -89,18 +96,21 @@ export function buildInAppNotifications(params: {
     }
   }
 
-  // 1B. Upcoming exams within 7 days
+  // 1B. Upcoming final exams within 7 days (deduplicated against oumate-exam-* tasks below!)
+  const coveredExamExtIds = new Set<string>();
   for (const ex of exams) {
+    coveredExamExtIds.add(`oumate-exam-${ex.id}`);
     const cd = formatExamCountdown(ex, now);
     if (cd.urgency === 'past' || cd.daysLeft > 7) continue;
     const [, m, d] = ex.examDate.split('-');
     items.push({
       id: `exam-alert-${ex.id}-${cd.urgency}`,
-      category: 'class',
+      category: 'deadline',
       severity: cd.urgency === 'today' || cd.urgency === 'soon' ? 'critical' : 'warn',
-      title: `Lịch thi: ${ex.courseName} (${ex.courseCode})`,
+      highlightKind: 'final_exam',
+      title: `Thi ${ex.courseName} (${ex.courseCode})`,
       body: `${d}/${m} lúc ${ex.startTime} • Phòng ${ex.room || 'Chưa xếp'}${ex.note ? ` • ${ex.note}` : ''}`,
-      badge: `Thi • ${cd.label}`,
+      badge: `Thi cuối kỳ • ${cd.label}`,
       actionTab: 'schedule',
       actionLabel: 'Xem lịch thi',
       sortWeight: cd.urgency === 'today' ? 4 : cd.urgency === 'soon' ? 14 : 30,
@@ -147,30 +157,60 @@ export function buildInAppNotifications(params: {
     }
   }
 
-  // 3. Urgent & overdue deadlines (Study + Personal, due within 48h or overdue)
-  const incompleteTasks = tasks
-    .filter((t) => !t.deletedAt && t.status !== 'done')
+  // 3. Urgent & milestone deadlines (Milestones within 7 days; ordinary tasks within 48h or overdue)
+  const openTasks = tasks
+    .filter((t) => !t.deletedAt && !isTaskEffectivelyClosed(t, now))
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 
-  for (const t of incompleteTasks) {
+  for (const t of openTasks) {
+    // Skip oumate-exam-* tasks already represented by the richer Exam alert above (no duplicates!)
+    if (t.externalId && coveredExamExtIds.has(t.externalId)) continue;
+
     const dueMs = new Date(t.dueAt).getTime();
     if (Number.isNaN(dueMs)) continue;
     const diffHours = (dueMs - nowMs) / 3_600_000;
-    if (diffHours > 48) continue;
+    const hl = classifyTaskHighlight(t);
+    const isMajorMilestone =
+      hl.kind === 'final_exam' ||
+      hl.kind === 'midterm' ||
+      hl.kind === 'presentation' ||
+      hl.kind === 'report';
+    const maxLookaheadHours = isMajorMilestone ? 168 : 48;
+    if (diffHours > maxLookaheadHours) continue;
 
     const cd = formatCountdown(t.dueAt, now);
     const ctx = formatTaskContextLabel(t);
     const personal = isPersonalTask(t);
+    const cleanTitle = isMajorMilestone ? stripTaskEventPrefix(t.title) : t.title;
+    const contextPart = personal
+      ? ctx && ctx !== 'Cá nhân'
+        ? `Việc cá nhân • ${ctx.replace('Cá nhân • ', '')}`
+        : 'Việc cá nhân'
+      : ctx
+        ? `Học tập (${ctx})`
+        : 'Học tập';
+
     items.push({
       id: `task-${t.id}-${cd.urgency}`,
       category: 'deadline',
-      severity: cd.urgency === 'overdue' || cd.urgency === 'critical' ? 'critical' : 'warn',
-      title: t.title,
-      body: `${personal ? 'Việc cá nhân' : 'Học tập'}${ctx && !personal ? ` (${ctx})` : ctx && personal && ctx !== 'Cá nhân' ? ` • ${ctx.replace('Cá nhân • ', '')}` : ''} • Tiến độ ${t.progress}%`,
-      badge: cd.label,
+      severity:
+        cd.urgency === 'overdue' || cd.urgency === 'critical' || (isMajorMilestone && diffHours <= 24)
+          ? 'critical'
+          : 'warn',
+      highlightKind: hl.kind !== 'normal' ? hl.kind : undefined,
+      title: cleanTitle,
+      body: `${contextPart} • ${formatDateTimeVN(t.dueAt)}`,
+      badge: hl.badgeLabel ? `${hl.badgeLabel} • ${cd.label}` : cd.label,
       actionTab: 'tasks',
       actionLabel: 'Mở Tasks',
-      sortWeight: cd.urgency === 'overdue' ? 5 : cd.urgency === 'critical' ? 18 : 35,
+      sortWeight:
+        cd.urgency === 'overdue'
+          ? 5
+          : cd.urgency === 'critical'
+            ? 16
+            : isMajorMilestone
+              ? 24
+              : 35,
     });
   }
 

@@ -178,6 +178,50 @@ export function classifyTaskHighlight(
   };
 }
 
+/**
+ * Time-bound scheduled events (Thi cuối kỳ, Kiểm tra, Thuyết trình) happen at a fixed time
+ * rather than being "submitted late". Once 2 hours pass after their start time, they automatically
+ * transition to "Đã diễn ra" instead of turning red "Quá hạn" and forcing manual ticking.
+ */
+export function isTimeBoundMilestone(
+  task: Pick<TaskItem, 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+): boolean {
+  const kind = classifyTaskHighlight(task).kind;
+  return kind === 'final_exam' || kind === 'midterm' || kind === 'presentation';
+}
+
+export function isTaskAutoPassed(
+  task: Pick<TaskItem, 'status' | 'dueAt' | 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+  now: Date = new Date(),
+): boolean {
+  if (task.status === 'done') return false;
+  if (!isTimeBoundMilestone(task)) return false;
+  const dueMs = new Date(task.dueAt).getTime();
+  if (Number.isNaN(dueMs)) return false;
+  return now.getTime() - dueMs >= 2 * 3_600_000;
+}
+
+export function isTaskEffectivelyClosed(
+  task: Pick<TaskItem, 'status' | 'dueAt' | 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+  now: Date = new Date(),
+): boolean {
+  return task.status === 'done' || isTaskAutoPassed(task, now);
+}
+
+/**
+ * Recommended Push/Email reminder offsets (in minutes) for major academic milestones.
+ */
+export function getDefaultMilestoneReminders(
+  preset: StudyEventPreset,
+  fallback: number[] = [1440, 360, 120, 30],
+): number[] {
+  if (preset === 'final_exam') return [10080, 4320, 1440, 120]; // 7 ngày, 3 ngày, 1 ngày, 2 giờ
+  if (preset === 'midterm' || preset === 'presentation' || preset === 'report') {
+    return [4320, 1440, 120]; // 3 ngày, 1 ngày, 2 giờ
+  }
+  return fallback;
+}
+
 function toDayBucket(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
@@ -186,7 +230,7 @@ function toDayBucket(iso: string): string {
 
 /**
  * Sorts tasks cleanly:
- * 1) Incomplete before completed.
+ * 1) Open tasks before closed (done or auto-passed scheduled events).
  * 2) Soonest deadline day first, EXCEPT if both tasks fall on the same day or both are already overdue,
  *    higher-importance milestones (Thi cuối kỳ > Kiểm tra > Thuyết trình/Báo cáo > Ưu tiên cao > Thường) come first!
  */
@@ -195,12 +239,15 @@ export function compareTasksByDueAndPriority(
   b: Pick<TaskItem, 'status' | 'dueAt' | 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
   nowMs = Date.now(),
 ): number {
-  if (a.status === 'done' && b.status !== 'done') return 1;
-  if (a.status !== 'done' && b.status === 'done') return -1;
+  const nowDate = new Date(nowMs);
+  const aClosed = isTaskEffectivelyClosed(a, nowDate);
+  const bClosed = isTaskEffectivelyClosed(b, nowDate);
+  if (aClosed && !bClosed) return 1;
+  if (!aClosed && bClosed) return -1;
 
   const aMs = new Date(a.dueAt).getTime();
   const bMs = new Date(b.dueAt).getTime();
-  const bothOverdue = a.status !== 'done' && aMs < nowMs && bMs < nowMs;
+  const bothOverdue = !aClosed && aMs < nowMs && bMs < nowMs;
   const sameDay = toDayBucket(a.dueAt) === toDayBucket(b.dueAt);
 
   if (bothOverdue || sameDay) {

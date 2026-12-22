@@ -67,5 +67,87 @@ describe('notifications (Notification Bell Aggregator)', () => {
     expect(list.some((n) => n.category === 'class' && n.title.includes('Sắp vào lớp'))).toBe(true);
     expect(list.some((n) => n.category === 'deadline' && n.title.includes('Phân tích dữ liệu'))).toBe(true);
     expect(list.some((n) => n.category === 'deadline' && n.body.includes('Việc cá nhân • Tài chính'))).toBe(true);
+    // Never show progress % text in notification bodies anymore
+    expect(list.every((n) => !n.body.includes('Tiến độ'))).toBe(true);
+  });
+
+  it('deduplicates final exams against oumate-exam-* tasks and surfaces milestones within 7 days while hiding auto-passed events', () => {
+    const now = new Date('2026-12-22T12:00:00+07:00');
+    const list = buildInAppNotifications({
+      now,
+      sessions: [],
+      weather: null,
+      exams: [
+        {
+          id: 'exam-ITEC2303-2026-12-26-0800-01',
+          examType: 'Thi kết thúc môn',
+          courseCode: 'ITEC2303',
+          courseName: 'Phân tích dữ liệu',
+          groupCode: '01',
+          examDate: '2026-12-26',
+          startTime: '08:00',
+          startAt: '2026-12-26T08:00:00+07:00',
+          room: 'NB.B203',
+          location: 'Nhà Bè',
+          note: '',
+          isBanned: false,
+        },
+      ],
+      tasks: [
+        // Matching exam task -> must NOT create a duplicate notification!
+        {
+          id: 't-exam-dup',
+          externalId: 'oumate-exam-exam-ITEC2303-2026-12-26-0800-01',
+          title: 'Thi Phân tích dữ liệu (NB.B203)',
+          courseCode: 'ITEC2303',
+          source: 'manual',
+          status: 'todo',
+          progress: 0,
+          priority: 'high',
+          dueAt: '2026-12-26T08:00:00+07:00',
+          reminderOffsets: [10080, 4320, 1440, 120],
+          sentReminders: [],
+          updatedAt: '2026-12-22T08:00:00Z',
+        },
+        // Presentation 4 days away -> MUST appear within 7-day milestone lookahead!
+        {
+          id: 't-pres',
+          title: '[THUYẾT TRÌNH] Hệ thống thông tin quản lý — Nhóm 4',
+          courseCode: 'MISY3301',
+          source: 'manual',
+          status: 'todo',
+          progress: 0,
+          priority: 'high',
+          dueAt: '2026-12-26T13:30:00+07:00',
+          reminderOffsets: [4320, 1440, 120],
+          sentReminders: [],
+          updatedAt: '2026-12-22T08:00:00Z',
+        },
+        // Midterm that already happened 4 hours ago -> auto-passed, must NOT spam Bell!
+        {
+          id: 't-past-midterm',
+          title: '[KIỂM TRA] Pháp luật đại cương',
+          courseCode: 'GLAW1315',
+          source: 'manual',
+          status: 'todo',
+          progress: 0,
+          priority: 'high',
+          dueAt: '2026-12-22T08:00:00+07:00',
+          reminderOffsets: [1440],
+          sentReminders: [],
+          updatedAt: '2026-12-20T08:00:00Z',
+        },
+      ],
+    });
+
+    const examItems = list.filter((n) => n.title.includes('Phân tích dữ liệu'));
+    expect(examItems).toHaveLength(1);
+    expect(examItems[0].highlightKind).toBe('final_exam');
+
+    const presItem = list.find((n) => n.highlightKind === 'presentation');
+    expect(presItem).toBeDefined();
+    expect(presItem?.title).toBe('Hệ thống thông tin quản lý — Nhóm 4');
+
+    expect(list.some((n) => n.title.includes('Pháp luật đại cương'))).toBe(false);
   });
 });

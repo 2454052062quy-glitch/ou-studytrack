@@ -8,6 +8,7 @@ import type {
   SyncLogItem,
   TaskItem,
 } from '../types/models';
+import { isTaskAutoPassed } from '../lib/taskHighlight';
 import { DEFAULT_CUSTOM_HOURS } from '../lib/campusPresets';
 import { DEFAULT_REMINDER_OFFSETS } from '../lib/reminderLogic';
 
@@ -155,6 +156,7 @@ export async function markOverdueTasksDoneLocal(now: Date = new Date()): Promise
       (t) =>
         !t.deletedAt &&
         t.status !== 'done' &&
+        !isTaskAutoPassed(t, now) &&
         new Date(t.dueAt).getTime() < nowMs,
     )
     .toArray();

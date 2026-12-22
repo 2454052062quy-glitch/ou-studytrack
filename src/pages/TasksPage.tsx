@@ -23,6 +23,7 @@ import {
 import {
   classifyTaskHighlight,
   compareTasksByDueAndPriority,
+  isTaskEffectivelyClosed,
 } from '../lib/taskHighlight';
 
 interface TasksPageProps {
@@ -37,7 +38,7 @@ interface TasksPageProps {
   onMarkOverdueDone: () => void;
 }
 
-type StatusFilter = 'open' | 'important' | 'all' | 'todo' | 'in_progress' | 'done';
+type StatusFilter = 'open' | 'important' | 'done' | 'all';
 type CategoryTab = 'all' | TaskCategory;
 type SourceFilter = 'all' | TaskSource | 'personal_only';
 
@@ -67,7 +68,7 @@ export function TasksPage({
     let studyOpen = 0;
     let personalOpen = 0;
     for (const t of activeTasks) {
-      if (t.status === 'done') continue;
+      if (isTaskEffectivelyClosed(t, now)) continue;
       if (isPersonalTask(t)) personalOpen += 1;
       else studyOpen += 1;
     }
@@ -76,22 +77,24 @@ export function TasksPage({
       studyOpen,
       personalOpen,
     };
-  }, [activeTasks]);
+  }, [activeTasks, now]);
 
   const importantOpenCount = useMemo(
     () =>
       activeTasks.filter((t) => {
-        if (t.status === 'done') return false;
+        if (isTaskEffectivelyClosed(t, now)) return false;
         if (categoryTab !== 'all' && getTaskCategory(t) !== categoryTab) return false;
         return classifyTaskHighlight(t).isImportant;
       }).length,
-    [activeTasks, categoryTab],
+    [activeTasks, categoryTab, now],
   );
 
   const overdueCount = useMemo(
     () =>
       activeTasks.filter(
-        (t) => t.status !== 'done' && new Date(t.dueAt).getTime() < now.getTime(),
+        (t) =>
+          !isTaskEffectivelyClosed(t, now) &&
+          new Date(t.dueAt).getTime() < now.getTime(),
       ).length,
     [activeTasks, now],
   );
@@ -109,18 +112,12 @@ export function TasksPage({
         const cat = getTaskCategory(t);
         if (categoryTab !== 'all' && cat !== categoryTab) return false;
 
-        if (statusFilter === 'open' && t.status === 'done') return false;
+        const closed = isTaskEffectivelyClosed(t, now);
+        if (statusFilter === 'open' && closed) return false;
         if (statusFilter === 'important') {
-          if (t.status === 'done' || !classifyTaskHighlight(t).isImportant) return false;
+          if (closed || !classifyTaskHighlight(t).isImportant) return false;
         }
-        if (
-          statusFilter !== 'open' &&
-          statusFilter !== 'important' &&
-          statusFilter !== 'all' &&
-          t.status !== statusFilter
-        ) {
-          return false;
-        }
+        if (statusFilter === 'done' && !closed) return false;
 
         if (categoryTab === 'personal') {
           if (personalTagFilter !== 'all' && getPersonalTag(t) !== personalTagFilter) {
@@ -309,10 +306,8 @@ export function TasksPage({
               [
                 ['open', 'Chưa xong'],
                 ['important', `Quan trọng${importantOpenCount > 0 ? ` (${importantOpenCount})` : ''}`],
+                ['done', 'Đã xong / Đã qua'],
                 ['all', 'Tất cả'],
-                ['todo', 'Cần làm'],
-                ['in_progress', 'Đang làm'],
-                ['done', 'Hoàn thành'],
               ] as const
             ).map(([val, label]) => (
               <button

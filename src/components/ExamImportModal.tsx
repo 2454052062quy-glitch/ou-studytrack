@@ -241,7 +241,7 @@ export function ExamImportModal({
                   className="mt-0.5 rounded accent-rose-600"
                 />
                 <span>
-                  Tự động tạo Task nhắc lịch thi (gửi Push &amp; Email nhắc trước 24h và 2h, hiện màu đỏ trên Deadlines)
+                  Tự động tạo lịch nhắc Push &amp; Email (nhắc trước 7 ngày, 3 ngày, 24h &amp; 2h, hiện màu đỏ dịu trên Deadlines)
                 </span>
               </label>
             </>

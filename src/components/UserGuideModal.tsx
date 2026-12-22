@@ -191,8 +191,8 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <div className="font-bold text-white text-sm">1. Tách riêng Học tập &amp; Việc cá nhân</div>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Tab <strong>Tasks</strong> hỗ trợ chuyển nhanh giữa <strong>Tất cả</strong>, <strong>Học tập</strong> (bài tập LMS, ĐRL, thi, kiểm tra, thuyết trình) và <strong>Cá nhân</strong> (gắn thẻ Sức khỏe, Tài chính, Việc nhà, Dự án riêng...).</li>
-                  <li><strong>Đổi màu ưu tiên theo sự kiện:</strong> Các task <strong>Thi cuối kỳ / Kiểm tra</strong> (đỏ dịu), <strong>Thuyết trình</strong> (cam), <strong>Báo cáo / BTL</strong> (tím) và <strong>Ưu tiên cao</strong> tự nổi bật với viền màu riêng đồng bộ TKB — bấm chip <strong>Quan trọng</strong> để lọc nhanh ngay.</li>
-                  <li>Chạm vào dòng <strong>Tiến độ: ...% ▾</strong> (hoặc thanh tiến độ) để mở nhanh 5 mốc <code>0% · 25% · 50% · 75% · 90%</code> — tự đóng sau khi chọn và không bao giờ tự tick nhầm thành Hoàn thành. Khi thực sự xong, bấm vòng tròn Tick hoặc nút <strong>Hoàn thành</strong> (có nút <strong>Hoàn tác</strong> trong 5 giây).</li>
+                  <li><strong>Đổi màu ưu tiên theo sự kiện:</strong> Các mục <strong>Thi cuối kỳ / Kiểm tra</strong> (đỏ dịu), <strong>Thuyết trình</strong> (cam), <strong>Báo cáo / BTL</strong> (tím) và <strong>Ưu tiên cao</strong> tự nổi bật với viền màu riêng đồng bộ TKB — bấm chip <strong>Quan trọng</strong> để lọc nhanh ngay.</li>
+                  <li><strong>Gọn nhẹ, không rườm rà %:</strong> Các sự kiện diễn ra theo giờ (<em>Thi cuối kỳ, Kiểm tra, Thuyết trình</em>) tự chuyển sang <strong>Đã diễn ra</strong> sau 2 tiếng mà không báo đỏ quá hạn; bài tập / báo cáo / việc cá nhân chỉ cần 1 chạm tick <strong>Hoàn thành</strong> (có <strong>Hoàn tác</strong> trong 5 giây).</li>
                 </ul>
               </div>
 

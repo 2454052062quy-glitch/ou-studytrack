@@ -14,6 +14,8 @@ import {
 import {
   applyStudyEventPresetToTitle,
   detectStudyEventPreset,
+  getDefaultMilestoneReminders,
+  stripTaskEventPrefix,
   type StudyEventPreset,
 } from '../lib/taskHighlight';
 
@@ -26,7 +28,7 @@ interface TaskModalProps {
   onClose: () => void;
 }
 
-const REMINDER_CHOICES = [2880, 1440, 360, 120, 30, 15];
+const REMINDER_CHOICES = [10080, 4320, 1440, 360, 120, 30];
 
 const STUDY_EVENT_CHIPS: {
   id: StudyEventPreset;
@@ -74,7 +76,16 @@ export function TaskModal({
   const [personalTag, setPersonalTag] = useState<string>(
     initialTask ? getPersonalTag(initialTask) || 'Cá nhân' : 'Cá nhân',
   );
-  const [title, setTitle] = useState(initialTask?.title ?? '');
+  const initialPreset: StudyEventPreset = initialTask
+    ? detectStudyEventPreset(initialTask)
+    : 'normal';
+  const [selectedPreset, setSelectedPreset] = useState<StudyEventPreset>(initialPreset);
+  const [presetPinned, setPresetPinned] = useState<boolean>(initialPreset !== 'normal');
+  const [title, setTitle] = useState(
+    initialTask && initialPreset !== 'normal'
+      ? stripTaskEventPrefix(initialTask.title)
+      : initialTask?.title ?? '',
+  );
   const [source, setSource] = useState<TaskSource>(initialTask?.source ?? 'manual');
   const [courseCode, setCourseCode] = useState(
     initialTask ? getStudyCourseCode(initialTask) : '',
@@ -86,7 +97,7 @@ export function TaskModal({
     initialTask?.priority ?? 'medium',
   );
   const [priorityTouched, setPriorityTouched] = useState<boolean>(Boolean(initialTask));
-  const [progress, setProgress] = useState<number>(initialTask?.progress ?? 0);
+  const [remindersTouched, setRemindersTouched] = useState<boolean>(Boolean(initialTask));
   const [sourceUrl, setSourceUrl] = useState(initialTask?.sourceUrl ?? '');
   const [description, setDescription] = useState(initialTask?.description ?? '');
   const [reminderOffsets, setReminderOffsets] = useState<number[]>(
@@ -98,41 +109,49 @@ export function TaskModal({
   );
   const [saving, setSaving] = useState(false);
 
-  const detectedPreset: StudyEventPreset =
-    category === 'study'
-      ? detectStudyEventPreset({
-          title,
-          source,
-          courseCode,
-          externalId: initialTask?.externalId ?? null,
-        })
-      : 'normal';
-
   const handleTitleChange = (nextTitle: string) => {
     setTitle(nextTitle);
-    if (category === 'study' && !priorityTouched) {
-      const nextPreset = detectStudyEventPreset({
+    if (category === 'study') {
+      const autoPreset = detectStudyEventPreset({
         title: nextTitle,
         source,
         courseCode,
         externalId: initialTask?.externalId ?? null,
       });
-      if (nextPreset !== 'normal') {
-        setPriority('high');
+      if (!presetPinned) {
+        setSelectedPreset(autoPreset);
+      }
+      if (autoPreset !== 'normal') {
+        if (!priorityTouched) setPriority('high');
+        if (!remindersTouched) {
+          setReminderOffsets(getDefaultMilestoneReminders(autoPreset, defaultReminderOffsets));
+        }
       }
     }
   };
 
   const handleSelectStudyPreset = (preset: StudyEventPreset) => {
-    setTitle((prev) => applyStudyEventPresetToTitle(prev, preset));
+    setSelectedPreset(preset);
+    setPresetPinned(preset !== 'normal');
+    // Strip any old manual bracket prefix from the visible input so it stays clean
+    setTitle((prev) => stripTaskEventPrefix(prev));
     if (preset !== 'normal') {
       setPriority('high');
-    } else if (!priorityTouched) {
-      setPriority('medium');
+      if (!remindersTouched) {
+        setReminderOffsets(getDefaultMilestoneReminders(preset, defaultReminderOffsets));
+      }
+    } else {
+      if (!priorityTouched) setPriority('medium');
+      if (!remindersTouched) {
+        setReminderOffsets(
+          defaultReminderOffsets.length ? defaultReminderOffsets : DEFAULT_REMINDER_OFFSETS,
+        );
+      }
     }
   };
 
   const toggleOffset = (mins: number) => {
+    setRemindersTouched(true);
     setReminderOffsets((prev) =>
       prev.includes(mins)
         ? prev.filter((m) => m !== mins)
@@ -147,21 +166,34 @@ export function TaskModal({
     setSaving(true);
     try {
       const dueIso = new Date(dueLocal).toISOString();
-      const status =
-        progress >= 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo';
+      const preservedStatus = initialTask?.status === 'done' ? 'done' : 'todo';
+      const preservedProgress = preservedStatus === 'done' ? 100 : 0;
 
       const isPersonal = category === 'personal';
+      const rawCleanTitle = title.trim();
+      const finalTitle =
+        !isPersonal && selectedPreset !== 'normal'
+          ? detectStudyEventPreset({
+              title: rawCleanTitle,
+              source,
+              courseCode,
+              externalId: initialTask?.externalId ?? null,
+            }) === selectedPreset
+            ? rawCleanTitle
+            : applyStudyEventPresetToTitle(rawCleanTitle, selectedPreset).trim()
+          : rawCleanTitle;
+
       await onSave({
         id: initialTask?.id,
         externalId: initialTask?.externalId ?? null,
-        title: title.trim(),
+        title: finalTitle,
         description: description.trim(),
         courseCode: isPersonal
           ? encodePersonalCourseCode(personalTag)
           : courseCode.trim().toUpperCase(),
         source: isPersonal ? 'manual' : source,
-        status,
-        progress,
+        status: preservedStatus,
+        progress: preservedProgress,
         priority,
         dueAt: dueIso,
         sourceUrl: sourceUrl.trim() || undefined,
@@ -251,7 +283,7 @@ export function TaskModal({
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {STUDY_EVENT_CHIPS.map((ch) => {
-                  const active = detectedPreset === ch.id;
+                  const active = selectedPreset === ch.id;
                   return (
                     <button
                       key={ch.id}
@@ -369,24 +401,8 @@ export function TaskModal({
           </div>
 
           <div>
-            <div className="flex justify-between text-xs text-slate-300 mb-1.5">
-              <span>Tiến độ hiện tại</span>
-              <strong className="text-sky-400">{progress}%</strong>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={10}
-              value={progress}
-              onChange={(e) => setProgress(Number(e.target.value))}
-              className="w-full progress-slider cursor-pointer"
-            />
-          </div>
-
-          <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Mốc nhắc Email & Push trước hạn
+              Mốc nhắc Push &amp; Email trước hạn
             </label>
             <div className="flex flex-wrap gap-2">
               {REMINDER_CHOICES.map((mins) => {

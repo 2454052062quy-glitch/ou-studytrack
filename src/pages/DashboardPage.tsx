@@ -28,7 +28,11 @@ import {
   getTaskCategory,
   type TaskCategory,
 } from '../lib/taskCategory';
-import { compareTasksByDueAndPriority } from '../lib/taskHighlight';
+import {
+  classifyTaskHighlight,
+  compareTasksByDueAndPriority,
+  isTaskEffectivelyClosed,
+} from '../lib/taskHighlight';
 import {
   type CampusLocation,
   type CampusWeatherInsight,
@@ -102,26 +106,42 @@ export function DashboardPage({
     .sort((a, b) => a.startAt.localeCompare(b.startAt));
 
   const activeTasks = tasks.filter((t) => !t.deletedAt);
-  const incompleteTasks = activeTasks
-    .filter((t) => t.status !== 'done')
+  const openTasks = activeTasks
+    .filter((t) => !isTaskEffectivelyClosed(t, now))
     .sort((a, b) => compareTasksByDueAndPriority(a, b, now.getTime()));
 
-  const studyIncompleteCount = incompleteTasks.filter(
+  const upcomingExams = exams
+    .map((ex) => ({ ex, cd: formatExamCountdown(ex, now) }))
+    .filter((item) => item.cd.urgency !== 'past')
+    .slice(0, 3);
+
+  // Deduplicate final exam tasks on Today when they're already shown in the Exam Countdown strip above
+  // (keep them visible here only if happening within 24h so urgent exams are impossible to miss)
+  const shownExamExtIds = new Set(exams.map((ex) => `oumate-exam-${ex.id}`));
+  const dashboardTasks = openTasks.filter((t) => {
+    if (t.externalId && shownExamExtIds.has(t.externalId)) {
+      const diffHours = (new Date(t.dueAt).getTime() - now.getTime()) / 3_600_000;
+      return diffHours <= 24;
+    }
+    return true;
+  });
+
+  const studyIncompleteCount = dashboardTasks.filter(
     (t) => getTaskCategory(t) === 'study',
   ).length;
-  const personalIncompleteCount = incompleteTasks.length - studyIncompleteCount;
+  const personalIncompleteCount = dashboardTasks.length - studyIncompleteCount;
   const visibleIncompleteTasks =
     taskFilter === 'all'
-      ? incompleteTasks
-      : incompleteTasks.filter((t) => getTaskCategory(t) === taskFilter);
+      ? dashboardTasks
+      : dashboardTasks.filter((t) => getTaskCategory(t) === taskFilter);
 
-  const urgentTasks = incompleteTasks.filter((t) => {
+  const urgentTasks = openTasks.filter((t) => {
     const diffHours = (new Date(t.dueAt).getTime() - now.getTime()) / 3600000;
     return diffHours <= 48;
   });
 
-  const doneCount = activeTasks.filter((t) => t.status === 'done').length;
-  const inProgressCount = activeTasks.filter((t) => t.status === 'in_progress').length;
+  const doneCount = activeTasks.filter((t) => isTaskEffectivelyClosed(t, now)).length;
+  const importantOpenCount = openTasks.filter((t) => classifyTaskHighlight(t).isImportant).length;
   const eveningReport = buildEveningReport(
     tasks,
     sessions,
@@ -134,11 +154,6 @@ export function DashboardPage({
     urgentTasks.length,
     sessions.some((s) => !s.deletedAt),
   );
-
-  const upcomingExams = exams
-    .map((ex) => ({ ex, cd: formatExamCountdown(ex, now) }))
-    .filter((item) => item.cd.urgency !== 'past')
-    .slice(0, 3);
 
   const renderSessionCard = ({ session: s, status, startsInMinutes }: TodaySessionWithStatus) => {
     const isDone = status === 'finished';
@@ -359,12 +374,18 @@ export function DashboardPage({
 
         <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Đang thực hiện</span>
-            <Clock className="w-4 h-4 text-indigo-400" />
+            <span>Thi &amp; Quan trọng</span>
+            <Flag className="w-4 h-4 ou-exam-accent" />
           </div>
-          <div className="text-2xl font-bold text-white mt-1.5">{inProgressCount}</div>
+          <div
+            className={`text-2xl font-bold mt-1.5 ${
+              importantOpenCount > 0 ? 'ou-exam-accent' : 'text-white'
+            }`}
+          >
+            {importantOpenCount}
+          </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            / {incompleteTasks.length} chưa xong
+            / {openTasks.length} việc đang mở
           </div>
         </div>
 
@@ -670,14 +691,14 @@ export function DashboardPage({
             onClick={onGoTasks}
             className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0"
           >
-            Xem tất cả ({activeTasks.length}) →
+            Xem tất cả ({openTasks.length}) →
           </button>
         </div>
 
         <div className="grid grid-cols-3 sm:inline-flex items-center gap-1.5">
           {(
             [
-              ['all', `Tất cả (${incompleteTasks.length})`],
+              ['all', `Tất cả (${dashboardTasks.length})`],
               ['study', `Học tập (${studyIncompleteCount})`],
               ['personal', `Cá nhân (${personalIncompleteCount})`],
             ] as const
@@ -700,11 +721,13 @@ export function DashboardPage({
         </div>
 
         {visibleIncompleteTasks.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2">
+          <div className="p-5 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2">
             <p className="text-sm text-slate-400">
               {taskFilter === 'personal'
                 ? 'Chưa có việc cá nhân nào đang chờ.'
-                : 'Không có deadline nào đang chờ! Khi Google Apps Script đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
+                : upcomingExams.length > 0
+                  ? 'Không có bài tập hay thuyết trình gấp — lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược phía trên.'
+                  : 'Không có deadline nào đang chờ! Khi đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
             </p>
             {taskFilter === 'personal' && (
               <button
@@ -718,12 +741,13 @@ export function DashboardPage({
             )}
           </div>
         ) : (
-          <div className="space-y-3">
-            {visibleIncompleteTasks.slice(0, 6).map((task) => (
+          <div className="space-y-2.5">
+            {visibleIncompleteTasks.slice(0, 4).map((task) => (
               <TaskCard
                 key={task.id}
                 task={task}
                 now={now}
+                compact
                 onToggleDone={onToggleTaskDone}
                 onProgressChange={onTaskProgressChange}
                 onStartFocus={(t) => onOpenFocus(t)}
@@ -731,6 +755,17 @@ export function DashboardPage({
                 onDelete={onDeleteTask}
               />
             ))}
+            {(visibleIncompleteTasks.length > 4 || openTasks.length > dashboardTasks.length) && (
+              <button
+                type="button"
+                onClick={onGoTasks}
+                className="w-full py-2.5 rounded-xl text-xs font-semibold bg-slate-900/70 hover:bg-slate-800/80 text-sky-300 border border-slate-800 transition cursor-pointer"
+              >
+                {visibleIncompleteTasks.length > 4
+                  ? `Xem thêm ${visibleIncompleteTasks.length - 4} công việc khác trong tab Tasks →`
+                  : `Xem đầy đủ ${openTasks.length} mục (kèm Lịch thi đã đặt nhắc) trong tab Tasks →`}
+              </button>
+            )}
           </div>
         )}
       </section>

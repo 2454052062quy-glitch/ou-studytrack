@@ -575,82 +575,202 @@ function syncLmsToGcalAndSupabase_(cfg) {
 }
 
 // ============================================================================
-// 2. Kiểm tra mốc nhắc deadline (24h, 6h, 2h, 30p) -> Email cá nhân + Push
+// 2. Kiểm tra mốc nhắc deadline (7 ngày, 3 ngày, 24h, 6h, 2h, 30p) -> Push (mọi user đã bật) + Email (chủ app)
 // ============================================================================
+
+function getPushTargetUserIds_(cfg) {
+  var set = {};
+  var list = [];
+  if (cfg.supabaseUserId) {
+    set[cfg.supabaseUserId] = true;
+    list.push(cfg.supabaseUserId);
+  }
+  try {
+    var rows = supabaseRequest_(cfg, 'GET', '/rest/v1/push_subscriptions?select=user_id');
+    if (rows && rows.length > 0) {
+      for (var i = 0; i < rows.length; i++) {
+        var uid = String(rows[i].user_id || '').trim();
+        if (uid && !set[uid]) {
+          set[uid] = true;
+          list.push(uid);
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log('getPushTargetUserIds_ fallback to owner only: ' + err.message);
+  }
+  return list;
+}
+
+function normalizeVietnamese_(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+}
+
+function classifyReminderMetaGas_(task, countdownText) {
+  var rawTitle = String(task.title || '').trim();
+  var cleanTitle = rawTitle.replace(/^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO)\]\s*/i, '').trim() || rawTitle;
+  var extId = String(task.external_id || '');
+  var norm = normalizeVietnamese_(rawTitle);
+  var courseCode = String(task.course_code || '').trim();
+  var isPersonal =
+    String(task.source || '') === 'manual' &&
+    (courseCode.toUpperCase() === 'PERSONAL' || courseCode.toUpperCase().indexOf('PERSONAL:') === 0);
+  var isDrl = String(task.source || '') === 'drl' || /\bcuoc thi\b/.test(norm);
+
+  var courseSuffix = '';
+  if (isPersonal) {
+    var tag = courseCode.indexOf(':') !== -1 ? courseCode.slice(courseCode.indexOf(':') + 1).trim() : '';
+    courseSuffix = tag ? ' • ' + tag : ' • Cá nhân';
+  } else if (courseCode) {
+    courseSuffix = ' • ' + courseCode;
+  }
+
+  if (!isPersonal) {
+    if (
+      extId.indexOf('oumate-exam-') === 0 ||
+      /^\[thi cuoi ky\]/.test(norm) ||
+      (!isDrl && (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam|cuoi ky)\b/.test(norm) || /^(\[thi\]|thi\s+)/.test(norm)))
+    ) {
+      return {
+        title: '🎓 Sắp thi cuối kỳ (' + countdownText + ')' + courseSuffix,
+        heading: 'Nhắc Lịch thi cuối kỳ (' + countdownText + ')',
+        timeLabel: 'Giờ thi',
+        cleanTitle: cleanTitle,
+        courseDisplay: courseCode,
+      };
+    }
+    if (/^\[kiem tra\]/.test(norm) || (!isDrl && /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))) {
+      return {
+        title: '📝 Sắp kiểm tra (' + countdownText + ')' + courseSuffix,
+        heading: 'Nhắc Kiểm tra (' + countdownText + ')',
+        timeLabel: 'Lúc',
+        cleanTitle: cleanTitle,
+        courseDisplay: courseCode,
+      };
+    }
+    if (/^\[thuyet trinh\]/.test(norm) || /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)) {
+      return {
+        title: '🎤 Sắp thuyết trình (' + countdownText + ')' + courseSuffix,
+        heading: 'Nhắc Thuyết trình (' + countdownText + ')',
+        timeLabel: 'Lúc',
+        cleanTitle: cleanTitle,
+        courseDisplay: courseCode,
+      };
+    }
+    if (/^\[bao cao/.test(norm) || (!isDrl && /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))) {
+      return {
+        title: '📑 Hạn Báo cáo / BTL (' + countdownText + ')' + courseSuffix,
+        heading: 'Nhắc Báo cáo / BTL (' + countdownText + ')',
+        timeLabel: 'Hạn nộp',
+        cleanTitle: cleanTitle,
+        courseDisplay: courseCode,
+      };
+    }
+  }
+
+  return {
+    title: '⏰ Sắp hết hạn (' + countdownText + ')' + courseSuffix,
+    heading: 'Nhắc deadline (' + countdownText + ')',
+    timeLabel: 'Hạn',
+    cleanTitle: cleanTitle,
+    courseDisplay: isPersonal ? 'Cá nhân' : courseCode,
+  };
+}
 
 function checkDeadlineReminders_(cfg) {
   var now = new Date();
   var windowStartIso = new Date(now.getTime() - 60 * 60000).toISOString();
-  var windowEndIso = new Date(now.getTime() + 49 * 3600000).toISOString();
-
-  var tasks = supabaseRequest_(
-    cfg,
-    'GET',
-    '/rest/v1/tasks?select=*&user_id=eq.' +
-      encodeURIComponent(cfg.supabaseUserId) +
-      '&status=neq.done&deleted_at=is.null&due_at=gte.' +
-      encodeURIComponent(windowStartIso) +
-      '&due_at=lte.' +
-      encodeURIComponent(windowEndIso)
-  );
-
+  // Quét trước 8 ngày (193h) để hỗ trợ đủ mốc nhắc 7 ngày & 3 ngày cho Thi cuối kỳ, Báo cáo, Thuyết trình
+  var windowEndIso = new Date(now.getTime() + 193 * 3600000).toISOString();
+  var userIds = getPushTargetUserIds_(cfg);
   var notified = 0;
 
-  for (var i = 0; i < tasks.length; i++) {
-    var task = tasks[i];
-    var dueDate = new Date(task.due_at);
-    var minutesLeft = (dueDate.getTime() - now.getTime()) / 60000;
-    if (minutesLeft < -60) continue;
-
-    var offsets = (task.reminder_offsets && task.reminder_offsets.length)
-      ? task.reminder_offsets
-      : DEFAULT_REMINDER_OFFSETS;
-    var sent = task.sent_reminders || [];
-
-    var newlyTriggered = [];
-    for (var j = 0; j < offsets.length; j++) {
-      var offset = Number(offsets[j]);
-      if (minutesLeft <= offset && sent.indexOf(offset) === -1) {
-        newlyTriggered.push(offset);
-      }
+  for (var u = 0; u < userIds.length; u++) {
+    var targetUserId = userIds[u];
+    var isOwner = targetUserId === cfg.supabaseUserId;
+    var tasks = [];
+    try {
+      tasks = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/tasks?select=*&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&status=neq.done&deleted_at=is.null&due_at=gte.' +
+          encodeURIComponent(windowStartIso) +
+          '&due_at=lte.' +
+          encodeURIComponent(windowEndIso)
+      );
+    } catch (err) {
+      Logger.log('checkDeadlineReminders_ user ' + targetUserId + ' error: ' + err.message);
+      continue;
     }
 
-    if (newlyTriggered.length === 0) continue;
+    for (var i = 0; i < tasks.length; i++) {
+      var task = tasks[i];
+      var dueDate = new Date(task.due_at);
+      var minutesLeft = (dueDate.getTime() - now.getTime()) / 60000;
+      if (minutesLeft < -60) continue;
 
-    // Pick the most urgent newly crossed threshold for the notification text
-    newlyTriggered.sort(function (a, b) { return a - b; });
-    var urgentThreshold = newlyTriggered[0];
-    var countdownText = formatCountdownVN_(minutesLeft);
+      var offsets = (task.reminder_offsets && task.reminder_offsets.length)
+        ? task.reminder_offsets
+        : DEFAULT_REMINDER_OFFSETS;
+      var sent = task.sent_reminders || [];
 
-    notifyAllChannels_(cfg, {
-      title: '⏰ Sắp hết hạn (' + countdownText + ')' + (task.course_code ? ' • ' + task.course_code : ''),
-      body: task.title + ' (Tiến độ: ' + (task.progress || 0) + '% • Hạn: ' + formatDateTimeVN_(dueDate) + ')',
-      htmlBody: buildAlertEmailHtml_(
-        'Nhắc deadline (' + countdownText + ')',
-        task.title,
-        task.course_code || '',
-        dueDate,
-        task.progress || 0,
-        task.description || '',
-        task.source_url || cfg.appUrl,
-        cfg.appUrl
-      ),
-      url: task.source_url || cfg.appUrl,
-      tag: 'rem-' + task.id + '-' + urgentThreshold,
-      requireInteraction: urgentThreshold <= 120,
-    });
-
-    var updatedSent = sent.concat(newlyTriggered);
-    supabaseRequest_(
-      cfg,
-      'PATCH',
-      '/rest/v1/tasks?id=eq.' + encodeURIComponent(task.id),
-      {
-        sent_reminders: updatedSent,
-        updated_at: new Date().toISOString(),
+      var newlyTriggered = [];
+      for (var j = 0; j < offsets.length; j++) {
+        var offset = Number(offsets[j]);
+        if (minutesLeft <= offset && sent.indexOf(offset) === -1) {
+          newlyTriggered.push(offset);
+        }
       }
-    );
-    notified++;
+
+      if (newlyTriggered.length === 0) continue;
+
+      newlyTriggered.sort(function (a, b) { return a - b; });
+      var urgentThreshold = newlyTriggered[0];
+      var countdownText = formatCountdownVN_(minutesLeft);
+      var meta = classifyReminderMetaGas_(task, countdownText);
+
+      notifyAllChannels_(cfg, {
+        targetUserId: targetUserId,
+        skipEmail: !isOwner,
+        title: meta.title,
+        body: meta.cleanTitle + ' • ' + meta.timeLabel + ': ' + formatDateTimeVN_(dueDate),
+        htmlBody: isOwner
+          ? buildAlertEmailHtml_(
+              meta.heading,
+              meta.cleanTitle,
+              meta.courseDisplay,
+              dueDate,
+              0,
+              task.description || '',
+              task.source_url || cfg.appUrl,
+              cfg.appUrl
+            )
+          : '',
+        url: task.source_url || cfg.appUrl,
+        tag: 'rem-' + task.id + '-' + urgentThreshold,
+        requireInteraction: urgentThreshold <= 120,
+      });
+
+      var updatedSent = sent.concat(newlyTriggered);
+      supabaseRequest_(
+        cfg,
+        'PATCH',
+        '/rest/v1/tasks?id=eq.' + encodeURIComponent(task.id),
+        {
+          sent_reminders: updatedSent,
+          updated_at: new Date().toISOString(),
+        }
+      );
+      notified++;
+    }
   }
 
   return { notified: notified };
@@ -1305,17 +1425,47 @@ function recolorExistingCalendarEvents() {
 // ============================================================================
 
 function checkEveningBriefing_(cfg, forceSend) {
+  var userIds = forceSend ? [cfg.supabaseUserId] : getPushTargetUserIds_(cfg);
+  var weatherCache = {};
+  var sentCount = 0;
+  var lastSummary = '';
+
+  for (var u = 0; u < userIds.length; u++) {
+    try {
+      var res = checkEveningBriefingForUser_(cfg, userIds[u], Boolean(forceSend), weatherCache);
+      if (res && res.sent) {
+        sentCount++;
+        lastSummary = res.summary || lastSummary;
+      }
+    } catch (err) {
+      Logger.log('Evening briefing user ' + userIds[u] + ' error: ' + err.message);
+    }
+  }
+
+  return {
+    sent: sentCount > 0,
+    summary:
+      sentCount > 1
+        ? 'Đã gửi báo cáo tối cho ' + sentCount + ' tài khoản.'
+        : lastSummary || 'Chưa tới giờ gửi báo cáo tối.',
+  };
+}
+
+function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache) {
   var props = PropertiesService.getScriptProperties();
   var now = new Date();
   var todayYmd = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
   var currentHm = Utilities.formatDate(now, TIMEZONE, 'HH:mm');
   var partsNow = currentHm.split(':');
   var nowMinutes = Number(partsNow[0]) * 60 + Number(partsNow[1]);
+  var isOwner = targetUserId === cfg.supabaseUserId;
 
   // Đọc cấu hình báo cáo tối từ Supabase user_settings (mặc định: Bật, 21:00, chỉ Push trên App)
   var enabled = true;
-  var targetTime = (props.getProperty('EVENING_REPORT_TIME') || '21:00').trim();
-  var sendEmail = (props.getProperty('EVENING_REPORT_EMAIL') || 'false').trim().toLowerCase() === 'true';
+  var targetTime = isOwner ? (props.getProperty('EVENING_REPORT_TIME') || '21:00').trim() : '21:00';
+  var sendEmail = isOwner
+    ? (props.getProperty('EVENING_REPORT_EMAIL') || 'false').trim().toLowerCase() === 'true'
+    : false;
 
   var defaultCampusPreset = 'nha_be';
   try {
@@ -1323,7 +1473,7 @@ function checkEveningBriefing_(cfg, forceSend) {
       cfg,
       'GET',
       '/rest/v1/user_settings?select=evening_report_enabled,evening_report_time,evening_report_email,campus_preset&user_id=eq.' +
-        encodeURIComponent(cfg.supabaseUserId) +
+        encodeURIComponent(targetUserId) +
         '&limit=1'
     );
     if (sRows && sRows.length > 0) {
@@ -1333,7 +1483,7 @@ function checkEveningBriefing_(cfg, forceSend) {
       if (sRows[0].evening_report_time) {
         targetTime = String(sRows[0].evening_report_time).trim();
       }
-      if (typeof sRows[0].evening_report_email === 'boolean') {
+      if (isOwner && typeof sRows[0].evening_report_email === 'boolean') {
         sendEmail = sRows[0].evening_report_email;
       }
       if (sRows[0].campus_preset) {
@@ -1344,9 +1494,13 @@ function checkEveningBriefing_(cfg, forceSend) {
     // Fallback êm nếu chưa thêm cột evening_report_* trên Supabase
   }
 
+  var dedupPropKey = isOwner
+    ? 'LAST_EVENING_REPORT_DATE'
+    : 'LAST_EVENING_REPORT_' + targetUserId.slice(0, 12);
+
   if (!forceSend) {
     if (!enabled) return { sent: false, summary: 'Báo cáo tối đang tắt.' };
-    var lastSentDate = props.getProperty('LAST_EVENING_REPORT_DATE') || '';
+    var lastSentDate = props.getProperty(dedupPropKey) || '';
     if (lastSentDate === todayYmd) {
       return { sent: false, summary: 'Hôm nay đã gửi báo cáo tối rồi.' };
     }
@@ -1386,7 +1540,7 @@ function checkEveningBriefing_(cfg, forceSend) {
     cfg,
     'GET',
     '/rest/v1/tasks?select=title,course_code,updated_at&user_id=eq.' +
-      encodeURIComponent(cfg.supabaseUserId) +
+      encodeURIComponent(targetUserId) +
       '&status=eq.done&deleted_at=is.null&updated_at=gte.' +
       encodeURIComponent(todayStartIso) +
       '&updated_at=lte.' +
@@ -1399,7 +1553,7 @@ function checkEveningBriefing_(cfg, forceSend) {
     cfg,
     'GET',
     '/rest/v1/class_sessions?select=course_code,course_name,start_at,end_at,room,is_online,lecturer,start_period&user_id=eq.' +
-      encodeURIComponent(cfg.supabaseUserId) +
+      encodeURIComponent(targetUserId) +
       '&deleted_at=is.null&date=eq.' +
       encodeURIComponent(tomorrowYmd) +
       '&order=start_period.asc'
@@ -1410,7 +1564,7 @@ function checkEveningBriefing_(cfg, forceSend) {
     cfg,
     'GET',
     '/rest/v1/tasks?select=title,course_code,due_at&user_id=eq.' +
-      encodeURIComponent(cfg.supabaseUserId) +
+      encodeURIComponent(targetUserId) +
       '&status=neq.done&deleted_at=is.null&due_at=gte.' +
       encodeURIComponent(tomorrowStartIso) +
       '&due_at=lte.' +
@@ -1458,15 +1612,20 @@ function checkEveningBriefing_(cfg, forceSend) {
     var firstDue = tomorrowDeadlines[0];
     var dueHm = Utilities.formatDate(new Date(firstDue.due_at), TIMEZONE, 'HH:mm');
     lines.push(
-      '⏰ Hạn nộp ngày mai (' + tomorrowDeadlines.length + '): ' + firstDue.title + ' (' + dueHm + ')'
+      '⏰ Lịch nhắc ngày mai (' + tomorrowDeadlines.length + '): ' + firstDue.title + ' (' + dueHm + ')'
     );
   }
 
-  // 4. Lấy dự báo thời tiết ngày mai theo đúng cơ sở OU (Open-Meteo 0đ)
+  // 4. Lấy dự báo thời tiết ngày mai theo đúng cơ sở OU (có cache theo tọa độ giữa các user)
   var tomorrowWeatherLine = '';
   try {
     var tomGeo = resolveCampusGeoForSessions_(tomorrowClasses, defaultCampusPreset);
-    var tomMeteo = fetchCampusWeatherOpenMeteo_(tomGeo.lat, tomGeo.lon);
+    var cacheKey = tomGeo.lat + ',' + tomGeo.lon;
+    var tomMeteo = weatherCache[cacheKey];
+    if (!tomMeteo) {
+      tomMeteo = fetchCampusWeatherOpenMeteo_(tomGeo.lat, tomGeo.lon);
+      if (tomMeteo) weatherCache[cacheKey] = tomMeteo;
+    }
     if (tomMeteo) {
       tomorrowWeatherLine = buildTomorrowWeatherSummaryGas_(tomMeteo, tomGeo.shortName, tomorrowYmd);
     }
@@ -1487,27 +1646,30 @@ function checkEveningBriefing_(cfg, forceSend) {
   }
 
   var bodyText = lines.join('\n');
-  var htmlBody = buildEveningReportEmailHtml_(
-    tomorrowWeekday,
-    tomorrowShort,
-    doneToday,
-    tomorrowClasses,
-    tomorrowDeadlines,
-    cfg.appUrl,
-    tomorrowWeatherLine
-  );
+  var htmlBody = isOwner && sendEmail
+    ? buildEveningReportEmailHtml_(
+        tomorrowWeekday,
+        tomorrowShort,
+        doneToday,
+        tomorrowClasses,
+        tomorrowDeadlines,
+        cfg.appUrl,
+        tomorrowWeatherLine
+      )
+    : '';
 
   notifyAllChannels_(cfg, {
+    targetUserId: targetUserId,
     title: title,
     body: bodyText,
     htmlBody: htmlBody,
     url: cfg.appUrl,
     tag: 'evening-report-' + todayYmd,
-    skipEmail: !sendEmail,
+    skipEmail: !isOwner || !sendEmail,
   });
 
   if (!forceSend) {
-    props.setProperty('LAST_EVENING_REPORT_DATE', todayYmd);
+    props.setProperty(dedupPropKey, todayYmd);
   }
 
   return {
@@ -1518,7 +1680,7 @@ function checkEveningBriefing_(cfg, forceSend) {
       ' việc xong hôm nay, ' +
       tomorrowClasses.length +
       ' buổi học ngày mai' +
-      (tomorrowDeadlines.length > 0 ? ', ' + tomorrowDeadlines.length + ' hạn nộp ngày mai' : '') +
+      (tomorrowDeadlines.length > 0 ? ', ' + tomorrowDeadlines.length + ' lịch nhắc ngày mai' : '') +
       ').',
   };
 }
@@ -1688,6 +1850,27 @@ function buildTomorrowWeatherSummaryGas_(meteo, campusShortName, tomorrowYmd) {
 }
 
 function checkPreClassWeatherAlerts_(cfg, forceSend) {
+  var userIds = forceSend ? [cfg.supabaseUserId] : getPushTargetUserIds_(cfg);
+  var weatherCache = {};
+  var totalSent = 0;
+  var summaries = [];
+
+  for (var u = 0; u < userIds.length; u++) {
+    try {
+      var res = checkPreClassWeatherAlertsForUser_(cfg, userIds[u], Boolean(forceSend), weatherCache);
+      if (res && res.sent > 0) {
+        totalSent += res.sent;
+        if (res.summary) summaries.push(res.summary);
+      }
+    } catch (err) {
+      Logger.log('Weather alert user ' + userIds[u] + ' error: ' + err.message);
+    }
+  }
+
+  return { sent: totalSent, summary: summaries.join(' | ') };
+}
+
+function checkPreClassWeatherAlertsForUser_(cfg, targetUserId, forceSend, weatherCache) {
   var props = PropertiesService.getScriptProperties();
   var now = new Date();
   var todayYmd = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
@@ -1698,7 +1881,7 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
       cfg,
       'GET',
       '/rest/v1/user_settings?select=campus_preset&user_id=eq.' +
-        encodeURIComponent(cfg.supabaseUserId) +
+        encodeURIComponent(targetUserId) +
         '&limit=1'
     );
     if (sRows && sRows.length > 0 && sRows[0].campus_preset) {
@@ -1710,7 +1893,7 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
     cfg,
     'GET',
     '/rest/v1/class_sessions?select=id,course_code,course_name,start_at,end_at,room,is_online&user_id=eq.' +
-      encodeURIComponent(cfg.supabaseUserId) +
+      encodeURIComponent(targetUserId) +
       '&deleted_at=is.null&is_online=eq.false&date=eq.' +
       encodeURIComponent(todayYmd) +
       '&order=start_at.asc'
@@ -1725,6 +1908,7 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
     }
     var curTemp = Math.round(Number(testMeteo.current.temperature_2m || 30));
     notifyAllChannels_(cfg, {
+      targetUserId: targetUserId,
       title: '🌦️ Thời tiết ' + testGeo.shortName + ' (' + curTemp + '°C)',
       body: 'Kiểm tra cảnh báo thời tiết trước giờ đi học thành công! App sẽ tự nhắc mang áo mưa / áo khoác chống nắng trước 60 phút mỗi buổi học tại phòng.',
       url: cfg.appUrl,
@@ -1757,7 +1941,12 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
   }
 
   var geo = resolveCampusGeoForSessions_([targetSession], defaultPreset);
-  var meteo = fetchCampusWeatherOpenMeteo_(geo.lat, geo.lon);
+  var cacheKey = geo.lat + ',' + geo.lon;
+  var meteo = weatherCache[cacheKey];
+  if (!meteo) {
+    meteo = fetchCampusWeatherOpenMeteo_(geo.lat, geo.lon);
+    if (meteo) weatherCache[cacheKey] = meteo;
+  }
   if (!meteo || !meteo.hourly || !meteo.hourly.time) {
     return { sent: 0, summary: '' };
   }
@@ -1820,6 +2009,7 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
 
   var startHm = Utilities.formatDate(new Date(targetSession.start_at), TIMEZONE, 'HH:mm');
   notifyAllChannels_(cfg, {
+    targetUserId: targetUserId,
     title: '🌦️ Đi học lúc ' + startHm + ' • ' + geo.shortName,
     body:
       targetSession.course_name +
@@ -1843,8 +2033,11 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
 // ============================================================================
 
 function notifyAllChannels_(cfg, msg) {
-  // 1. Gửi Email tới Gmail cá nhân (có thể bỏ qua nếu msg.skipEmail === true, ví dụ báo cáo tối chỉ gửi Push)
-  if (cfg.alertEmail && !msg.skipEmail) {
+  var targetUserId = msg.targetUserId || cfg.supabaseUserId;
+  var isOwner = targetUserId === cfg.supabaseUserId;
+
+  // 1. Gửi Email tới Gmail cá nhân (chỉ áp dụng cho chủ tài khoản Apps Script để tránh tốn quota Mail)
+  if (isOwner && cfg.alertEmail && !msg.skipEmail) {
     try {
       MailApp.sendEmail({
         to: cfg.alertEmail,
@@ -1858,8 +2051,8 @@ function notifyAllChannels_(cfg, msg) {
     }
   }
 
-  // 2. Gửi Push Notification tới Mac & iPhone qua Vercel /api/push-send
-  if (cfg.pushApiUrl && cfg.pushWebhookSecret) {
+  // 2. Gửi Push Notification tới mọi thiết bị đã bật Push của đúng targetUserId qua Vercel /api/push-send
+  if (cfg.pushApiUrl && cfg.pushWebhookSecret && targetUserId) {
     try {
       UrlFetchApp.fetch(cfg.pushApiUrl, {
         method: 'post',
@@ -1868,7 +2061,7 @@ function notifyAllChannels_(cfg, msg) {
           Authorization: 'Bearer ' + cfg.pushWebhookSecret,
         },
         payload: JSON.stringify({
-          userId: cfg.supabaseUserId,
+          userId: targetUserId,
           title: msg.title,
           body: msg.body,
           url: msg.url || cfg.appUrl,
@@ -1883,7 +2076,7 @@ function notifyAllChannels_(cfg, msg) {
   }
 }
 
-function buildAlertEmailHtml_(heading, title, courseCode, dueDate, progress, notes, actionUrl, appUrl) {
+function buildAlertEmailHtml_(heading, title, courseCode, dueDate, _progress, notes, actionUrl, appUrl) {
   var safeNotes = notes ? '<p style="color:#475569;font-size:13px;white-space:pre-line;">' + escapeHtml_(notes) + '</p>' : '';
   return (
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
@@ -1891,17 +2084,16 @@ function buildAlertEmailHtml_(heading, title, courseCode, dueDate, progress, not
     '<h2 style="margin:8px 0 6px;color:#0f172a;font-size:18px;">' + escapeHtml_(title) + '</h2>' +
     (courseCode ? '<div style="display:inline-block;padding:2px 8px;background:#e0f2fe;color:#0369a1;border-radius:6px;font-size:12px;font-weight:600;margin-bottom:10px;">' + escapeHtml_(courseCode) + '</div>' : '') +
     '<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;margin:10px 0;">' +
-    '<div style="font-size:14px;color:#0f172a;"><strong>⏰ Hạn chót:</strong> ' + formatDateTimeVN_(dueDate) + '</div>' +
-    '<div style="font-size:13px;color:#334155;margin-top:6px;"><strong>📊 Tiến độ hiện tại:</strong> ' + progress + '%</div>' +
+    '<div style="font-size:14px;color:#0f172a;"><strong>⏰ Thời gian:</strong> ' + formatDateTimeVN_(dueDate) + '</div>' +
     '</div>' +
     safeNotes +
     '<div style="margin-top:16px;">' +
-    '<a href="' + escapeHtml_(actionUrl || appUrl) + '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở Deadline ngay</a> ' +
+    '<a href="' + escapeHtml_(actionUrl || appUrl) + '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OUMate ngay</a> ' +
     (appUrl && actionUrl !== appUrl
-      ? '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 14px;background:#e2e8f0;color:#0f172a;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;margin-left:6px;">Mở App OUMate</a>'
+      ? '<a href="' + escapeHtml_(appUrl) + '" style="display:inline-block;padding:10px 14px;background:#e2e8f0;color:#0f172a;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;margin-left:6px;">Xem lịch học</a>'
       : '') +
     '</div>' +
-    '<p style="margin-top:16px;font-size:11px;color:#94a3b8;">Khi bạn đánh dấu Hoàn thành (Done) trong OUMate, hệ thống sẽ ngừng nhắc deadline này.</p>' +
+    '<p style="margin-top:16px;font-size:11px;color:#94a3b8;">Khi bạn đánh dấu Hoàn thành (hoặc sau khi sự kiện kết thúc) trong OUMate, hệ thống sẽ tự ngừng nhắc.</p>' +
     '</div>'
   );
 }
