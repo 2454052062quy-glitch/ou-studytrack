@@ -207,10 +207,10 @@ export function TasksPage({
           >
             <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="sm:hidden">
-              {categoryTab === 'personal' ? 'Thêm việc' : 'Thêm Task'}
+              {categoryTab === 'personal' ? 'Thêm việc' : 'Thêm việc'}
             </span>
             <span className="hidden sm:inline">
-              {categoryTab === 'personal' ? 'Thêm việc cá nhân' : 'Thêm Task / ĐRL'}
+              {categoryTab === 'personal' ? 'Thêm việc cá nhân' : 'Thêm Công việc / ĐRL'}
             </span>
           </button>
         </div>
@@ -415,7 +415,7 @@ export function TasksPage({
           <p className="text-xs text-slate-500">
             {categoryTab === 'personal'
               ? 'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân — vẫn có nhắc nhở Push & Email đúng hạn.'
-              : 'Bạn có thể bấm "Thêm Task / ĐRL" hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.'}
+              : 'Bạn có thể bấm "Thêm Công việc / ĐRL" hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.'}
           </p>
           {categoryTab === 'personal' && (
             <button

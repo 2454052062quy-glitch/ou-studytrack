@@ -762,8 +762,8 @@ export function DashboardPage({
                 className="w-full py-2.5 rounded-xl text-xs font-semibold bg-slate-900/70 hover:bg-slate-800/80 text-sky-300 border border-slate-800 transition cursor-pointer"
               >
                 {visibleIncompleteTasks.length > 4
-                  ? `Xem thêm ${visibleIncompleteTasks.length - 4} công việc khác trong tab Tasks →`
-                  : `Xem đầy đủ ${openTasks.length} mục (kèm Lịch thi đã đặt nhắc) trong tab Tasks →`}
+                  ? `Xem thêm ${visibleIncompleteTasks.length - 4} công việc khác trong tab Công việc →`
+                  : `Xem đầy đủ ${openTasks.length} mục (kèm Lịch thi đã đặt nhắc) trong tab Công việc →`}
               </button>
             )}
           </div>

@@ -89,6 +89,29 @@ interface SettingsPageProps {
 const REMINDER_OPTIONS = [10080, 4320, 1440, 360, 120, 30];
 const EVENING_TIME_OPTIONS = ['19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];
 
+function formatSupabaseAuthError(rawMessage: string): string {
+  const msg = rawMessage.toLowerCase();
+  if (msg.includes('invalid login credentials')) {
+    return 'Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.';
+  }
+  if (msg.includes('email not confirmed')) {
+    return 'Email chưa được xác nhận. Hãy kiểm tra hộp thư (hoặc Spam) để xác thực.';
+  }
+  if (msg.includes('signups not allowed') || msg.includes('signup is disabled')) {
+    return 'Đăng ký tài khoản mới đã được tắt. Hãy dùng tài khoản cá nhân đã tạo trên Supabase.';
+  }
+  if (msg.includes('user already registered')) {
+    return 'Email này đã được đăng ký. Vui lòng chuyển sang đăng nhập.';
+  }
+  if (msg.includes('too many requests') || msg.includes('rate limit')) {
+    return 'Bạn thử lại quá nhiều lần liên tiếp. Vui lòng đợi vài phút rồi thử lại.';
+  }
+  if (msg.includes('failed to fetch') || msg.includes('network')) {
+    return 'Không thể kết nối máy chủ xác thực. Kiểm tra lại mạng và thử lại.';
+  }
+  return rawMessage;
+}
+
 export function SettingsPage({
   settings,
   user,
@@ -100,6 +123,7 @@ export function SettingsPage({
   onSyncNow,
   onAuthChanged,
 }: SettingsPageProps) {
+  const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP === 'true';
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -395,7 +419,7 @@ export function SettingsPage({
           password,
         });
         if (error) {
-          setAuthStatus(`Tạo tài khoản thất bại: ${error.message}`);
+          setAuthStatus(`Tạo tài khoản thất bại: ${formatSupabaseAuthError(error.message)}`);
         } else if (data.session) {
           setAuthStatus('Đã tạo tài khoản & đăng nhập thành công! Dữ liệu của bạn được tách biệt hoàn toàn theo tài khoản riêng.');
           setPassword('');
@@ -415,7 +439,7 @@ export function SettingsPage({
         password,
       });
       if (error) {
-        setAuthStatus(`Đăng nhập thất bại: ${error.message}`);
+        setAuthStatus(`Đăng nhập thất bại: ${formatSupabaseAuthError(error.message)}`);
       } else {
         setAuthStatus('Đăng nhập thành công! Đang đồng bộ dữ liệu...');
         setPassword('');
@@ -727,49 +751,51 @@ export function SettingsPage({
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-slate-300 leading-relaxed space-y-1">
                   <div className="font-semibold text-sky-300">
-                    Riêng tư tuyệt đối cho từng người dùng
+                    Tài khoản đồng bộ cá nhân (RLS)
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Mỗi tài khoản được tách biệt dữ liệu hoàn toàn bằng bảo mật <strong>Row-Level Security (RLS)</strong>. Không cần đăng nhập vẫn dùng được 100% tính năng Offline trên máy này.
+                    Dữ liệu được bảo vệ bằng <strong>Row-Level Security (RLS)</strong> trên Supabase của riêng bạn. Không cần đăng nhập vẫn dùng được 100% tính năng Offline trên máy này.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 max-w-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setAuthStatus(null);
-                    }}
-                    className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'login'
-                        ? 'bg-sky-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Đăng nhập
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('signup');
-                      setAuthStatus(null);
-                    }}
-                    className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'signup'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Tạo tài khoản mới
-                  </button>
-                </div>
+                {allowSignup && (
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 max-w-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthStatus(null);
+                      }}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        authMode === 'login'
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Đăng nhập
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        setAuthStatus(null);
+                      }}
+                      className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        authMode === 'signup'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Tạo tài khoản mới
+                    </button>
+                  </div>
+                )}
 
                 <form onSubmit={handleLogin} className="space-y-3 max-w-md">
                   <p className="text-xs text-slate-400">
-                    {authMode === 'login'
-                      ? 'Đăng nhập tài khoản để đồng bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, Task, GPA & ĐRL giữa máy tính và điện thoại.'
-                      : 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'}
+                    {allowSignup && authMode === 'signup'
+                      ? 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'
+                      : 'Đăng nhập tài khoản cá nhân để đồng bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, Công việc, GPA & ĐRL giữa máy tính và điện thoại.'}
                   </p>
                   <input
                     type="email"

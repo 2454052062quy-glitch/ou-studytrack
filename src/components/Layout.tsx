@@ -48,7 +48,7 @@ interface LayoutProps {
 const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Hôm nay', icon: LayoutDashboard },
   { id: 'schedule', label: 'Lịch học (TKB)', icon: CalendarDays },
-  { id: 'tasks', label: 'Deadlines & Tasks', icon: CheckSquare },
+  { id: 'tasks', label: 'Deadlines & Công việc', icon: CheckSquare },
   { id: 'grades', label: 'Bảng điểm & GPA', icon: GraduationCap },
   { id: 'drl', label: 'Điểm rèn luyện', icon: Award },
   { id: 'settings', label: 'Cài đặt & Sync', icon: Settings },
@@ -57,7 +57,7 @@ const SIDEBAR_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }
 const MOBILE_BOTTOM_ITEMS: { id: NavTab; shortLabel: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', shortLabel: 'Hôm nay', icon: LayoutDashboard },
   { id: 'schedule', shortLabel: 'Lịch học', icon: CalendarDays },
-  { id: 'tasks', shortLabel: 'Tasks', icon: CheckSquare },
+  { id: 'tasks', shortLabel: 'Công việc', icon: CheckSquare },
   { id: 'grades', shortLabel: 'GPA', icon: GraduationCap },
   { id: 'drl', shortLabel: 'ĐRL', icon: Award },
 ];
