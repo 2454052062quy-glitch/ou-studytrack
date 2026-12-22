@@ -11,6 +11,11 @@ import {
   PERSONAL_TAGS,
   type TaskCategory,
 } from '../lib/taskCategory';
+import {
+  applyStudyEventPresetToTitle,
+  detectStudyEventPreset,
+  type StudyEventPreset,
+} from '../lib/taskHighlight';
 
 interface TaskModalProps {
   initialTask?: TaskItem | null;
@@ -22,6 +27,38 @@ interface TaskModalProps {
 }
 
 const REMINDER_CHOICES = [2880, 1440, 360, 120, 30, 15];
+
+const STUDY_EVENT_CHIPS: {
+  id: StudyEventPreset;
+  label: string;
+  activeCls: string;
+}[] = [
+  {
+    id: 'normal',
+    label: 'Thường',
+    activeCls: 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50',
+  },
+  {
+    id: 'midterm',
+    label: 'Kiểm tra',
+    activeCls: 'ou-task-badge-exam shadow-sm',
+  },
+  {
+    id: 'presentation',
+    label: 'Thuyết trình',
+    activeCls: 'ou-task-badge-presentation shadow-sm',
+  },
+  {
+    id: 'report',
+    label: 'Báo cáo / BTL',
+    activeCls: 'ou-task-badge-report shadow-sm',
+  },
+  {
+    id: 'final_exam',
+    label: 'Thi cuối kỳ',
+    activeCls: 'ou-task-badge-exam shadow-sm',
+  },
+];
 
 export function TaskModal({
   initialTask,
@@ -48,6 +85,7 @@ export function TaskModal({
   const [priority, setPriority] = useState<TaskPriority>(
     initialTask?.priority ?? 'medium',
   );
+  const [priorityTouched, setPriorityTouched] = useState<boolean>(Boolean(initialTask));
   const [progress, setProgress] = useState<number>(initialTask?.progress ?? 0);
   const [sourceUrl, setSourceUrl] = useState(initialTask?.sourceUrl ?? '');
   const [description, setDescription] = useState(initialTask?.description ?? '');
@@ -59,6 +97,40 @@ export function TaskModal({
         : DEFAULT_REMINDER_OFFSETS,
   );
   const [saving, setSaving] = useState(false);
+
+  const detectedPreset: StudyEventPreset =
+    category === 'study'
+      ? detectStudyEventPreset({
+          title,
+          source,
+          courseCode,
+          externalId: initialTask?.externalId ?? null,
+        })
+      : 'normal';
+
+  const handleTitleChange = (nextTitle: string) => {
+    setTitle(nextTitle);
+    if (category === 'study' && !priorityTouched) {
+      const nextPreset = detectStudyEventPreset({
+        title: nextTitle,
+        source,
+        courseCode,
+        externalId: initialTask?.externalId ?? null,
+      });
+      if (nextPreset !== 'normal') {
+        setPriority('high');
+      }
+    }
+  };
+
+  const handleSelectStudyPreset = (preset: StudyEventPreset) => {
+    setTitle((prev) => applyStudyEventPresetToTitle(prev, preset));
+    if (preset !== 'normal') {
+      setPriority('high');
+    } else if (!priorityTouched) {
+      setPriority('medium');
+    }
+  };
 
   const toggleOffset = (mins: number) => {
     setReminderOffsets((prev) =>
@@ -162,15 +234,42 @@ export function TaskModal({
               type="text"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => handleTitleChange(e.target.value)}
               placeholder={
                 category === 'personal'
                   ? 'VD: Đóng tiền trọ / Đi khám răng / Tập thể dục 45 phút'
-                  : 'VD: Nộp bài tập chương 3 / Mở cổng đăng ký ĐRL Hội thảo AI'
+                  : 'VD: Thuyết trình nhóm 4 / Kiểm tra chương 1–3 / Nộp bài tập'
               }
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
+
+          {category === 'study' && (
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Đánh dấu màu ưu tiên (tự đổi màu thẻ &amp; nâng ưu tiên Cao)
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {STUDY_EVENT_CHIPS.map((ch) => {
+                  const active = detectedPreset === ch.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => handleSelectStudyPreset(ch.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                        active
+                          ? ch.activeCls
+                          : 'bg-slate-950 text-slate-400 border border-slate-800 hover:border-slate-700 hover:text-slate-200'
+                      }`}
+                    >
+                      {ch.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {category === 'study' ? (
             <div className="grid grid-cols-2 gap-3">
@@ -256,7 +355,10 @@ export function TaskModal({
               </label>
               <select
                 value={priority}
-                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                onChange={(e) => {
+                  setPriority(e.target.value as TaskPriority);
+                  setPriorityTouched(true);
+                }}
                 className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
               >
                 <option value="high">Cao (Gấp)</option>

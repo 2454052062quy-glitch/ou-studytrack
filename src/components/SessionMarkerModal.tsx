@@ -26,20 +26,20 @@ interface SessionMarkerModalProps {
 const CHOICES: { kind: SessionMarkerKind; label: string; desc: string; swatch: string }[] = [
   {
     kind: 'exam',
-    label: 'Kiểm tra giữa kỳ / Quiz',
-    desc: 'Đổi thẻ sang tông ĐỎ DỊU nổi bật trên TKB & Hôm nay',
+    label: 'Kiểm tra giữa kỳ',
+    desc: 'Đổi thẻ sang tông ĐỎ DỊU nổi bật trên TKB, Hôm nay & Tasks',
     swatch: '#b34c58',
   },
   {
     kind: 'presentation',
     label: 'Thuyết trình',
-    desc: 'Đổi thẻ sang màu CAM nổi bật trên TKB',
+    desc: 'Đổi thẻ sang màu CAM nổi bật trên TKB & Tasks (tự ưu tiên Cao)',
     swatch: '#d97706',
   },
   {
     kind: 'report',
     label: 'Báo cáo BTL / Đồ án',
-    desc: 'Đổi thẻ sang màu TÍM nổi bật trên TKB',
+    desc: 'Đổi thẻ sang màu TÍM nổi bật trên TKB & Tasks (tự ưu tiên Cao)',
     swatch: '#7c3aed',
   },
   {

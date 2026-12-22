@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   CheckCheck,
   Download,
+  Flame,
   GraduationCap,
   Layers,
   Plus,
@@ -19,6 +20,10 @@ import {
   PERSONAL_TAGS,
   type TaskCategory,
 } from '../lib/taskCategory';
+import {
+  classifyTaskHighlight,
+  compareTasksByDueAndPriority,
+} from '../lib/taskHighlight';
 
 interface TasksPageProps {
   now: Date;
@@ -32,7 +37,7 @@ interface TasksPageProps {
   onMarkOverdueDone: () => void;
 }
 
-type StatusFilter = 'open' | 'all' | 'todo' | 'in_progress' | 'done';
+type StatusFilter = 'open' | 'important' | 'all' | 'todo' | 'in_progress' | 'done';
 type CategoryTab = 'all' | TaskCategory;
 type SourceFilter = 'all' | TaskSource | 'personal_only';
 
@@ -73,6 +78,16 @@ export function TasksPage({
     };
   }, [activeTasks]);
 
+  const importantOpenCount = useMemo(
+    () =>
+      activeTasks.filter((t) => {
+        if (t.status === 'done') return false;
+        if (categoryTab !== 'all' && getTaskCategory(t) !== categoryTab) return false;
+        return classifyTaskHighlight(t).isImportant;
+      }).length,
+    [activeTasks, categoryTab],
+  );
+
   const overdueCount = useMemo(
     () =>
       activeTasks.filter(
@@ -95,8 +110,12 @@ export function TasksPage({
         if (categoryTab !== 'all' && cat !== categoryTab) return false;
 
         if (statusFilter === 'open' && t.status === 'done') return false;
+        if (statusFilter === 'important') {
+          if (t.status === 'done' || !classifyTaskHighlight(t).isImportant) return false;
+        }
         if (
           statusFilter !== 'open' &&
+          statusFilter !== 'important' &&
           statusFilter !== 'all' &&
           t.status !== statusFilter
         ) {
@@ -124,13 +143,8 @@ export function TasksPage({
         }
         return true;
       })
-      .sort((a, b) => {
-        // Incomplete tasks sorted soonest first; done tasks at the bottom
-        if (a.status === 'done' && b.status !== 'done') return 1;
-        if (a.status !== 'done' && b.status === 'done') return -1;
-        return a.dueAt.localeCompare(b.dueAt);
-      });
-  }, [activeTasks, categoryTab, statusFilter, sourceFilter, personalTagFilter, search]);
+      .sort((a, b) => compareTasksByDueAndPriority(a, b, now.getTime()));
+  }, [activeTasks, categoryTab, statusFilter, sourceFilter, personalTagFilter, search, now]);
 
   const handleExportTasks = () => {
     const exportList =
@@ -294,6 +308,7 @@ export function TasksPage({
             {(
               [
                 ['open', 'Chưa xong'],
+                ['important', `Quan trọng${importantOpenCount > 0 ? ` (${importantOpenCount})` : ''}`],
                 ['all', 'Tất cả'],
                 ['todo', 'Cần làm'],
                 ['in_progress', 'Đang làm'],
@@ -304,14 +319,19 @@ export function TasksPage({
                 key={val}
                 type="button"
                 onClick={() => setStatusFilter(val)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                   statusFilter === val
-                    ? categoryTab === 'personal'
-                      ? 'bg-teal-600 text-white'
-                      : 'bg-sky-600 text-white'
-                    : 'bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800'
+                    ? val === 'important'
+                      ? 'ou-task-badge-exam font-semibold'
+                      : categoryTab === 'personal'
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-sky-600 text-white'
+                    : val === 'important' && importantOpenCount > 0
+                      ? 'bg-slate-950 text-rose-300 hover:text-rose-200 border border-rose-500/35'
+                      : 'bg-slate-950 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
+                {val === 'important' && <Flame className="w-3 h-3 shrink-0" />}
                 {label}
               </button>
             ))}

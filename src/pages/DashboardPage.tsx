@@ -28,6 +28,7 @@ import {
   getTaskCategory,
   type TaskCategory,
 } from '../lib/taskCategory';
+import { compareTasksByDueAndPriority } from '../lib/taskHighlight';
 import {
   type CampusLocation,
   type CampusWeatherInsight,
@@ -103,7 +104,7 @@ export function DashboardPage({
   const activeTasks = tasks.filter((t) => !t.deletedAt);
   const incompleteTasks = activeTasks
     .filter((t) => t.status !== 'done')
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    .sort((a, b) => compareTasksByDueAndPriority(a, b, now.getTime()));
 
   const studyIncompleteCount = incompleteTasks.filter(
     (t) => getTaskCategory(t) === 'study',

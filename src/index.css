@@ -156,7 +156,10 @@ html[data-theme="light"] :is(
   .bg-blue-700,
   .bg-gradient-to-br,
   .ou-period-cell,
-  .ou-exam-btn
+  .ou-exam-btn,
+  .ou-task-badge-exam,
+  .ou-task-badge-presentation,
+  .ou-task-badge-report
 ),
 html[data-theme="light"] :is(
   .bg-sky-600,
@@ -175,7 +178,10 @@ html[data-theme="light"] :is(
   .bg-blue-700,
   .bg-gradient-to-br,
   .ou-period-cell,
-  .ou-exam-btn
+  .ou-exam-btn,
+  .ou-task-badge-exam,
+  .ou-task-badge-presentation,
+  .ou-task-badge-report
 ) .text-white {
   color: #ffffff;
 }
@@ -228,6 +234,80 @@ html[data-theme="light"] .ou-exam-badge {
 }
 html[data-theme="light"] .ou-exam-accent {
   color: #9b4753;
+}
+
+/* Distinct Priority & Milestone Task Cards (matches TKB marker palette in Dark & Light modes) */
+.ou-task-exam {
+  background-color: rgba(179, 76, 88, 0.12);
+  border-color: rgba(212, 121, 132, 0.36);
+  border-left-width: 4px;
+  border-left-color: #d46976;
+}
+.ou-task-presentation {
+  background-color: rgba(217, 119, 6, 0.12);
+  border-color: rgba(245, 158, 11, 0.38);
+  border-left-width: 4px;
+  border-left-color: #f59e0b;
+}
+.ou-task-report {
+  background-color: rgba(124, 58, 237, 0.13);
+  border-color: rgba(167, 139, 250, 0.38);
+  border-left-width: 4px;
+  border-left-color: #8b5cf6;
+}
+.ou-task-high {
+  background-color: rgba(225, 29, 72, 0.09);
+  border-color: rgba(251, 113, 133, 0.34);
+  border-left-width: 4px;
+  border-left-color: #f43f5e;
+}
+
+.ou-task-badge-exam {
+  background-color: #b34c58;
+  color: #ffffff;
+}
+.ou-task-badge-presentation {
+  background-color: #d97706;
+  color: #ffffff;
+}
+.ou-task-badge-report {
+  background-color: #7c3aed;
+  color: #ffffff;
+}
+.ou-task-badge-high {
+  background-color: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.35);
+}
+
+html[data-theme="light"] .ou-task-exam {
+  background-color: #fdf4f5;
+  border-color: #e6bfc5;
+  border-left-width: 4px;
+  border-left-color: #b34c58;
+}
+html[data-theme="light"] .ou-task-presentation {
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+  border-left-width: 4px;
+  border-left-color: #d97706;
+}
+html[data-theme="light"] .ou-task-report {
+  background-color: #f5f3ff;
+  border-color: #c4b5fd;
+  border-left-width: 4px;
+  border-left-color: #7c3aed;
+}
+html[data-theme="light"] .ou-task-high {
+  background-color: #fff1f2;
+  border-color: #fda4af;
+  border-left-width: 4px;
+  border-left-color: #e11d48;
+}
+html[data-theme="light"] .ou-task-badge-high {
+  background-color: #ffe4e6;
+  color: #be123c;
+  border: 1px solid #fda4af;
 }
 
 /* Gentle pure-CSS animations for Pomodoro Study Buddies (100% offline, 60fps) */

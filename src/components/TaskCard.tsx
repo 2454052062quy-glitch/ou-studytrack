@@ -8,8 +8,13 @@ import {
   Circle,
   Clock,
   ExternalLink,
+  FileText,
+  Flag,
+  Flame,
+  GraduationCap,
   Lock,
   Pencil,
+  Presentation,
   RotateCcw,
   Timer,
   Trash2,
@@ -18,6 +23,11 @@ import type { TaskItem } from '../types/models';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatCountdown, formatReminderLabel } from '../lib/reminderLogic';
 import { getPersonalTag, getStudyCourseCode, isPersonalTask } from '../lib/taskCategory';
+import {
+  classifyTaskHighlight,
+  stripTaskEventPrefix,
+  type TaskHighlightKind,
+} from '../lib/taskHighlight';
 
 interface TaskCardProps {
   task: TaskItem;
@@ -69,11 +79,24 @@ export function TaskCard({
   const personal = isPersonalTask(task);
   const personalTag = personal ? getPersonalTag(task) : '';
   const studyCourseCode = getStudyCourseCode(task);
-  const isExamOrQuiz =
-    !personal &&
-    /\b(quiz|kiểm tra|kiem tra|thi|midterm|final|test|trắc nghiệm)\b/i.test(task.title);
+  const highlight = classifyTaskHighlight(task);
+  const isMilestone =
+    highlight.kind === 'final_exam' ||
+    highlight.kind === 'midterm' ||
+    highlight.kind === 'presentation' ||
+    highlight.kind === 'report';
+  const displayTitle = isMilestone ? stripTaskEventPrefix(task.title) : task.title;
   const countdown = formatCountdown(task.dueAt, now);
   const src = personal ? PERSONAL_BADGE : SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
+
+  const renderHighlightIcon = (kind: TaskHighlightKind) => {
+    if (kind === 'final_exam') return <GraduationCap className="w-3 h-3 shrink-0" />;
+    if (kind === 'midterm') return <Flag className="w-3 h-3 shrink-0" />;
+    if (kind === 'presentation') return <Presentation className="w-3 h-3 shrink-0" />;
+    if (kind === 'report') return <FileText className="w-3 h-3 shrink-0" />;
+    if (kind === 'high_priority') return <Flame className="w-3 h-3 shrink-0" />;
+    return null;
+  };
 
   const urgencyBadgeCls = isDone
     ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
@@ -85,18 +108,18 @@ export function TaskCard({
           ? 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30'
           : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700';
 
+  const cardSurfaceCls = isDone
+    ? 'bg-slate-900/40 border-slate-800/70 opacity-75'
+    : highlight.cardClass
+      ? highlight.cardClass
+      : countdown.urgency === 'overdue'
+        ? 'bg-rose-950/20 border-rose-500/30'
+        : countdown.urgency === 'critical'
+          ? 'bg-amber-950/15 border-amber-500/30'
+          : 'bg-slate-900/80 border-slate-800/90 hover:border-slate-700';
+
   return (
-    <div
-      className={`rounded-2xl border p-4 transition-all ${
-        isDone
-          ? 'bg-slate-900/40 border-slate-800/70 opacity-75'
-          : countdown.urgency === 'overdue'
-            ? 'bg-rose-950/20 border-rose-500/30'
-            : countdown.urgency === 'critical'
-              ? 'bg-amber-950/15 border-amber-500/30'
-              : 'bg-slate-900/80 border-slate-800/90 hover:border-slate-700'
-      }`}
-    >
+    <div className={`rounded-2xl border p-4 transition-all ${cardSurfaceCls}`}>
       <div className="flex items-start gap-3">
         <button
           type="button"
@@ -114,9 +137,18 @@ export function TaskCard({
         <div className="flex-1 min-w-0">
           {/* Top badges */}
           <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-            {isExamOrQuiz && (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
-                Kiểm tra / Quiz
+            {highlight.badgeLabel && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${highlight.badgeClass}`}
+              >
+                {renderHighlightIcon(highlight.kind)}
+                {highlight.badgeLabel}
+              </span>
+            )}
+            {isMilestone && task.priority === 'high' && !isDone && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-task-badge-high">
+                <Flame className="w-3 h-3 shrink-0" />
+                Ưu tiên cao
               </span>
             )}
             <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${src.cls}`}>
@@ -143,7 +175,7 @@ export function TaskCard({
               isDone ? 'line-through text-slate-400' : 'text-slate-100'
             }`}
           >
-            {task.title}
+            {displayTitle}
           </h3>
           {task.description && (
             <p className="mt-1 text-xs text-slate-400 line-clamp-2 whitespace-pre-line">

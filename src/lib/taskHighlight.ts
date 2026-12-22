@@ -1,0 +1,213 @@
+import type { TaskItem } from '../types/models';
+import { isPersonalTask } from './taskCategory';
+
+export type TaskHighlightKind =
+  | 'final_exam'
+  | 'midterm'
+  | 'presentation'
+  | 'report'
+  | 'high_priority'
+  | 'normal';
+
+export type StudyEventPreset =
+  | 'normal'
+  | 'midterm'
+  | 'presentation'
+  | 'report'
+  | 'final_exam';
+
+export interface TaskHighlightInfo {
+  kind: TaskHighlightKind;
+  /** Short badge label shown on TaskCard (null for normal tasks). Never uses "Quiz". */
+  badgeLabel: string | null;
+  /** CSS card highlight class (left accent bar + soft tint, Dark & Light safe) */
+  cardClass: string;
+  /** CSS badge class */
+  badgeClass: string;
+  /** True when the task is an exam/midterm/presentation/report or explicitly High priority */
+  isImportant: boolean;
+  /** Tie-breaker weight when sorting tasks due on the same day (higher = shown first) */
+  weight: number;
+}
+
+const PREFIX_MAP: Record<Exclude<StudyEventPreset, 'normal'>, string> = {
+  final_exam: '[THI CUỐI KỲ]',
+  midterm: '[KIỂM TRA]',
+  presentation: '[THUYẾT TRÌNH]',
+  report: '[BÁO CÁO BTL]',
+};
+
+const KNOWN_PREFIX_RE =
+  /^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO)\]\s*/i;
+
+function normalizeText(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+}
+
+export function stripTaskEventPrefix(title: string): string {
+  const cleaned = title.replace(KNOWN_PREFIX_RE, '').trim();
+  return cleaned || title.trim();
+}
+
+export function detectStudyEventPreset(
+  task: Pick<TaskItem, 'title' | 'source' | 'courseCode' | 'externalId'>,
+): StudyEventPreset {
+  if (isPersonalTask(task)) return 'normal';
+  const norm = normalizeText(task.title);
+  const isDrlContest = task.source === 'drl' || /\bcuoc thi\b/.test(norm);
+
+  if (
+    task.externalId?.startsWith('oumate-exam-') ||
+    /^\[thi cuoi ky\]/.test(norm) ||
+    (!isDrlContest &&
+      (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam|cuoi ky)\b/.test(norm) ||
+        /^(\[thi\]|thi\s+)/.test(norm)))
+  ) {
+    return 'final_exam';
+  }
+
+  if (
+    /^\[kiem tra\]/.test(norm) ||
+    (!isDrlContest &&
+      /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))
+  ) {
+    return 'midterm';
+  }
+
+  if (
+    /^\[thuyet trinh\]/.test(norm) ||
+    /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)
+  ) {
+    return 'presentation';
+  }
+
+  if (
+    /^\[bao cao/.test(norm) ||
+    (task.source !== 'drl' &&
+      /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))
+  ) {
+    return 'report';
+  }
+
+  return 'normal';
+}
+
+export function applyStudyEventPresetToTitle(
+  title: string,
+  preset: StudyEventPreset,
+): string {
+  const base = title.replace(KNOWN_PREFIX_RE, '').trim();
+  if (preset === 'normal') return base;
+  const prefix = PREFIX_MAP[preset];
+  return base ? `${prefix} ${base}` : `${prefix} `;
+}
+
+export function classifyTaskHighlight(
+  task: Pick<TaskItem, 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+): TaskHighlightInfo {
+  const preset = detectStudyEventPreset(task);
+
+  if (preset === 'final_exam') {
+    return {
+      kind: 'final_exam',
+      badgeLabel: 'Thi cuối kỳ',
+      cardClass: 'ou-task-exam',
+      badgeClass: 'ou-task-badge-exam',
+      isImportant: true,
+      weight: 5,
+    };
+  }
+
+  if (preset === 'midterm') {
+    return {
+      kind: 'midterm',
+      badgeLabel: 'Kiểm tra',
+      cardClass: 'ou-task-exam',
+      badgeClass: 'ou-task-badge-exam',
+      isImportant: true,
+      weight: 4,
+    };
+  }
+
+  if (preset === 'presentation') {
+    return {
+      kind: 'presentation',
+      badgeLabel: 'Thuyết trình',
+      cardClass: 'ou-task-presentation',
+      badgeClass: 'ou-task-badge-presentation',
+      isImportant: true,
+      weight: 3,
+    };
+  }
+
+  if (preset === 'report') {
+    return {
+      kind: 'report',
+      badgeLabel: 'Báo cáo / BTL',
+      cardClass: 'ou-task-report',
+      badgeClass: 'ou-task-badge-report',
+      isImportant: true,
+      weight: 3,
+    };
+  }
+
+  if (task.priority === 'high') {
+    return {
+      kind: 'high_priority',
+      badgeLabel: 'Ưu tiên cao',
+      cardClass: 'ou-task-high',
+      badgeClass: 'ou-task-badge-high',
+      isImportant: true,
+      weight: 2,
+    };
+  }
+
+  return {
+    kind: 'normal',
+    badgeLabel: null,
+    cardClass: '',
+    badgeClass: '',
+    isImportant: false,
+    weight: 0,
+  };
+}
+
+function toDayBucket(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Sorts tasks cleanly:
+ * 1) Incomplete before completed.
+ * 2) Soonest deadline day first, EXCEPT if both tasks fall on the same day or both are already overdue,
+ *    higher-importance milestones (Thi cuối kỳ > Kiểm tra > Thuyết trình/Báo cáo > Ưu tiên cao > Thường) come first!
+ */
+export function compareTasksByDueAndPriority(
+  a: Pick<TaskItem, 'status' | 'dueAt' | 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+  b: Pick<TaskItem, 'status' | 'dueAt' | 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
+  nowMs = Date.now(),
+): number {
+  if (a.status === 'done' && b.status !== 'done') return 1;
+  if (a.status !== 'done' && b.status === 'done') return -1;
+
+  const aMs = new Date(a.dueAt).getTime();
+  const bMs = new Date(b.dueAt).getTime();
+  const bothOverdue = a.status !== 'done' && aMs < nowMs && bMs < nowMs;
+  const sameDay = toDayBucket(a.dueAt) === toDayBucket(b.dueAt);
+
+  if (bothOverdue || sameDay) {
+    const wa = classifyTaskHighlight(a).weight;
+    const wb = classifyTaskHighlight(b).weight;
+    if (wa !== wb) return wb - wa;
+  }
+
+  return a.dueAt.localeCompare(b.dueAt);
+}

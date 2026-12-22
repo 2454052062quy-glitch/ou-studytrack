@@ -387,8 +387,8 @@ function syncLmsToGcalAndSupabase_(cfg) {
   }
 
   var events = parseIcsEvents_(resp.getContentText('UTF-8'));
-  // Minimal Workspace Steel Slate (#262E36) — chỉ Quiz/Kiểm tra/Thi mới tô màu Đỏ!
-  var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#262E36', 'Deadline bài tập & quiz tự động từ LMS OU');
+  // Minimal Workspace Steel Slate (#262E36) — chỉ Kiểm tra/Thi mới tô màu Đỏ!
+  var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#262E36', 'Deadline bài tập & kiểm tra tự động từ LMS OU');
   if (gcal.getColor() !== '#262E36') {
     gcal.setColor('#262E36');
     Utilities.sleep(300);

@@ -24,7 +24,7 @@ export const SESSION_MARKER_META: Record<
 > = {
   exam: {
     kind: 'exam',
-    label: 'Kiểm tra giữa kỳ / Quiz',
+    label: 'Kiểm tra giữa kỳ',
     shortBadge: 'KIỂM TRA',
     bgHex: '#b34c58',
     borderHex: '#d47984',
@@ -398,7 +398,7 @@ export function subscribeCourseNotes(fn: CourseNotesListener): () => void {
 }
 
 /**
- * Extracts up to 3 clean http/https URLs from a course note (e.g. Zalo group, Drive, LMS Quiz).
+ * Extracts up to 3 clean http/https URLs from a course note (e.g. Zalo group, Drive, LMS).
  */
 export function extractUrlsFromText(text: string): string[] {
   if (!text) return [];

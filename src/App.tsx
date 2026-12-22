@@ -539,7 +539,7 @@ export function App() {
         source: 'manual',
         status: 'todo',
         progress: 0,
-        priority: kind === 'exam' ? 'high' : 'medium',
+        priority: 'high',
         dueAt: session.startAt,
         reminderOffsets: settings.defaultReminderOffsets,
         sentReminders: [],
