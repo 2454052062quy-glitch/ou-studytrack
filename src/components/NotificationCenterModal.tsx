@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -42,6 +42,15 @@ export function NotificationCenterModal({
   onClose,
 }: NotificationCenterModalProps) {
   const [filter, setFilter] = useState<NotifFilter>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -92,18 +101,24 @@ export function NotificationCenterModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-start sm:justify-end bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-start justify-end bg-slate-950/75 backdrop-blur-sm p-2.5 pt-14 sm:p-4"
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ou-notif-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[86dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden safe-bottom"
+        className="w-full sm:max-w-md max-h-[82dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
           <div className="flex items-center gap-2 min-w-0">
             <Bell className="w-4 h-4 text-sky-400 shrink-0" />
-            <h2 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
+            <h2
+              id="ou-notif-dialog-title"
+              className="text-sm sm:text-base font-bold text-white whitespace-nowrap"
+            >
               <span className="sm:hidden">Thông báo</span>
               <span className="hidden sm:inline">Trung tâm thông báo</span>
             </h2>
@@ -118,7 +133,7 @@ export function NotificationCenterModal({
               <button
                 type="button"
                 onClick={onMarkAllRead}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 Đọc tất cả
@@ -128,7 +143,7 @@ export function NotificationCenterModal({
               type="button"
               onClick={onClose}
               aria-label="Đóng thông báo"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -166,7 +181,7 @@ export function NotificationCenterModal({
         </div>
 
         {/* Notification List */}
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {visible.length === 0 ? (
             <div className="py-10 px-4 text-center space-y-2">
               <Bell className="w-8 h-8 text-slate-600 mx-auto" />
@@ -199,7 +214,7 @@ export function NotificationCenterModal({
                 <div
                   key={item.id}
                   onClick={() => onMarkRead(item.id)}
-                  className={`p-3 rounded-xl border transition ${
+                  className={`p-2.5 sm:p-3 rounded-xl border transition ${
                     unread
                       ? 'bg-slate-950/90 border-sky-500/35'
                       : 'bg-slate-950/50 border-slate-800/80 opacity-80'
@@ -208,12 +223,12 @@ export function NotificationCenterModal({
                   <div className="flex items-start gap-2.5">
                     {renderCategoryIcon(item)}
                     <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <div className="flex items-center gap-1.5 mb-0.5">
                         {unread && (
                           <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
                         )}
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badgeCls}`}
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${badgeCls}`}
                         >
                           {item.badge}
                         </span>
@@ -221,7 +236,7 @@ export function NotificationCenterModal({
                       <div className="text-xs sm:text-sm font-semibold text-white leading-snug">
                         {item.title}
                       </div>
-                      <p className="text-[11.5px] text-slate-400 mt-0.5 whitespace-pre-line leading-relaxed">
+                      <p className="text-[11.5px] text-slate-400 mt-0.5 whitespace-pre-line leading-snug line-clamp-3">
                         {item.body}
                       </p>
 
