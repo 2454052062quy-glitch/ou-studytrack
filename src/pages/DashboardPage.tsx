@@ -358,23 +358,23 @@ export function DashboardPage({
         </div>
 
         {sessions.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
-            <p className="text-sm text-slate-400">
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
+            <p className="text-xs sm:text-sm text-slate-400">
               Bạn chưa nhập thời khóa biểu học kỳ này.
             </p>
             <button
               type="button"
               onClick={onOpenImport}
-              className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              className="mt-2.5 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4" />
               Import file Excel TKB OU ngay
             </button>
           </div>
         ) : todayState.allFinished && todayState.moodCard ? (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div
-              className={`p-5 rounded-2xl border space-y-2.5 ${
+              className={`p-3.5 sm:p-4 rounded-2xl border space-y-1.5 ${
                 todayState.moodCard.variant === 'weekend'
                   ? 'bg-indigo-500/10 border-indigo-500/30'
                   : 'bg-emerald-500/10 border-emerald-500/30'
@@ -400,9 +400,14 @@ export function DashboardPage({
                   onClick={() => setShowFinishedToday((v) => !v)}
                   className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
                 >
-                  {showFinishedToday
-                    ? 'Ẩn lịch đã học'
-                    : `Xem lại ${todaySessions.length} buổi đã học hôm nay`}
+                  <span className="sm:hidden">
+                    {showFinishedToday ? 'Ẩn' : `Xem lại (${todaySessions.length})`}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {showFinishedToday
+                      ? 'Ẩn lịch đã học'
+                      : `Xem lại ${todaySessions.length} buổi đã học hôm nay`}
+                  </span>
                   {showFinishedToday ? (
                     <ChevronUp className="w-3.5 h-3.5" />
                   ) : (
@@ -410,10 +415,10 @@ export function DashboardPage({
                   )}
                 </button>
               </div>
-              <div className="text-sm sm:text-base font-bold text-white leading-snug">
+              <div className="text-xs sm:text-sm font-bold text-white leading-snug">
                 {todayState.moodCard.headline}
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-[11.5px] sm:text-xs text-slate-300 leading-snug line-clamp-2 sm:line-clamp-none">
                 {todayState.moodCard.subline}
               </p>
             </div>
@@ -426,7 +431,7 @@ export function DashboardPage({
           </div>
         ) : todaySessions.length === 0 && todayState.moodCard ? (
           <div
-            className={`p-5 rounded-2xl border space-y-2 ${
+            className={`p-3.5 sm:p-4 rounded-2xl border space-y-1.5 ${
               todayState.moodCard.variant === 'weekend'
                 ? 'bg-indigo-500/10 border-indigo-500/30'
                 : 'bg-slate-900/60 border-slate-800'
@@ -446,10 +451,10 @@ export function DashboardPage({
               )}
               {todayState.moodCard.badge}
             </span>
-            <div className="text-sm sm:text-base font-bold text-white leading-snug">
+            <div className="text-xs sm:text-sm font-bold text-white leading-snug">
               {todayState.moodCard.headline}
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-[11.5px] sm:text-xs text-slate-300 leading-snug line-clamp-2 sm:line-clamp-none">
               {todayState.moodCard.subline}
             </p>
           </div>
