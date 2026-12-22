@@ -101,7 +101,7 @@ export function NotificationCenterModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-end bg-slate-950/75 backdrop-blur-sm p-2.5 pt-14 sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end sm:items-start sm:justify-end bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -109,7 +109,7 @@ export function NotificationCenterModal({
         aria-modal="true"
         aria-labelledby="ou-notif-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[82dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-md max-h-[86dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden safe-bottom"
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 bg-slate-900">
