@@ -128,7 +128,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                     Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> từ <code>renluyensv.ou.edu.vn</code> để theo dõi tiến độ từng Điều.
                   </li>
                   <li>
-                    Cài app ra màn hình chính điện thoại (Android / iPhone). Khi có bản mới, chạm thẳng vào <strong>logo OUMate</strong> góc trên trái để làm mới.
+                    Cài app ra màn hình chính điện thoại (Android / iPhone). Ứng dụng tự động cập nhật bản mới (hoặc kiểm tra thủ công trong <strong>Cài đặt &amp; Sync</strong>).
                   </li>
                 </ol>
               </div>
@@ -316,7 +316,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               <strong>OUMate</strong> • Phát triển bởi <strong>Nhan Pham</strong>
             </div>
             <div className="text-[10.5px] text-slate-500">
-              Bấm logo OUMate để tải bản mới nhất.
+              Chạm logo OUMate để về nhanh trang Hôm nay.
             </div>
           </div>
           <button

@@ -303,7 +303,7 @@ export function DrlPage({
               ? `Tổng ĐRL (PDF) ${formatOuSemesterShort(activeSemester)}`
               : `Điểm hoạt động ${formatOuSemesterShort(activeSemester)}`}
           </div>
-          <div className="text-2xl font-bold text-violet-400 mt-1.5">
+          <div className="text-2xl font-bold text-sky-400 mt-1.5">
             {isCompletePdfSemester ? earnedActivityTotal : `+${earnedActivityTotal}`}
             <span className="text-sm font-normal text-slate-500"> đ</span>
           </div>
@@ -595,7 +595,7 @@ export function DrlPage({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm sự kiện ĐRL (Workshop, Cuộc thi, Minigame, Chuyên đề...)"
+                placeholder="Tìm sự kiện ĐRL (Workshop, Cuộc thi...)"
                 className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500"
               />
             </div>
