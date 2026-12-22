@@ -132,8 +132,8 @@ export function FocusModeModal({
   const [distractions, setDistractions] = useState(0);
   const [wakeLockActive, setWakeLockActive] = useState(false);
 
-  // Focus Lock: armed by default; once started, stays locked even if paused until finished or held 3s!
-  const [lockEnabled, setLockEnabled] = useState(true);
+  // Focus Lock: opt-in so users are never trapped unexpectedly on first launch
+  const [lockEnabled, setLockEnabled] = useState(false);
   const [sessionLocked, setSessionLocked] = useState(false);
   const [lockHint, setLockHint] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(() => getIsFullscreen());

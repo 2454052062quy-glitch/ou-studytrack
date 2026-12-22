@@ -108,6 +108,7 @@ export function TaskModal({
         : DEFAULT_REMINDER_OFFSETS,
   );
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleTitleChange = (nextTitle: string) => {
     setTitle(nextTitle);
@@ -161,7 +162,15 @@ export function TaskModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !dueLocal) return;
+    if (!title.trim()) {
+      setFormError('Vui lòng nhập tiêu đề công việc trước khi lưu.');
+      return;
+    }
+    if (!dueLocal) {
+      setFormError('Vui lòng chọn thời hạn (ngày và giờ) cho công việc.');
+      return;
+    }
+    setFormError(null);
 
     setSaving(true);
     try {
@@ -456,6 +465,15 @@ export function TaskModal({
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
+
+          {formError && (
+            <p
+              role="alert"
+              className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-medium text-rose-300"
+            >
+              {formError}
+            </p>
+          )}
 
           </div>
 

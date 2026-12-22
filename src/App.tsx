@@ -115,6 +115,13 @@ export function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
   const [toast, setToast] = useState<{
     msg: string;
     actionLabel?: string;
@@ -268,15 +275,48 @@ export function App() {
     setUser(u);
   }, []);
 
+  const runCloudSync = useCallback(async () => {
+    try {
+      const res = await syncWithCloud();
+      if (res.ok) {
+        setSyncError(null);
+      } else {
+        const currentUser = await getCurrentUser();
+        setSyncError(currentUser ? res.message : null);
+      }
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể đồng bộ Cloud.';
+      setSyncError(msg);
+      return {
+        ok: false,
+        message: msg,
+        pushedTasks: 0,
+        pulledTasks: 0,
+        pushedSessions: 0,
+        pulledSessions: 0,
+      };
+    }
+  }, []);
+
   const handleSyncNow = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const res = await syncWithCloud();
+      const res = await runCloudSync();
       showToast(res.message);
     } finally {
       setIsSyncing(false);
     }
-  }, [showToast]);
+  }, [runCloudSync, showToast]);
+
+  useEffect(() => {
+    if (!confirmDialog) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmDialog(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDialog]);
 
   // Initial settings seed, auth load, auth state subscription, and online/foreground auto-sync
   useEffect(() => {
@@ -286,7 +326,7 @@ export function App() {
       const nowMs = Date.now();
       if (nowMs - lastAutoSyncMs < 30_000) return;
       lastAutoSyncMs = nowMs;
-      void syncWithCloud();
+      void runCloudSync();
     };
 
     void ensureDefaultSettings();
@@ -325,7 +365,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(ticker);
     };
-  }, [refreshAuth]);
+  }, [refreshAuth, runCloudSync]);
 
   const dirtyCount = useMemo(() => {
     const extrasDirty = loadExtrasSyncMeta().dirty ? 1 : 0;
@@ -502,17 +542,49 @@ export function App() {
   };
 
   const handleDeleteExam = (id: string) => {
-    const next = saveExams(exams.filter((e) => e.id !== id));
+    const prevExams = exams;
+    const removed = prevExams.find((e) => e.id === id);
+    const next = saveExams(prevExams.filter((e) => e.id !== id));
     setExams(next);
-    showToast('Đã xóa lịch thi.');
-    if (navigator.onLine) void syncWithCloud();
+    showToast(
+      removed ? `Đã xóa lịch thi "${removed.courseName}".` : 'Đã xóa lịch thi.',
+      removed
+        ? {
+            label: 'Hoàn tác',
+            onAction: () => {
+              const restored = saveExams(prevExams);
+              setExams(restored);
+              showToast('Đã khôi phục lịch thi.');
+              if (navigator.onLine) void runCloudSync();
+            },
+          }
+        : undefined,
+    );
+    if (navigator.onLine) void runCloudSync();
   };
 
   const handleClearExams = () => {
-    saveExams([]);
-    setExams([]);
-    showToast('Đã xóa toàn bộ lịch thi.');
-    if (navigator.onLine) void syncWithCloud();
+    if (exams.length === 0) return;
+    const prevExams = exams;
+    setConfirmDialog({
+      title: 'Xóa toàn bộ lịch thi?',
+      message: `Bạn sắp xóa ${prevExams.length} lịch thi đã lưu. Thao tác này không thể tự động khôi phục sau khi đồng bộ.`,
+      confirmLabel: `Xóa ${prevExams.length} lịch thi`,
+      onConfirm: () => {
+        saveExams([]);
+        setExams([]);
+        showToast('Đã xóa toàn bộ lịch thi.', {
+          label: 'Hoàn tác',
+          onAction: () => {
+            const restored = saveExams(prevExams);
+            setExams(restored);
+            showToast(`Đã khôi phục ${prevExams.length} lịch thi.`);
+            if (navigator.onLine) void runCloudSync();
+          },
+        });
+        if (navigator.onLine) void runCloudSync();
+      },
+    });
   };
 
   const handleSaveSessionMarker = async (
@@ -687,17 +759,52 @@ export function App() {
   };
 
   const handleDeleteTask = async (id: string) => {
+    const target = tasks.find((t) => t.id === id);
     await softDeleteTaskLocal(id);
-    showToast('Đã xóa Task.');
-    if (navigator.onLine) void syncWithCloud();
+    showToast(
+      target ? `Đã xóa "${target.title}".` : 'Đã xóa công việc.',
+      target
+        ? {
+            label: 'Hoàn tác',
+            onAction: () => {
+              void db.tasks
+                .update(id, {
+                  deletedAt: null,
+                  updatedAt: new Date().toISOString(),
+                  dirty: true,
+                })
+                .then(() => {
+                  showToast('Đã khôi phục công việc.');
+                  if (navigator.onLine) void runCloudSync();
+                });
+            },
+          }
+        : undefined,
+    );
+    if (navigator.onLine) void runCloudSync();
   };
 
   const handleMarkOverdueDone = async () => {
-    const count = await markOverdueTasksDoneLocal(now);
-    if (count > 0) {
-      showToast(`Đã đánh dấu Hoàn thành cho ${count} bài quá hạn!`);
-      if (navigator.onLine) void syncWithCloud();
-    }
+    const overdueCount = tasks.filter(
+      (t) =>
+        !t.deletedAt &&
+        !isTaskEffectivelyClosed(t, now) &&
+        new Date(t.dueAt).getTime() < now.getTime(),
+    ).length;
+    if (overdueCount === 0) return;
+
+    setConfirmDialog({
+      title: 'Đánh dấu xong các việc quá hạn?',
+      message: `Hệ thống sẽ chuyển ${overdueCount} công việc đã quá hạn sang trạng thái Hoàn thành.`,
+      confirmLabel: `Đánh dấu xong (${overdueCount})`,
+      onConfirm: async () => {
+        const count = await markOverdueTasksDoneLocal(now);
+        if (count > 0) {
+          showToast(`Đã đánh dấu Hoàn thành cho ${count} bài quá hạn!`);
+          if (navigator.onLine) void runCloudSync();
+        }
+      },
+    });
   };
 
   const handleConfirmExcelImport = async (
@@ -800,9 +907,29 @@ export function App() {
   };
 
   const handleDeleteDrlActivity = async (id: string) => {
+    const target = drlActivities.find((d) => d.id === id);
     await softDeleteDrlActivityLocal(id);
-    showToast('Đã xóa mục ĐRL.');
-    if (navigator.onLine) void syncWithCloud();
+    showToast(
+      target ? `Đã xóa mục ĐRL "${target.eventName}".` : 'Đã xóa mục ĐRL.',
+      target
+        ? {
+            label: 'Hoàn tác',
+            onAction: () => {
+              void db.drlActivities
+                .update(id, {
+                  deletedAt: null,
+                  updatedAt: new Date().toISOString(),
+                  dirty: true,
+                })
+                .then(() => {
+                  showToast('Đã khôi phục mục ĐRL.');
+                  if (navigator.onLine) void runCloudSync();
+                });
+            },
+          }
+        : undefined,
+    );
+    if (navigator.onLine) void runCloudSync();
   };
 
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
@@ -828,6 +955,7 @@ export function App() {
         onToggleTheme={() => void handleToggleTheme()}
         isOnline={isOnline}
         isSyncing={isSyncing}
+        syncError={syncError}
         dirtyCount={dirtyCount}
         urgentCount={urgentCount}
         unreadNotifCount={unreadNotifCount}
@@ -1054,6 +1182,54 @@ export function App() {
           onSave={handleSaveCourseLink}
           onClose={() => setEditingCourseLink(null)}
         />
+      )}
+
+      {/* Destructive Action Confirmation Dialog */}
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ou-confirm-dialog-title"
+            className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="ou-confirm-dialog-title"
+                className="text-base font-bold text-white"
+              >
+                {confirmDialog.title}
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                {confirmDialog.message}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  void fn();
+                }}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Toast Notification (supports 1-tap Undo action) */}

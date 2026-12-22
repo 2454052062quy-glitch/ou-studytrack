@@ -14,7 +14,6 @@ import {
   Sun,
   Wifi,
 } from 'lucide-react';
-import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import {
   canPromptNativeInstall,
   subscribePwaInstall,
@@ -37,6 +36,7 @@ interface LayoutProps {
   onToggleTheme: () => void;
   isOnline: boolean;
   isSyncing: boolean;
+  syncError?: string | null;
   dirtyCount: number;
   urgentCount: number;
   unreadNotifCount: number;
@@ -69,6 +69,7 @@ export function Layout({
   onToggleTheme,
   isOnline,
   isSyncing,
+  syncError,
   dirtyCount,
   urgentCount,
   unreadNotifCount,
@@ -76,7 +77,6 @@ export function Layout({
   onSyncNow,
   children,
 }: LayoutProps) {
-  const [refreshingApp, setRefreshingApp] = useState(false);
   const [canInstallApp, setCanInstallApp] = useState(() => canPromptNativeInstall());
   const [pConfig, setPConfig] = useState<PersonalizationConfig>(() =>
     loadPersonalizationConfig(),
@@ -147,12 +147,6 @@ export function Layout({
     };
   }, [hasCustomBg, pConfig.bgGlassCards]);
 
-  const handleLogoRefresh = () => {
-    if (refreshingApp) return;
-    setRefreshingApp(true);
-    void forceRefreshPwaApp();
-  };
-
   const handleQuickInstall = () => {
     void triggerNativePwaInstall();
   };
@@ -198,25 +192,20 @@ export function Layout({
         <div className="p-5 flex items-center justify-between gap-2 border-b border-slate-800/70">
           <button
             type="button"
-            onClick={handleLogoRefresh}
-            disabled={refreshingApp}
-            title="Bấm để tải lại & cập nhật bản mới nhất"
-            aria-label="Tải lại ứng dụng OUMate"
+            onClick={() => onChangeTab('dashboard')}
+            title="Về trang Tổng quan hôm nay"
+            aria-label="Về trang Tổng quan OUMate"
             className="flex items-center gap-3 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-slate-800/50 active:scale-95 transition cursor-pointer"
           >
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0">
-              {refreshingApp ? (
-                <RefreshCw className="w-5 h-5 text-white animate-spin" />
-              ) : (
-                <CheckSquare className="w-5 h-5 text-white" />
-              )}
+              <CheckSquare className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-base tracking-tight text-white truncate">
                 OUMate
               </h1>
               <p className="text-[11px] text-slate-400 truncate">
-                {refreshingApp ? 'Đang làm mới...' : 'Trợ lý sinh viên OU'}
+                Trợ lý sinh viên OU
               </p>
             </div>
           </button>
@@ -302,6 +291,11 @@ export function Layout({
               <span className="text-slate-400">{dirtyCount} chờ sync</span>
             )}
           </div>
+          {syncError && isOnline && (
+            <p className="text-[11px] text-rose-400 leading-snug" role="status">
+              Lỗi đồng bộ: {syncError}
+            </p>
+          )}
           <button
             type="button"
             onClick={onSyncNow}
@@ -332,17 +326,12 @@ export function Layout({
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={handleLogoRefresh}
-            disabled={refreshingApp}
-            aria-label="Tải lại & cập nhật bản mới OUMate"
+            onClick={() => onChangeTab('dashboard')}
+            aria-label="Về trang Tổng quan OUMate"
             className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer min-w-0"
           >
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-sm">
-              {refreshingApp ? (
-                <RefreshCw className="w-4 h-4 text-white animate-spin" />
-              ) : (
-                <CheckSquare className="w-4 h-4 text-white" />
-              )}
+              <CheckSquare className="w-4 h-4 text-white" />
             </div>
             <div className="flex flex-col justify-center min-w-0">
               <h1 className="font-extrabold text-base tracking-tight text-white leading-none truncate">
@@ -350,24 +339,18 @@ export function Layout({
               </h1>
               <span
                 className={`mt-1 inline-flex items-center gap-1 text-[11px] font-medium leading-none truncate ${
-                  refreshingApp
-                    ? 'text-sky-400'
+                  syncError && isOnline
+                    ? 'text-rose-400'
                     : isOnline
                       ? 'text-emerald-400'
                       : 'text-amber-400'
                 }`}
               >
-                {refreshingApp ? (
-                  'Đang làm mới...'
-                ) : (
-                  <>
-                    {isOnline ? <Wifi className="w-3 h-3 shrink-0" /> : <CloudOff className="w-3 h-3 shrink-0" />}
-                    <span className="truncate">
-                      {isOnline ? 'Online' : 'Offline'}
-                      {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
-                    </span>
-                  </>
-                )}
+                {isOnline ? <Wifi className="w-3 h-3 shrink-0" /> : <CloudOff className="w-3 h-3 shrink-0" />}
+                <span className="truncate">
+                  {syncError && isOnline ? 'Lỗi sync' : isOnline ? 'Online' : 'Offline'}
+                  {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
+                </span>
               </span>
             </div>
           </button>
