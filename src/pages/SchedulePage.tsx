@@ -1144,10 +1144,19 @@ export function SchedulePage({
                               return (
                                 <div
                                   key={s.id}
+                                  role="button"
+                                  tabIndex={0}
                                   style={getSlotInlineStyle(s)}
                                   onClick={() => setMarkingSession(s)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setMarkingSession(s);
+                                    }
+                                  }}
+                                  aria-label={`Đánh dấu buổi học ${s.courseName} (${s.courseCode})`}
                                   title="Chạm để đánh dấu Kiểm tra / Thuyết trình / Báo cáo BTL"
-                                  className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden cursor-pointer hover:brightness-105 transition ${slotClass}`}
+                                  className={`flex-1 rounded-lg p-1.5 sm:p-2 flex flex-col justify-between gap-1 text-[11px] leading-tight overflow-hidden cursor-pointer hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 transition ${slotClass}`}
                                 >
                                   <div className="space-y-0.5 min-w-0">
                                     {markerMeta && (
