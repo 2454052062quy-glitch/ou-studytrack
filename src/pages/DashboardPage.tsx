@@ -98,6 +98,7 @@ export function DashboardPage({
 }: DashboardPageProps) {
   const [showFinishedToday, setShowFinishedToday] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | TaskCategory>('all');
+  const [showEveningBriefing, setShowEveningBriefing] = useState(() => now.getHours() >= 18);
   const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
   const defaultLmsUrl = `https://lms.ou.edu.vn/${shortSem}/`;
   const todayKey = toLocalDateKey(now);
@@ -340,119 +341,7 @@ export function DashboardPage({
         doneTodayCount={eveningReport.doneToday.length}
       />
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Lịch học hôm nay</span>
-            <CalendarDays className="w-4 h-4 text-sky-400" />
-          </div>
-          <div
-            className={`text-2xl font-bold mt-1.5 ${
-              todayState.allFinished ? 'text-emerald-400' : 'text-white'
-            }`}
-          >
-            {todayState.allFinished ? 'Xong' : todaySessions.length}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">{todayState.kpiSubtext}</div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Deadline ≤ 48h</span>
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
-          </div>
-          <div
-            className={`text-2xl font-bold mt-1.5 ${
-              urgentTasks.length > 0 ? 'text-amber-400' : 'text-white'
-            }`}
-          >
-            {urgentTasks.length}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">cần ưu tiên gấp</div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Thi &amp; Quan trọng</span>
-            <Flag className="w-4 h-4 ou-exam-accent" />
-          </div>
-          <div
-            className={`text-2xl font-bold mt-1.5 ${
-              importantOpenCount > 0 ? 'ou-exam-accent' : 'text-white'
-            }`}
-          >
-            {importantOpenCount}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            / {openTasks.length} việc đang mở
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Đã hoàn thành</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-2xl font-bold text-emerald-400 mt-1.5">{doneCount}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">tổng task đã xong</div>
-        </div>
-      </div>
-
-      {/* Campus Weather & Commute Advisory Card (0đ Open-Meteo + 2-way Google Maps Traffic) */}
-      <CampusWeatherCard
-        insight={weatherInsight}
-        loading={weatherLoading}
-        activeCampus={activeCampus}
-        homeAddress={homeAddress}
-        onSaveHomeAddress={onSaveHomeAddress}
-        onRefresh={onRefreshWeather}
-      />
-
-      {/* Upcoming Exam Countdown Strip (soft muted terracotta-rose styling) */}
-      {upcomingExams.length > 0 && (
-        <section className="p-4 rounded-2xl border ou-exam-surface space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-              <CalendarClock className="w-4 h-4 ou-exam-accent shrink-0" />
-              Đếm ngược Lịch thi sắp tới
-            </h3>
-            <button
-              type="button"
-              onClick={onGoSchedule}
-              className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Xem lịch thi →
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {upcomingExams.map(({ ex, cd }) => {
-              const [, m, d] = ex.examDate.split('-');
-              return (
-                <div
-                  key={ex.id}
-                  className="p-3 rounded-xl border ou-exam-card space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-exam-badge">
-                      {cd.label}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold ou-exam-accent">
-                      {d}/{m} • {ex.startTime}
-                    </span>
-                  </div>
-                  <div className="text-xs font-bold text-white truncate">{ex.courseName}</div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    {ex.courseCode} • Phòng <strong className="text-slate-200">{ex.room || '—'}</strong>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Today's Classes */}
+      {/* Today's Classes (Primary Operate Focus) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -571,114 +460,6 @@ export function DashboardPage({
         )}
       </section>
 
-      {/* Evening Daily Briefing & Tomorrow's Schedule Card */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-start sm:items-center gap-2 min-w-0 leading-snug">
-            <Moon className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
-            <span>
-              Bản tin tối &amp; Lịch học ngày mai ({eveningReport.tomorrowWeekdayLabel},{' '}
-              {eveningReport.tomorrowShortDate})
-            </span>
-          </h3>
-          <button
-            type="button"
-            onClick={onGoSchedule}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0 mt-0.5"
-          >
-            Lịch tuần →
-          </button>
-        </div>
-
-        {/* Done today (shown only when there are completed tasks today) */}
-        {eveningReport.doneToday.length > 0 && (
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
-            <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Đã hoàn thành hôm nay ({eveningReport.doneToday.length} việc)
-            </div>
-            <ul className="space-y-1 text-xs text-slate-200 pl-5 list-disc">
-              {eveningReport.doneToday.map((t) => {
-                const ctx = formatTaskContextLabel(t);
-                return (
-                  <li key={t.id}>
-                    <span className="font-medium">{t.title}</span>
-                    {ctx && (
-                      <span className="ml-1.5 font-mono text-[11px] text-emerald-300/80">
-                        ({ctx})
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-
-        {/* Tomorrow's classes */}
-        {eveningReport.tomorrowClasses.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            Ngày mai ({eveningReport.tomorrowWeekdayLabel} {eveningReport.tomorrowShortDate}) trống lịch học.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {eveningReport.tomorrowClasses.map((s) => (
-              <div
-                key={s.id}
-                className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11px]">
-                    <span className="font-mono font-semibold text-sky-300">
-                      {s.courseCode}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                        s.isOnline
-                          ? 'bg-cyan-500/15 text-cyan-300'
-                          : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {s.isOnline ? 'Online' : s.room}
-                    </span>
-                  </div>
-                  <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
-                    {s.courseName}
-                  </div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1} • GV:{' '}
-                    {s.lecturer || '—'}
-                  </div>
-                </div>
-                <div className="text-right font-mono shrink-0">
-                  <div className="text-xs font-bold text-sky-300">
-                    {formatTimeHHMM(s.startAt)}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    {formatTimeHHMM(s.endAt)}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {eveningReport.tomorrowDeadlines.length > 0 && (
-          <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl">
-            <strong>Hạn nộp ngày mai ({eveningReport.tomorrowDeadlines.length}):</strong>{' '}
-            {eveningReport.tomorrowDeadlines
-              .map((d) => `${d.title} (${formatTimeHHMM(d.dueAt)})`)
-              .join(' • ')}
-          </div>
-        )}
-
-        {eveningReport.tomorrowWeatherLine && (
-          <div className="text-xs text-sky-300 bg-sky-500/10 border border-sky-500/25 px-3 py-2 rounded-xl">
-            <strong>Thời tiết ngày mai:</strong> {eveningReport.tomorrowWeatherLine}
-          </div>
-        )}
-      </section>
-
       {/* Urgent & Upcoming Deadlines */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -726,7 +507,7 @@ export function DashboardPage({
               {taskFilter === 'personal'
                 ? 'Chưa có việc cá nhân nào đang chờ.'
                 : upcomingExams.length > 0
-                  ? 'Không có bài tập hay thuyết trình gấp — lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược phía trên.'
+                  ? 'Không có bài tập hay thuyết trình gấp — lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược bên dưới.'
                   : 'Không có deadline nào đang chờ! Khi đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
             </p>
             {taskFilter === 'personal' && (
@@ -767,6 +548,248 @@ export function DashboardPage({
               </button>
             )}
           </div>
+        )}
+      </section>
+
+      {/* Upcoming Exam Countdown Strip (soft muted terracotta-rose styling) */}
+      {upcomingExams.length > 0 && (
+        <section className="p-4 rounded-2xl border ou-exam-surface space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 ou-exam-accent shrink-0" />
+              Đếm ngược Lịch thi sắp tới
+            </h3>
+            <button
+              type="button"
+              onClick={onGoSchedule}
+              className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Xem lịch thi →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {upcomingExams.map(({ ex, cd }) => {
+              const [, m, d] = ex.examDate.split('-');
+              return (
+                <div
+                  key={ex.id}
+                  className="p-3 rounded-xl border ou-exam-card space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-exam-badge">
+                      {cd.label}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold ou-exam-accent">
+                      {d}/{m} • {ex.startTime}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-white truncate">{ex.courseName}</div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {ex.courseCode} • Phòng <strong className="text-slate-200">{ex.room || '—'}</strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Lịch học hôm nay</span>
+            <CalendarDays className="w-4 h-4 text-sky-400" />
+          </div>
+          <div
+            className={`text-2xl font-bold mt-1.5 ${
+              todayState.allFinished ? 'text-emerald-400' : 'text-white'
+            }`}
+          >
+            {todayState.allFinished ? 'Xong' : todaySessions.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">{todayState.kpiSubtext}</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Deadline ≤ 48h</span>
+            <AlertTriangle className="w-4 h-4 text-amber-400" />
+          </div>
+          <div
+            className={`text-2xl font-bold mt-1.5 ${
+              urgentTasks.length > 0 ? 'text-amber-400' : 'text-white'
+            }`}
+          >
+            {urgentTasks.length}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">cần ưu tiên gấp</div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Thi &amp; Quan trọng</span>
+            <Flag className="w-4 h-4 ou-exam-accent" />
+          </div>
+          <div
+            className={`text-2xl font-bold mt-1.5 ${
+              importantOpenCount > 0 ? 'ou-exam-accent' : 'text-white'
+            }`}
+          >
+            {importantOpenCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            / {openTasks.length} việc đang mở
+          </div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Đã hoàn thành</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="text-2xl font-bold text-emerald-400 mt-1.5">{doneCount}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">tổng công việc đã xong</div>
+        </div>
+      </div>
+
+      {/* Campus Weather & Commute Advisory Card (0đ Open-Meteo + 2-way Google Maps Traffic) */}
+      <CampusWeatherCard
+        insight={weatherInsight}
+        loading={weatherLoading}
+        activeCampus={activeCampus}
+        homeAddress={homeAddress}
+        onSaveHomeAddress={onSaveHomeAddress}
+        onRefresh={onRefreshWeather}
+      />
+
+      {/* Evening Daily Briefing & Tomorrow's Schedule Card (auto-collapsed before 18:00) */}
+      <section className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowEveningBriefing((v) => !v)}
+            aria-expanded={showEveningBriefing}
+            className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+          >
+            <Moon className="w-4 h-4 text-indigo-400 shrink-0" />
+            <span className="text-sm sm:text-base font-bold text-white leading-snug truncate">
+              Bản tin tối &amp; Lịch học ngày mai ({eveningReport.tomorrowWeekdayLabel},{' '}
+              {eveningReport.tomorrowShortDate})
+            </span>
+            {showEveningBriefing ? (
+              <ChevronUp className="w-4 h-4 text-slate-400 group-hover:text-white shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400 group-hover:text-white shrink-0" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onGoSchedule}
+            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Lịch tuần →
+          </button>
+        </div>
+
+        {!showEveningBriefing ? (
+          <p className="text-xs text-slate-400">
+            Ngày mai: {eveningReport.tomorrowClasses.length} buổi học
+            {eveningReport.tomorrowDeadlines.length > 0
+              ? ` • ${eveningReport.tomorrowDeadlines.length} hạn nộp`
+              : ''}
+            {' — bấm tiêu đề để mở rộng.'}
+          </p>
+        ) : (
+          <>
+            {/* Done today (shown only when there are completed tasks today) */}
+            {eveningReport.doneToday.length > 0 && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
+                <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Đã hoàn thành hôm nay ({eveningReport.doneToday.length} việc)
+                </div>
+                <ul className="space-y-1 text-xs text-slate-200 pl-5 list-disc">
+                  {eveningReport.doneToday.map((t) => {
+                    const ctx = formatTaskContextLabel(t);
+                    return (
+                      <li key={t.id}>
+                        <span className="font-medium">{t.title}</span>
+                        {ctx && (
+                          <span className="ml-1.5 font-mono text-[11px] text-emerald-300/80">
+                            ({ctx})
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {/* Tomorrow's classes */}
+            {eveningReport.tomorrowClasses.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Ngày mai ({eveningReport.tomorrowWeekdayLabel} {eveningReport.tomorrowShortDate}) trống lịch học.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {eveningReport.tomorrowClasses.map((s) => (
+                  <div
+                    key={s.id}
+                    className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <span className="font-mono font-semibold text-sky-300">
+                          {s.courseCode}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            s.isOnline
+                              ? 'bg-cyan-500/15 text-cyan-300'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {s.isOnline ? 'Online' : s.room}
+                        </span>
+                      </div>
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                        {s.courseName}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        Tiết {s.startPeriod}–{s.startPeriod + s.periodCount - 1} • GV:{' '}
+                        {s.lecturer || '—'}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      <div className="text-xs font-bold text-sky-300">
+                        {formatTimeHHMM(s.startAt)}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {formatTimeHHMM(s.endAt)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {eveningReport.tomorrowDeadlines.length > 0 && (
+              <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl">
+                <strong>Hạn nộp ngày mai ({eveningReport.tomorrowDeadlines.length}):</strong>{' '}
+                {eveningReport.tomorrowDeadlines
+                  .map((d) => `${d.title} (${formatTimeHHMM(d.dueAt)})`)
+                  .join(' • ')}
+              </div>
+            )}
+
+            {eveningReport.tomorrowWeatherLine && (
+              <div className="text-xs text-sky-300 bg-sky-500/10 border border-sky-500/25 px-3 py-2 rounded-xl">
+                <strong>Thời tiết ngày mai:</strong> {eveningReport.tomorrowWeatherLine}
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

@@ -371,25 +371,13 @@ export function Layout({
               type="button"
               onClick={onOpenNotifications}
               aria-label="Mở trung tâm thông báo"
-              className="relative p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
+              className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
             >
               <Bell className="w-4 h-4 text-sky-400" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
                   {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
                 </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="Đổi giao diện Sáng / Tối"
-              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
-            >
-              {effectiveTheme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-indigo-400" />
               )}
             </button>
             <button
@@ -397,7 +385,7 @@ export function Layout({
               onClick={onSyncNow}
               disabled={isSyncing || !isOnline}
               aria-label="Đồng bộ Cloud"
-              className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
             </button>
@@ -405,7 +393,7 @@ export function Layout({
               type="button"
               onClick={() => onChangeTab('settings')}
               aria-label="Cài đặt"
-              className={`p-2 rounded-xl border active:scale-95 cursor-pointer ${
+              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border active:scale-95 cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
                   : 'bg-slate-900 border-slate-800 text-slate-300'
@@ -421,7 +409,7 @@ export function Layout({
       <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8 flex flex-col">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
           {children}
-          <footer className="mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
+          <footer className="md:hidden mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
             Ứng dụng được phát triển bởi{' '}
             <span className="font-semibold text-slate-400">Nhan Pham</span>
           </footer>
