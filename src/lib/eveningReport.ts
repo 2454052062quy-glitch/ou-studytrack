@@ -153,12 +153,12 @@ export function buildEveningReport(
   const isSundayNight = todayDow === 0;
 
   const pushTitle = isFridayNightFree
-    ? `Chúc cuối tuần vui vẻ • Ngày mai (${tomorrowWeekdayLabel}) trống lịch`
+    ? '🎉 Chúc cuối tuần vui!'
     : isSaturdayNightFree
-      ? `Chúc Chủ Nhật thật chill • Ngày mai trống lịch học`
+      ? '✨ Chúc Chủ Nhật chill!'
       : tomorrowClasses.length > 0
-        ? `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) có ${tomorrowClasses.length} buổi học`
-        : `Báo cáo tối • Ngày mai (${tomorrowWeekdayLabel}) trống lịch học`;
+        ? `🌙 ${tomorrowWeekdayLabel}: ${tomorrowClasses.length} buổi học`
+        : `🌙 ${tomorrowWeekdayLabel}: trống lịch học`;
 
   const bodyLines: string[] = [];
 

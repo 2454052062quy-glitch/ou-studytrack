@@ -505,12 +505,14 @@ function syncLmsToGcalAndSupabase_(cfg) {
       // Chỉ bắn cảnh báo ngay cho deadline chưa quá hạn
       if (!isHistoricalPast) {
         alerts++;
+        var cleanLmsSummary = String(ev.summary || '').replace(/\s+tới hạn$/i, '').trim() || ev.summary;
+        var dueShortLms = Utilities.formatDate(dueDate, TIMEZONE, 'HH:mm dd/MM');
         notifyAllChannels_(cfg, {
-          title: '📌 Deadline LMS mới' + (ev.courseCode ? ' (' + ev.courseCode + ')' : ''),
-          body: ev.summary + ' — Hạn: ' + formatDateTimeVN_(dueDate),
+          title: ev.courseCode ? '📌 LMS mới • ' + ev.courseCode : '📌 LMS OU có bài mới',
+          body: cleanLmsSummary + ' • Hạn: ' + dueShortLms,
           htmlBody: buildAlertEmailHtml_(
             'Deadline mới trên LMS OU',
-            ev.summary,
+            cleanLmsSummary,
             ev.courseCode,
             dueDate,
             0,
@@ -548,12 +550,14 @@ function syncLmsToGcalAndSupabase_(cfg) {
           updated++;
           if (existingTask.status !== 'done' && dueDate.getTime() > Date.now()) {
             alerts++;
+            var cleanChangedSummary = String(ev.summary || '').replace(/\s+tới hạn$/i, '').trim() || ev.summary;
+            var dueShortChanged = Utilities.formatDate(dueDate, TIMEZONE, 'HH:mm dd/MM');
             notifyAllChannels_(cfg, {
-              title: '⚠️ LMS OU đổi hạn nộp' + (ev.courseCode ? ' (' + ev.courseCode + ')' : ''),
-              body: ev.summary + ' — Hạn mới: ' + formatDateTimeVN_(dueDate),
+              title: ev.courseCode ? '⚠️ Đổi hạn • ' + ev.courseCode : '⚠️ LMS OU đổi hạn',
+              body: cleanChangedSummary + ' • Hạn mới: ' + dueShortChanged,
               htmlBody: buildAlertEmailHtml_(
                 'Giảng viên vừa cập nhật hạn nộp trên LMS',
-                ev.summary,
+                cleanChangedSummary,
                 ev.courseCode,
                 dueDate,
                 existingTask.progress || 0,
@@ -614,7 +618,10 @@ function normalizeVietnamese_(raw) {
 
 function classifyReminderMetaGas_(task, countdownText) {
   var rawTitle = String(task.title || '').trim();
-  var cleanTitle = rawTitle.replace(/^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO)\]\s*/i, '').trim() || rawTitle;
+  var cleanTitle = rawTitle
+    .replace(/^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO)\]\s*/i, '')
+    .replace(/\s+tới hạn$/i, '')
+    .trim() || rawTitle;
   var extId = String(task.external_id || '');
   var norm = normalizeVietnamese_(rawTitle);
   var courseCode = String(task.course_code || '').trim();
@@ -623,23 +630,19 @@ function classifyReminderMetaGas_(task, countdownText) {
     (courseCode.toUpperCase() === 'PERSONAL' || courseCode.toUpperCase().indexOf('PERSONAL:') === 0);
   var isDrl = String(task.source || '') === 'drl' || /\bcuoc thi\b/.test(norm);
 
-  var courseSuffix = '';
-  if (isPersonal) {
-    var tag = courseCode.indexOf(':') !== -1 ? courseCode.slice(courseCode.indexOf(':') + 1).trim() : '';
-    courseSuffix = tag ? ' • ' + tag : ' • Cá nhân';
-  } else if (courseCode) {
-    courseSuffix = ' • ' + courseCode;
-  }
+  var courseSuffix = courseCode && !isPersonal ? ' • ' + courseCode : '';
 
   if (isPersonal) {
+    var personalTag =
+      courseCode.indexOf(':') !== -1 ? courseCode.slice(courseCode.indexOf(':') + 1).trim() : '';
     return {
       kind: 'personal',
-      title: '✨ Nhắc việc cá nhân (' + countdownText + ')' + courseSuffix,
+      title: '✨ Việc cá nhân',
       heading: 'Nhắc việc cá nhân (' + countdownText + ')',
       timeLabel: 'Lúc',
-      cleanTitle: cleanTitle,
+      cleanTitle: personalTag ? cleanTitle + ' (' + personalTag + ')' : cleanTitle,
       courseDisplay: 'Cá nhân',
-      courseSuffix: courseSuffix,
+      courseSuffix: '',
     };
   }
 
@@ -650,7 +653,7 @@ function classifyReminderMetaGas_(task, countdownText) {
   ) {
     return {
       kind: 'final_exam',
-      title: '🎓 Thi cuối kỳ (' + countdownText + ')' + courseSuffix,
+      title: '🎓 Thi' + (courseSuffix || ' cuối kỳ'),
       heading: 'Nhắc Lịch thi cuối kỳ (' + countdownText + ')',
       timeLabel: 'Giờ thi',
       cleanTitle: cleanTitle,
@@ -661,7 +664,7 @@ function classifyReminderMetaGas_(task, countdownText) {
   if (/^\[kiem tra\]/.test(norm) || (!isDrl && /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))) {
     return {
       kind: 'midterm',
-      title: '📝 Kiểm tra (' + countdownText + ')' + courseSuffix,
+      title: '📝 Kiểm tra' + courseSuffix,
       heading: 'Nhắc Kiểm tra (' + countdownText + ')',
       timeLabel: 'Lúc',
       cleanTitle: cleanTitle,
@@ -672,10 +675,10 @@ function classifyReminderMetaGas_(task, countdownText) {
   if (/^\[thuyet trinh\]/.test(norm) || /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)) {
     return {
       kind: 'presentation',
-      title: '🎤 Thuyết trình (' + countdownText + ')' + courseSuffix,
+      title: '🎤 Thuyết trình',
       heading: 'Nhắc Thuyết trình (' + countdownText + ')',
       timeLabel: 'Lúc',
-      cleanTitle: cleanTitle,
+      cleanTitle: courseCode && cleanTitle.indexOf(courseCode) === -1 ? cleanTitle + ' (' + courseCode + ')' : cleanTitle,
       courseDisplay: courseCode,
       courseSuffix: courseSuffix,
     };
@@ -683,7 +686,7 @@ function classifyReminderMetaGas_(task, countdownText) {
   if (/^\[bao cao/.test(norm) || (!isDrl && /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))) {
     return {
       kind: 'report',
-      title: '📑 Báo cáo / BTL (' + countdownText + ')' + courseSuffix,
+      title: '📑 Báo cáo' + courseSuffix,
       heading: 'Nhắc Báo cáo / BTL (' + countdownText + ')',
       timeLabel: 'Hạn nộp',
       cleanTitle: cleanTitle,
@@ -694,7 +697,7 @@ function classifyReminderMetaGas_(task, countdownText) {
 
   return {
     kind: 'general',
-    title: '⏰ Sắp đến hạn (' + countdownText + ')' + courseSuffix,
+    title: '⏰ Hạn nộp' + courseSuffix,
     heading: 'Nhắc deadline (' + countdownText + ')',
     timeLabel: 'Hạn',
     cleanTitle: cleanTitle,
@@ -724,7 +727,7 @@ function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour,
 
   if (meta.kind === 'final_exam') {
     if (minutesLeft <= 150) {
-      title = '🚀 Sắp vào phòng thi (' + countdownText + ')' + meta.courseSuffix;
+      title = '🚀 Sắp thi' + meta.courseSuffix;
     }
     if (isLongHorizon) {
       body = name + ' (' + dueShort + ') — chỉ ' + lowerCd + ' nữa thôi, lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
@@ -1691,12 +1694,12 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
   var isSundayNight = todayIsoDow === '7';
 
   var title = isFridayNightFree
-    ? 'Chúc cuối tuần vui vẻ • Ngày mai (' + tomorrowWeekday + ') trống lịch'
+    ? '🎉 Chúc cuối tuần vui!'
     : isSaturdayNightFree
-      ? 'Chúc Chủ Nhật thật chill • Ngày mai trống lịch học'
+      ? '✨ Chúc Chủ Nhật chill!'
       : tomorrowClasses.length > 0
-        ? 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') có ' + tomorrowClasses.length + ' buổi học'
-        : 'Báo cáo tối • Ngày mai (' + tomorrowWeekday + ') trống lịch học';
+        ? '🌙 ' + tomorrowWeekday + ': ' + tomorrowClasses.length + ' buổi học'
+        : '🌙 ' + tomorrowWeekday + ': trống lịch học';
 
   var lines = [];
   if (doneToday.length > 0) {
@@ -2123,7 +2126,7 @@ function checkPreClassWeatherAlertsForUser_(cfg, targetUserId, forceSend, weathe
   var startHm = Utilities.formatDate(new Date(targetSession.start_at), TIMEZONE, 'HH:mm');
   notifyAllChannels_(cfg, {
     targetUserId: targetUserId,
-    title: '🌦️ Đi học lúc ' + startHm + ' • ' + geo.shortName,
+    title: '🌦️ ' + startHm + ' • ' + geo.shortName,
     body:
       targetSession.course_name +
       ' (' + (targetSession.room || 'Tại phòng') + ')\n' +

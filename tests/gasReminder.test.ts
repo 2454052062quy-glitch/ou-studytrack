@@ -57,7 +57,8 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
       '15:20 27/12',
     );
     expect(morningExam.kind).toBe('final_exam');
-    expect(morningExam.title).toContain('Thi cuối kỳ');
+    expect(morningExam.title).toBe('🎓 Thi • ITEC2303');
+    expect(morningExam.title.length).toBeLessThanOrEqual(24);
     expect(morningExam.body.startsWith('Chào buổi sáng! ')).toBe(true);
     expect(morningExam.body).toContain('bạn đã ôn bài chưa');
     expect(morningExam.body).toContain('điểm A');
@@ -75,6 +76,8 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
       '13:00 25/12',
     );
     expect(nightMidterm.kind).toBe('midterm');
+    expect(nightMidterm.title).toBe('📝 Kiểm tra • ITEC4402');
+    expect(nightMidterm.title.length).toBeLessThanOrEqual(24);
     expect(nightMidterm.body).toContain('bạn đã ôn bài chưa');
     expect(nightMidterm.body).toContain('Ôn xong nhớ ngủ sớm giữ sức nhé!');
 
@@ -91,6 +94,9 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
       '07:00 25/12',
     );
     expect(afternoonPres.kind).toBe('presentation');
+    expect(afternoonPres.title).toBe('🎤 Thuyết trình');
+    expect(afternoonPres.title.length).toBeLessThanOrEqual(24);
+    expect(afternoonPres.body).toContain('MISY3301');
     expect(afternoonPres.body).not.toContain('Chào buổi sáng');
     expect(afternoonPres.body).not.toContain('ngủ sớm');
     expect(afternoonPres.body).toContain('thuyết trình');
@@ -108,12 +114,13 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
       '23:59 25/12',
     );
     expect(nightReport.kind).toBe('report');
+    expect(nightReport.title.length).toBeLessThanOrEqual(24);
     expect(nightReport.body).toContain('Làm sớm rồi đi ngủ giữ sức nhé!');
 
     // Ultra-urgent (30m before deadline at 08:00) -> skips "Chào buổi sáng!" so urgent alert leads immediately
     const urgentLms = gas.buildSmartReminderCopyGas_(
       {
-        title: 'Nộp bài tập tuần 5',
+        title: 'Nộp bài tập tuần 5 tới hạn',
         course_code: 'ITEC2303',
         source: 'lms',
       },
@@ -122,7 +129,9 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
       8,
       '08:30 24/12',
     );
+    expect(urgentLms.title.length).toBeLessThanOrEqual(24);
     expect(urgentLms.body.startsWith('Chào buổi sáng')).toBe(false);
+    expect(urgentLms.body).not.toContain('tới hạn');
     expect(urgentLms.body).toContain('chốt nộp ngay');
   });
 
