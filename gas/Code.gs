@@ -7,9 +7,9 @@
  *
  * CHỨC NĂNG:
  * 1. Quét LMS OU (.ics URL) mỗi 10 phút -> đồng bộ vào lịch riêng "LMS & Deadlines OU"
- *    trên Google Calendar + lưu vào Supabase + báo NGAY qua Gmail cá nhân & Push (Mac/iPhone).
- * 2. Kiểm tra các mốc nhắc (24h, 6h, 2h, 30p) cho mọi task chưa "done" ->
- *    báo qua Gmail cá nhân & Push Notification.
+ *    trên Google Calendar + lưu vào Supabase + báo NGAY qua Gmail cá nhân & Push (chỉ gửi Email khi có bài mới / đổi hạn).
+ * 2. Kiểm tra các mốc nhắc (7 ngày, 3 ngày, 24h, 6h, 2h, 30p) cho mọi task chưa "done" ->
+ *    chỉ gửi Web Push thông minh theo khung giờ tới mọi tài khoản đã bật Push (KHÔNG spam Email).
  * 3. Đồng bộ TKB (từ file Excel đã import trong PWA) vào lịch riêng "TKB OU" trên Google Calendar.
  *
  * CẤU HÌNH SCRIPT PROPERTIES (Project Settings -> Script Properties):
@@ -575,7 +575,7 @@ function syncLmsToGcalAndSupabase_(cfg) {
 }
 
 // ============================================================================
-// 2. Kiểm tra mốc nhắc deadline (7 ngày, 3 ngày, 24h, 6h, 2h, 30p) -> Push (mọi user đã bật) + Email (chủ app)
+// 2. Kiểm tra mốc nhắc deadline (7 ngày, 3 ngày, 24h, 6h, 2h, 30p) -> 100% Web Push thông minh (KHÔNG spam Email)
 // ============================================================================
 
 function getPushTargetUserIds_(cfg) {
@@ -631,60 +631,184 @@ function classifyReminderMetaGas_(task, countdownText) {
     courseSuffix = ' • ' + courseCode;
   }
 
-  if (!isPersonal) {
-    if (
-      extId.indexOf('oumate-exam-') === 0 ||
-      /^\[thi cuoi ky\]/.test(norm) ||
-      (!isDrl && (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam|cuoi ky)\b/.test(norm) || /^(\[thi\]|thi\s+)/.test(norm)))
-    ) {
-      return {
-        title: '🎓 Sắp thi cuối kỳ (' + countdownText + ')' + courseSuffix,
-        heading: 'Nhắc Lịch thi cuối kỳ (' + countdownText + ')',
-        timeLabel: 'Giờ thi',
-        cleanTitle: cleanTitle,
-        courseDisplay: courseCode,
-      };
-    }
-    if (/^\[kiem tra\]/.test(norm) || (!isDrl && /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))) {
-      return {
-        title: '📝 Sắp kiểm tra (' + countdownText + ')' + courseSuffix,
-        heading: 'Nhắc Kiểm tra (' + countdownText + ')',
-        timeLabel: 'Lúc',
-        cleanTitle: cleanTitle,
-        courseDisplay: courseCode,
-      };
-    }
-    if (/^\[thuyet trinh\]/.test(norm) || /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)) {
-      return {
-        title: '🎤 Sắp thuyết trình (' + countdownText + ')' + courseSuffix,
-        heading: 'Nhắc Thuyết trình (' + countdownText + ')',
-        timeLabel: 'Lúc',
-        cleanTitle: cleanTitle,
-        courseDisplay: courseCode,
-      };
-    }
-    if (/^\[bao cao/.test(norm) || (!isDrl && /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))) {
-      return {
-        title: '📑 Hạn Báo cáo / BTL (' + countdownText + ')' + courseSuffix,
-        heading: 'Nhắc Báo cáo / BTL (' + countdownText + ')',
-        timeLabel: 'Hạn nộp',
-        cleanTitle: cleanTitle,
-        courseDisplay: courseCode,
-      };
-    }
+  if (isPersonal) {
+    return {
+      kind: 'personal',
+      title: '✨ Nhắc việc cá nhân (' + countdownText + ')' + courseSuffix,
+      heading: 'Nhắc việc cá nhân (' + countdownText + ')',
+      timeLabel: 'Lúc',
+      cleanTitle: cleanTitle,
+      courseDisplay: 'Cá nhân',
+      courseSuffix: courseSuffix,
+    };
+  }
+
+  if (
+    extId.indexOf('oumate-exam-') === 0 ||
+    /^\[thi cuoi ky\]/.test(norm) ||
+    (!isDrl && (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam|cuoi ky)\b/.test(norm) || /^(\[thi\]|thi\s+)/.test(norm)))
+  ) {
+    return {
+      kind: 'final_exam',
+      title: '🎓 Thi cuối kỳ (' + countdownText + ')' + courseSuffix,
+      heading: 'Nhắc Lịch thi cuối kỳ (' + countdownText + ')',
+      timeLabel: 'Giờ thi',
+      cleanTitle: cleanTitle,
+      courseDisplay: courseCode,
+      courseSuffix: courseSuffix,
+    };
+  }
+  if (/^\[kiem tra\]/.test(norm) || (!isDrl && /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))) {
+    return {
+      kind: 'midterm',
+      title: '📝 Kiểm tra (' + countdownText + ')' + courseSuffix,
+      heading: 'Nhắc Kiểm tra (' + countdownText + ')',
+      timeLabel: 'Lúc',
+      cleanTitle: cleanTitle,
+      courseDisplay: courseCode,
+      courseSuffix: courseSuffix,
+    };
+  }
+  if (/^\[thuyet trinh\]/.test(norm) || /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)) {
+    return {
+      kind: 'presentation',
+      title: '🎤 Thuyết trình (' + countdownText + ')' + courseSuffix,
+      heading: 'Nhắc Thuyết trình (' + countdownText + ')',
+      timeLabel: 'Lúc',
+      cleanTitle: cleanTitle,
+      courseDisplay: courseCode,
+      courseSuffix: courseSuffix,
+    };
+  }
+  if (/^\[bao cao/.test(norm) || (!isDrl && /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))) {
+    return {
+      kind: 'report',
+      title: '📑 Báo cáo / BTL (' + countdownText + ')' + courseSuffix,
+      heading: 'Nhắc Báo cáo / BTL (' + countdownText + ')',
+      timeLabel: 'Hạn nộp',
+      cleanTitle: cleanTitle,
+      courseDisplay: courseCode,
+      courseSuffix: courseSuffix,
+    };
   }
 
   return {
-    title: '⏰ Sắp hết hạn (' + countdownText + ')' + courseSuffix,
+    kind: 'general',
+    title: '⏰ Sắp đến hạn (' + countdownText + ')' + courseSuffix,
     heading: 'Nhắc deadline (' + countdownText + ')',
     timeLabel: 'Hạn',
     cleanTitle: cleanTitle,
-    courseDisplay: isPersonal ? 'Cá nhân' : courseCode,
+    courseDisplay: courseCode,
+    courseSuffix: courseSuffix,
+  };
+}
+
+/**
+ * Tạo nội dung Web Push tự nhiên, thân thiện theo:
+ * (1) Loại sự kiện (Thi cuối kỳ / Kiểm tra / Thuyết trình / Báo cáo / Cá nhân / Bài tập)
+ * (2) Mốc thời gian còn lại (7 ngày / 3 ngày / 24h / 2–6h / 30p)
+ * (3) Khung giờ thực tế GMT+7 (Buổi sáng chào gọn, Buổi tối sau 21h nhắc ngủ sớm giữ sức)
+ */
+function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour, dueShort) {
+  var countdownText = formatCountdownVN_(minutesLeft);
+  var lowerCd = countdownText ? countdownText.charAt(0).toLowerCase() + countdownText.slice(1) : 'sắp tới';
+  var meta = classifyReminderMetaGas_(task, countdownText);
+  var name = meta.cleanTitle;
+  var title = meta.title;
+  var body = '';
+
+  var isLongHorizon = urgentThreshold >= 7200 || minutesLeft >= 5 * 1440;
+  var isMidHorizon = !isLongHorizon && (urgentThreshold >= 2880 || minutesLeft >= 36 * 60);
+  var isDayHorizon = !isLongHorizon && !isMidHorizon && (urgentThreshold >= 720 || minutesLeft >= 10 * 60);
+  var isHourHorizon = !isLongHorizon && !isMidHorizon && !isDayHorizon && minutesLeft >= 60;
+
+  if (meta.kind === 'final_exam') {
+    if (minutesLeft <= 150) {
+      title = '🚀 Sắp vào phòng thi (' + countdownText + ')' + meta.courseSuffix;
+    }
+    if (isLongHorizon) {
+      body = name + ' (' + dueShort + ') — chỉ ' + lowerCd + ' nữa thôi, lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
+    } else if (isMidHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa tới môn ' + name + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ hệ thống lại kiến thức để lấy điểm A nhé!';
+    } else if (isDayHorizon) {
+      body = 'Mai thi ' + name + ' rồi (' + dueShort + ')! Ôn nhẹ lại các ý trọng tâm, kiểm tra thẻ SV và giữ tinh thần thoải mái nhé.';
+    } else if (isHourHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa vào phòng thi ' + name + ' (' + dueShort + ') — kiểm tra thẻ SV, giấy tờ và xuất phát sớm kẻo kẹt xe nhé. Chúc bạn làm bài thật tốt!';
+    } else {
+      body = 'Sắp tới giờ thi ' + name + ' (' + dueShort + ') — bình tĩnh, tự tin và làm bài thật xuất sắc nha!';
+    }
+  } else if (meta.kind === 'midterm') {
+    if (isLongHorizon || isMidHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + name + ' (' + dueShort + ') — tranh thủ xem lại slide dần để kiếm trọn điểm quá trình nhé!';
+    } else if (isDayHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + name + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ ôn kỹ để được điểm A nhé!';
+    } else if (isHourHorizon) {
+      body = 'Sắp tới giờ kiểm tra ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — xem lướt lại ý chính lần cuối rồi tự tin chiến thôi!';
+    } else {
+      body = 'Chỉ ' + lowerCd + ' nữa vào bài kiểm tra ' + name + ' — hít thở sâu và làm thật chắc tay nhé!';
+    }
+  } else if (meta.kind === 'presentation') {
+    if (isLongHorizon || isMidHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa thuyết trình ' + name + ' (' + dueShort + ') — kiểm tra lại slide và khớp phần nói với nhóm cho mượt nhé!';
+    } else if (isDayHorizon) {
+      body = 'Mai lên sóng thuyết trình ' + name + ' rồi (' + dueShort + ')! Nhớ lưu dự phòng file PDF và tập nói thử 1 lượt cho tự tin nha.';
+    } else if (isHourHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa tới lượt thuyết trình ' + name + ' (' + dueShort + ') — kiểm tra lại file chiếu và tự tin tỏa sáng nhé!';
+    } else {
+      body = 'Sắp lên thuyết trình ' + name + ' (' + lowerCd + ') — hít thở sâu, nói thật rõ ràng và tự tin nhé!';
+    }
+  } else if (meta.kind === 'report') {
+    if (isLongHorizon || isMidHorizon) {
+      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + ') — hoàn thiện dần để khỏi chạy nước rút tối cuối nha!';
+    } else if (isDayHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa chốt nộp ' + name + ' (' + dueShort + ') — rà lại format, chính tả và đặt tên file đúng yêu cầu nhé!';
+    } else if (isHourHorizon) {
+      body = 'Sắp chốt hạn ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — nộp sớm trước 15–30 phút kẻo sát giờ web LMS lag nha!';
+    } else {
+      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ' — chốt nộp liền tay kẻo trễ hạn nhé!';
+    }
+  } else if (meta.kind === 'personal') {
+    if (isLongHorizon || isMidHorizon || isDayHorizon) {
+      body = 'Nhớ lịch ' + name + ' (' + dueShort + ' • ' + lowerCd + ') — sắp xếp thời gian cho thoải mái nha!';
+    } else if (isHourHorizon) {
+      body = 'Sắp tới giờ ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — đừng quên nhé!';
+    } else {
+      body = 'Chỉ ' + lowerCd + ' nữa tới lịch ' + name + ' (' + dueShort + ') rồi nè!';
+    }
+  } else {
+    if (isLongHorizon || isMidHorizon) {
+      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + ') — làm dần từ sớm cho nhẹ đầu nhé!';
+    } else if (isDayHorizon) {
+      body = 'Chỉ ' + lowerCd + ' nữa hết hạn ' + name + ' (' + dueShort + ') — tranh thủ hoàn thành sớm để đỡ cập rập nha!';
+    } else if (isHourHorizon) {
+      body = 'Sắp đóng cổng ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — nhớ kiểm tra lại và bấm nộp sớm nhé!';
+    } else {
+      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ' — chốt nộp ngay kẻo quá giờ nha!';
+    }
+  }
+
+  // Điều chỉnh nhẹ theo khung giờ thực tế GMT+7
+  var isMorning = nowHour >= 5 && nowHour <= 10;
+  var isLateNight = nowHour >= 21 || nowHour < 5;
+
+  if (isMorning && minutesLeft >= 45) {
+    body = 'Chào buổi sáng! ' + body;
+  } else if (isLateNight && minutesLeft >= 60 && body.indexOf('ngủ sớm') === -1) {
+    var studyEvent =
+      meta.kind === 'final_exam' || meta.kind === 'midterm' || meta.kind === 'presentation';
+    body = body + (studyEvent ? ' Ôn xong nhớ ngủ sớm giữ sức nhé!' : ' Làm sớm rồi đi ngủ giữ sức nhé!');
+  }
+
+  return {
+    kind: meta.kind,
+    title: title,
+    body: body,
   };
 }
 
 function checkDeadlineReminders_(cfg) {
   var now = new Date();
+  var nowHour = Number(Utilities.formatDate(now, TIMEZONE, 'H'));
   var windowStartIso = new Date(now.getTime() - 60 * 60000).toISOString();
   // Quét trước 8 ngày (193h) để hỗ trợ đủ mốc nhắc 7 ngày & 3 ngày cho Thi cuối kỳ, Báo cáo, Thuyết trình
   var windowEndIso = new Date(now.getTime() + 193 * 3600000).toISOString();
@@ -693,7 +817,6 @@ function checkDeadlineReminders_(cfg) {
 
   for (var u = 0; u < userIds.length; u++) {
     var targetUserId = userIds[u];
-    var isOwner = targetUserId === cfg.supabaseUserId;
     var tasks = [];
     try {
       tasks = supabaseRequest_(
@@ -734,26 +857,16 @@ function checkDeadlineReminders_(cfg) {
 
       newlyTriggered.sort(function (a, b) { return a - b; });
       var urgentThreshold = newlyTriggered[0];
-      var countdownText = formatCountdownVN_(minutesLeft);
-      var meta = classifyReminderMetaGas_(task, countdownText);
+      var dueShort = Utilities.formatDate(dueDate, TIMEZONE, 'HH:mm dd/MM');
+      var copy = buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour, dueShort);
 
+      // Tắt hẳn gửi Email cho các mốc nhắc hạn (chỉ gửi Web Push thông minh để Gmail luôn sạch;
+      // Email chỉ dành riêng cho LMS có bài mới / đổi hạn nộp).
       notifyAllChannels_(cfg, {
         targetUserId: targetUserId,
-        skipEmail: !isOwner,
-        title: meta.title,
-        body: meta.cleanTitle + ' • ' + meta.timeLabel + ': ' + formatDateTimeVN_(dueDate),
-        htmlBody: isOwner
-          ? buildAlertEmailHtml_(
-              meta.heading,
-              meta.cleanTitle,
-              meta.courseDisplay,
-              dueDate,
-              0,
-              task.description || '',
-              task.source_url || cfg.appUrl,
-              cfg.appUrl
-            )
-          : '',
+        skipEmail: true,
+        title: copy.title,
+        body: copy.body,
         url: task.source_url || cfg.appUrl,
         tag: 'rem-' + task.id + '-' + urgentThreshold,
         requireInteraction: urgentThreshold <= 120,

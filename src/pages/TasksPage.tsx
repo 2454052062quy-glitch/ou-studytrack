@@ -169,7 +169,7 @@ export function TasksPage({
             Deadlines &amp; Công việc
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Tách riêng bài tập / ĐRL học tập và việc cá nhân — nhắc Email &amp; Push đầy đủ cho cả hai.
+            Tách riêng bài tập / ĐRL học tập và việc cá nhân — nhắc Push thông minh trên điện thoại &amp; máy tính.
           </p>
         </div>
 
@@ -414,7 +414,7 @@ export function TasksPage({
           </p>
           <p className="text-xs text-slate-500">
             {categoryTab === 'personal'
-              ? 'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân — vẫn có nhắc nhở Push & Email đúng hạn.'
+              ? 'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân — vẫn có nhắc nhở Push đúng hạn.'
               : 'Bạn có thể bấm "Thêm Công việc / ĐRL" hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.'}
           </p>
           {categoryTab === 'personal' && (

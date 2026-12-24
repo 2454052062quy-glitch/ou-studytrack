@@ -411,7 +411,7 @@ export function TaskModal({
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">
-              Mốc nhắc Push &amp; Email trước hạn
+              Mốc nhắc Push trên App trước hạn
             </label>
             <div className="flex flex-wrap gap-2">
               {REMINDER_CHOICES.map((mins) => {

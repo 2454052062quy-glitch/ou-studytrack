@@ -869,7 +869,7 @@ export function App() {
         sentReminders: [],
         deletedAt: null,
       });
-      showToast('Đã lưu sự kiện ĐRL & tạo nhắc săn slot (Email + Push)!');
+      showToast('Đã lưu sự kiện ĐRL & tạo lịch nhắc săn slot qua Push!');
     } else {
       showToast('Đã lưu hoạt động ĐRL!');
     }
@@ -902,7 +902,7 @@ export function App() {
       sentReminders: [],
       deletedAt: null,
     });
-    showToast('Đã tạo Task nhắc săn slot ĐRL qua Email & Push!');
+    showToast('Đã tạo lịch nhắc săn slot ĐRL qua Push trên App!');
     if (navigator.onLine) void syncWithCloud();
   };
 

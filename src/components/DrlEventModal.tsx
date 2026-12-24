@@ -247,7 +247,7 @@ export function DrlEventModal({
                 />
                 <Bell className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  Tự động tạo Task nhắc qua <strong>Email cá nhân &amp; Push Notification</strong> để kịp săn slot ĐRL
+                  Tự động tạo lịch nhắc qua <strong>Push Notification trên App</strong> để kịp săn slot ĐRL
                 </span>
               </label>
             </>

@@ -241,7 +241,7 @@ export function ExamImportModal({
                   className="mt-0.5 rounded accent-rose-600"
                 />
                 <span>
-                  Tự động tạo lịch nhắc Push &amp; Email (nhắc trước 7 ngày, 3 ngày, 24h &amp; 2h, hiện màu đỏ dịu trên Deadlines)
+                  Tự động tạo lịch nhắc Push trên App (nhắc trước 7 ngày, 3 ngày, 24h &amp; 2h, hiện màu đỏ dịu trên Deadlines)
                 </span>
               </label>
             </>
@@ -335,7 +335,7 @@ export function ExamImportModal({
                   onChange={(e) => setCreateTasks(e.target.checked)}
                   className="mt-0.5 rounded accent-rose-600"
                 />
-                <span>Tự tạo Task nhắc thi (Email &amp; Push trước 24h và 2h)</span>
+                <span>Tự tạo lịch nhắc thi qua Push App (trước 7 ngày, 3 ngày, 24h &amp; 2h)</span>
               </label>
             </form>
           )}

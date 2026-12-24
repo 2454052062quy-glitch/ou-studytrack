@@ -943,7 +943,7 @@ export function SettingsPage({
 
             <div className="pt-3 border-t border-slate-800 space-y-2">
               <div className="text-xs font-medium text-slate-300">
-                Các mốc nhắc mặc định trước deadline (Email cá nhân + Push)
+                Các mốc nhắc mặc định qua Push App (Email chỉ gửi khi LMS có bài mới / đổi hạn)
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {REMINDER_OPTIONS.map((mins) => {
