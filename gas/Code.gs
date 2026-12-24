@@ -430,6 +430,7 @@ function syncLmsToGcalAndSupabase_(cfg) {
   var created = 0;
   var updated = 0;
   var alerts = 0;
+  var pendingEmailAlerts = [];
   var nowIso = new Date().toISOString();
 
   for (var k = 0; k < events.length; k++) {
@@ -502,27 +503,26 @@ function syncLmsToGcalAndSupabase_(cfg) {
       });
       created++;
 
-      // Chỉ bắn cảnh báo ngay cho deadline chưa quá hạn
+      // Chỉ bắn cảnh báo ngay cho deadline chưa quá hạn (Push gửi riêng từng bài; Email gom 1 thư cuối lượt quét!)
       if (!isHistoricalPast) {
         alerts++;
         var cleanLmsSummary = String(ev.summary || '').replace(/\s+tới hạn$/i, '').trim() || ev.summary;
         var dueShortLms = Utilities.formatDate(dueDate, TIMEZONE, 'HH:mm dd/MM');
         notifyAllChannels_(cfg, {
+          skipEmail: true,
           title: ev.courseCode ? '📌 LMS mới • ' + ev.courseCode : '📌 LMS OU có bài mới',
           body: cleanLmsSummary + ' • Hạn: ' + dueShortLms,
-          htmlBody: buildAlertEmailHtml_(
-            'Deadline mới trên LMS OU',
-            cleanLmsSummary,
-            ev.courseCode,
-            dueDate,
-            0,
-            ev.description,
-            ev.url || cfg.appUrl,
-            cfg.appUrl
-          ),
           url: ev.url || cfg.appUrl,
           tag: 'lms-new-' + ev.uid,
           requireInteraction: true,
+        });
+        pendingEmailAlerts.push({
+          kind: 'new',
+          summary: cleanLmsSummary,
+          courseCode: ev.courseCode || '',
+          dueDate: dueDate,
+          description: ev.description || '',
+          url: ev.url || cfg.appUrl,
         });
       }
     } else {
@@ -553,21 +553,21 @@ function syncLmsToGcalAndSupabase_(cfg) {
             var cleanChangedSummary = String(ev.summary || '').replace(/\s+tới hạn$/i, '').trim() || ev.summary;
             var dueShortChanged = Utilities.formatDate(dueDate, TIMEZONE, 'HH:mm dd/MM');
             notifyAllChannels_(cfg, {
+              skipEmail: true,
               title: ev.courseCode ? '⚠️ Đổi hạn • ' + ev.courseCode : '⚠️ LMS OU đổi hạn',
               body: cleanChangedSummary + ' • Hạn mới: ' + dueShortChanged,
-              htmlBody: buildAlertEmailHtml_(
-                'Giảng viên vừa cập nhật hạn nộp trên LMS',
-                cleanChangedSummary,
-                ev.courseCode,
-                dueDate,
-                existingTask.progress || 0,
-                'Hạn cũ: ' + formatDateTimeVN_(new Date(prevDueMs)) + '\n' + (ev.description || ''),
-                ev.url || cfg.appUrl,
-                cfg.appUrl
-              ),
               url: ev.url || cfg.appUrl,
               tag: 'lms-changed-' + ev.uid,
               requireInteraction: true,
+            });
+            pendingEmailAlerts.push({
+              kind: 'changed',
+              summary: cleanChangedSummary,
+              courseCode: ev.courseCode || '',
+              dueDate: dueDate,
+              prevDueDate: new Date(prevDueMs),
+              description: ev.description || '',
+              url: ev.url || cfg.appUrl,
             });
           }
         }
@@ -575,7 +575,148 @@ function syncLmsToGcalAndSupabase_(cfg) {
     }
   }
 
+  // Gộp thành 1 Email tổng hợp duy nhất nếu cùng lượt quét có >= 2 bài LMS mới/đổi hạn
+  if (pendingEmailAlerts.length > 0) {
+    dispatchLmsBatchEmail_(cfg, pendingEmailAlerts);
+  }
+
   return { total: events.length, created: created, updated: updated, alerts: alerts };
+}
+
+function dispatchLmsBatchEmail_(cfg, items) {
+  if (!cfg.alertEmail || !items || items.length === 0) return false;
+
+  if (items.length === 1) {
+    var one = items[0];
+    var isChanged = one.kind === 'changed';
+    var subject = isChanged
+      ? (one.courseCode ? '⚠️ Đổi hạn • ' + one.courseCode : '⚠️ LMS OU đổi hạn')
+      : (one.courseCode ? '📌 LMS mới • ' + one.courseCode : '📌 LMS OU có bài mới');
+    var notes = isChanged && one.prevDueDate
+      ? 'Hạn cũ: ' + formatDateTimeVN_(one.prevDueDate) + (one.description ? '\n' + one.description : '')
+      : one.description;
+    var plainBody = one.summary + ' • ' + (isChanged ? 'Hạn mới: ' : 'Hạn: ') + formatDateTimeVN_(one.dueDate);
+    var htmlBody = buildAlertEmailHtml_(
+      isChanged ? 'Giảng viên vừa cập nhật hạn nộp trên LMS' : 'Deadline mới trên LMS OU',
+      one.summary,
+      one.courseCode,
+      one.dueDate,
+      0,
+      notes,
+      one.url || cfg.appUrl,
+      cfg.appUrl
+    );
+    try {
+      MailApp.sendEmail({
+        to: cfg.alertEmail,
+        subject: subject,
+        body: plainBody + (one.url ? '\n\nMở nhanh: ' + one.url : ''),
+        htmlBody: htmlBody,
+        name: 'OUMate',
+      });
+      return true;
+    } catch (err) {
+      Logger.log('MailApp single LMS error: ' + err.message);
+      return false;
+    }
+  }
+
+  // >= 2 bài trong cùng 1 lượt quét -> gom gọn vào 1 Email tổng hợp duy nhất!
+  var newCount = 0;
+  var changedCount = 0;
+  var courseSet = {};
+  var uniqueCourses = [];
+  var plainLines = [];
+
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (it.kind === 'changed') changedCount++;
+    else newCount++;
+    if (it.courseCode && !courseSet[it.courseCode]) {
+      courseSet[it.courseCode] = true;
+      uniqueCourses.push(it.courseCode);
+    }
+    var tagPrefix = it.kind === 'changed' ? '[ĐỔI HẠN]' : '[MỚI]';
+    var cPrefix = it.courseCode ? '[' + it.courseCode + '] ' : '';
+    plainLines.push(
+      (i + 1) + '. ' + tagPrefix + ' ' + cPrefix + it.summary + ' — Hạn: ' + formatDateTimeVN_(it.dueDate)
+    );
+  }
+
+  var courseLabel = uniqueCourses.length === 1 ? ' (' + uniqueCourses[0] + ')' : '';
+  var batchSubject =
+    changedCount === 0
+      ? '📌 ' + newCount + ' bài LMS mới' + courseLabel
+      : newCount === 0
+        ? '⚠️ ' + changedCount + ' bài LMS đổi hạn' + courseLabel
+        : '📌 LMS OU: ' + newCount + ' mới, ' + changedCount + ' đổi hạn' + courseLabel;
+
+  var batchHtml = buildLmsBatchEmailHtml_(items, batchSubject, cfg.appUrl);
+  try {
+    MailApp.sendEmail({
+      to: cfg.alertEmail,
+      subject: batchSubject,
+      body: plainLines.join('\n') + (cfg.appUrl ? '\n\nMở OUMate: ' + cfg.appUrl : ''),
+      htmlBody: batchHtml,
+      name: 'OUMate',
+    });
+    return true;
+  } catch (err) {
+    Logger.log('MailApp batch LMS error: ' + err.message);
+    return false;
+  }
+}
+
+function buildLmsBatchEmailHtml_(items, heading, appUrl) {
+  var rowsHtml = '';
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var isChanged = it.kind === 'changed';
+    var badgeBg = isChanged ? '#fef3c7' : '#e0f2fe';
+    var badgeFg = isChanged ? '#92400e' : '#0369a1';
+    var badgeText = isChanged ? 'ĐỔI HẠN' : 'MỚI';
+    var prevNote =
+      isChanged && it.prevDueDate
+        ? '<div style="font-size:12px;color:#b45309;margin-top:2px;">Hạn cũ: ' +
+          escapeHtml_(formatDateTimeVN_(it.prevDueDate)) +
+          '</div>'
+        : '';
+    var openLink = it.url
+      ? '<div style="margin-top:6px;"><a href="' +
+        escapeHtml_(it.url) +
+        '" style="font-size:12px;font-weight:600;color:#0284c7;text-decoration:none;">Mở bài trên LMS →</a></div>'
+      : '';
+
+    rowsHtml +=
+      '<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:10px;">' +
+      '<div style="margin-bottom:6px;">' +
+      '<span style="display:inline-block;padding:2px 7px;background:' + badgeBg + ';color:' + badgeFg + ';border-radius:6px;font-size:11px;font-weight:700;margin-right:6px;">' + badgeText + '</span>' +
+      (it.courseCode
+        ? '<span style="display:inline-block;padding:2px 7px;background:#f1f5f9;color:#334155;border-radius:6px;font-size:11px;font-weight:700;font-family:monospace;">' +
+          escapeHtml_(it.courseCode) +
+          '</span>'
+        : '') +
+      '</div>' +
+      '<div style="font-size:14px;font-weight:700;color:#0f172a;line-height:1.4;">' + escapeHtml_(it.summary) + '</div>' +
+      '<div style="font-size:13px;color:#334155;margin-top:4px;"><strong>⏰ ' + (isChanged ? 'Hạn mới:' : 'Hạn chót:') + '</strong> ' + escapeHtml_(formatDateTimeVN_(it.dueDate)) + '</div>' +
+      prevNote +
+      openLink +
+      '</div>';
+  }
+
+  return (
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
+    '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;letter-spacing:0.05em;">OUMate • Tổng hợp cập nhật LMS OU</div>' +
+    '<h2 style="margin:8px 0 14px;color:#0f172a;font-size:18px;">' + escapeHtml_(heading) + '</h2>' +
+    rowsHtml +
+    (appUrl
+      ? '<div style="margin-top:14px;"><a href="' +
+        escapeHtml_(appUrl) +
+        '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OUMate xem tất cả</a></div>'
+      : '') +
+    '<p style="margin-top:14px;font-size:11px;color:#94a3b8;">Các bài mới trong cùng lượt quét được gộp chung 1 thư cho gọn hộp thư; thông báo đẩy Push vẫn báo riêng từng bài trên điện thoại.</p>' +
+    '</div>'
+  );
 }
 
 // ============================================================================

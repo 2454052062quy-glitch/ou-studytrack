@@ -12,8 +12,10 @@ interface GasContext {
     dueShort: string,
   ) => { kind: string; title: string; body: string };
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
+  dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
   supabaseRequest_: (...args: unknown[]) => unknown;
   notifyAllChannels_: (cfg: unknown, msg: Record<string, unknown>) => void;
+  MailApp?: { sendEmail: (opts: Record<string, unknown>) => void };
   Utilities: { formatDate: (d: Date, tz: string, fmt: string) => string };
   Logger: { log: (...args: unknown[]) => void };
 }
@@ -175,5 +177,56 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(dispatched).toHaveLength(2);
     expect(dispatched.every((m) => m.skipEmail === true)).toBe(true);
     expect(dispatched.map((m) => m.targetUserId)).toEqual(['owner-1', 'friend-2']);
+  });
+
+  it('merges >= 2 new/updated LMS items in the same sync run into 1 single digest email', () => {
+    const sentEmails: Record<string, unknown>[] = [];
+    const gas = loadGasSandbox({
+      MailApp: {
+        sendEmail: (opts: Record<string, unknown>) => {
+          sentEmails.push(opts);
+        },
+      },
+    });
+
+    const cfg = {
+      alertEmail: 'owner@example.com',
+      appUrl: 'https://ou-studytrack.vercel.app',
+    };
+
+    // 3 new LMS items from GLAW1315 -> exactly 1 digest email containing all 3 items!
+    const ok = gas.dispatchLmsBatchEmail_(cfg, [
+      {
+        kind: 'new',
+        summary: 'Ôn tập lý luận về Nhà nước',
+        courseCode: 'GLAW1315',
+        dueDate: new Date('2026-12-31T00:00:00+07:00'),
+        description: '',
+        url: 'https://lms.ou.edu.vn/261/mod/forum/view.php?id=1',
+      },
+      {
+        kind: 'new',
+        summary: 'Ôn tập lý luận về Pháp luật',
+        courseCode: 'GLAW1315',
+        dueDate: new Date('2026-12-31T00:00:00+07:00'),
+        description: '',
+        url: 'https://lms.ou.edu.vn/261/mod/forum/view.php?id=2',
+      },
+      {
+        kind: 'new',
+        summary: 'Thảo luận Bộ luật Dân sự',
+        courseCode: 'GLAW1315',
+        dueDate: new Date('2026-12-31T00:00:00+07:00'),
+        description: '',
+        url: 'https://lms.ou.edu.vn/261/mod/forum/view.php?id=3',
+      },
+    ]);
+
+    expect(ok).toBe(true);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].subject).toBe('📌 3 bài LMS mới (GLAW1315)');
+    expect(String(sentEmails[0].htmlBody)).toContain('Ôn tập lý luận về Nhà nước');
+    expect(String(sentEmails[0].htmlBody)).toContain('Ôn tập lý luận về Pháp luật');
+    expect(String(sentEmails[0].htmlBody)).toContain('Thảo luận Bộ luật Dân sự');
   });
 });
