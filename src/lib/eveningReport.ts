@@ -191,7 +191,7 @@ export function buildEveningReport(
   } else if (tomorrowClasses.length > 0) {
     pushTitle = `🌙 ${tomorrowWeekdayLabel}: ${tomorrowClasses.length} buổi học`;
   } else {
-    pushTitle = `🌙 ${tomorrowWeekdayLabel}: trống lịch học`;
+    pushTitle = `🌙 ${tomorrowWeekdayLabel}: Trống lịch học`;
   }
 
   const bodyLines: string[] = [];

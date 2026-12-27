@@ -102,7 +102,7 @@ export async function subscribeWebPush(): Promise<{ ok: boolean; message: string
     if (permission !== 'granted') {
       return {
         ok: false,
-        message: 'Bạn đã từ chối quyền thông báo. Hãy bật lại trong Cài đặt trình duyệt / iOS.',
+        message: 'Bạn đã từ chối quyền Thông báo. Hãy bật lại trong Cài đặt trình duyệt / iOS.',
       };
     }
 
@@ -196,7 +196,7 @@ export async function sendTestPushNotification(customPayload?: {
     }
     return {
       ok: true,
-      message: data.message || 'Đã gửi thông báo thử nghiệm tới các thiết bị đã đăng ký!',
+      message: data.message || 'Đã gửi Thông báo thử nghiệm tới các thiết bị đã đăng ký!',
     };
   } catch (err) {
     return {

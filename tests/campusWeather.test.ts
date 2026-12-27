@@ -90,6 +90,7 @@ describe('campusWeather (Campus Coordinates, Open-Meteo Forecast & Commute Advis
         (a) => a.kind === 'commute' && a.severity === 'alert' && a.title.includes('Mưa trùng giờ cao điểm'),
       ),
     ).toBe(true);
+    expect(insight.tomorrowSummary).toContain(': Có khả năng mưa');
     expect(insight.tomorrowSummary).toContain('áo mưa');
   });
 

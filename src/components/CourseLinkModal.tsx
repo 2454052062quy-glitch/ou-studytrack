@@ -33,7 +33,7 @@ export function CourseLinkModal({
           return;
         }
       } catch {
-        setError('Đường dẫn chưa đúng định dạng URL (vd: https://meet.google.com/xxx-xxxx-xxx)');
+        setError('Đường dẫn chưa đúng định dạng URL (VD: https://meet.google.com/xxx-xxxx-xxx)');
         return;
       }
     }

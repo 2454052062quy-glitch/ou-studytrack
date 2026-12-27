@@ -705,7 +705,7 @@ export function SchedulePage({
               <div className="text-base font-bold text-white">Chưa có dữ liệu lịch thi</div>
               <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
                 Xuất file Excel từ <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
-                <strong>Xem lịch thi</strong> → <strong>Xuất Excel</strong> rồi nạp lên đây. OUMate sẽ tự đếm ngược ngày thi trên Trang chủ, Chuông thông báo &amp; tạo nhắc Push/Email trước giờ thi!
+                <strong>Xem lịch thi</strong> → <strong>Xuất Excel</strong> rồi nạp lên đây. OUMate sẽ tự đếm ngược ngày thi trên Trang chủ, Chuông Thông báo &amp; tạo nhắc Push/Email trước giờ thi!
               </p>
               <button
                 type="button"

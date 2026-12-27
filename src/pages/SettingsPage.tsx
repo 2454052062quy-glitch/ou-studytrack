@@ -190,7 +190,7 @@ export function SettingsPage({
     } else {
       setInstallMsg(
         isAndroid
-          ? 'Trên Android: bấm biểu tượng ⋮ (Menu góc trên trình duyệt) → chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".'
+          ? 'Trên Android: Bấm biểu tượng ⋮ (Menu góc trên trình duyệt) → chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".'
           : 'Bấm Chia sẻ / Menu trình duyệt → Thêm vào màn hình chính.',
       );
     }
@@ -1584,7 +1584,7 @@ export function SettingsPage({
               </div>
 
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Android: menu <strong>⋮ → Cài đặt ứng dụng</strong>. iPhone: <strong>Chia sẻ → Thêm vào MH chính</strong>. Làm mới bản cập nhật không làm mất dữ liệu.
+                Android: Menu <strong>⋮ → Cài đặt ứng dụng</strong>. iPhone: <strong>Chia sẻ → Thêm vào MH chính</strong>. Làm mới bản cập nhật không làm mất dữ liệu.
               </p>
 
               {installMsg && <p className="text-xs text-emerald-300">{installMsg}</p>}

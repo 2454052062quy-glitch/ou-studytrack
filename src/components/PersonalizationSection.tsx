@@ -284,7 +284,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     try {
       const name = cfg.companionName || 'OUMate';
       const res = await sendTestPushNotification({
-        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OUMate — Thử nghiệm thông báo',
+        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OUMate — Thử nghiệm Thông báo',
         body: cfg.remindQuote,
         url: '/',
         tag,
@@ -308,7 +308,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       setStatusMsg({
         ok: res.ok,
         text: res.ok
-          ? `${res.message} (Âm thanh đã phát ngay sau khi thông báo được đẩy lên; lưu ý trên iOS/macOS âm báo ngoài màn hình khóa vẫn dùng chuông mặc định của hệ thống.)`
+          ? `${res.message} (Âm thanh đã phát ngay sau khi Thông báo được đẩy lên; lưu ý trên iOS/macOS âm báo ngoài màn hình khóa vẫn dùng chuông mặc định của hệ thống.)`
           : res.message,
       });
     } finally {
@@ -736,19 +736,19 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                   onChange={(e) => updateCfg({ personalizePush: e.target.checked })}
                   className="rounded accent-sky-600"
                 />
-                Gắn tên nhân vật &amp; ảnh vào thanh thông báo Push (khi bật)
+                Gắn tên nhân vật &amp; ảnh vào thanh Thông báo Push (khi bật)
               </label>
 
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Link ảnh hiện trên thanh thông báo Android / Chrome (tùy chọn, https://...)
+                  Link ảnh hiện trên thanh Thông báo Android / Chrome (tùy chọn, https://...)
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="url"
                     value={cfg.notificationImageUrl}
                     onChange={(e) => updateCfg({ notificationImageUrl: e.target.value })}
-                    placeholder="https://... (dán link ảnh trực tiếp để hiện khi kéo thanh thông báo)"
+                    placeholder="https://... (dán link ảnh trực tiếp để hiện khi kéo thanh Thông báo)"
                     className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500"
                   />
                   {hasSignedInUser && (
@@ -764,8 +764,8 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                   )}
                 </div>
                 <p className="text-[10.5px] text-slate-500 mt-1.5 leading-relaxed">
-                  • <strong>Android:</strong> hiện ảnh lớn trên thanh thông báo; muốn kêu đúng file voice <code>.mp3</code> khi khóa màn hình, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> rồi chọn file <code>.mp3</code> trong máy.
-                  <br />• <strong>iPhone:</strong> do giới hạn iOS Web Push không đổi được icon/chuông ngoài màn hình khóa, app sẽ giữ tên nhân vật trên tiêu đề và phát voice ngay khi bạn thao tác trong app.
+                  • <strong>Android:</strong> Hiện ảnh lớn trên thanh Thông báo; muốn kêu đúng file voice <code>.mp3</code> khi khóa màn hình, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> rồi chọn file <code>.mp3</code> trong máy.
+                  <br />• <strong>iPhone:</strong> Do giới hạn iOS Web Push không đổi được icon/chuông ngoài màn hình khóa, app sẽ giữ tên nhân vật trên tiêu đề và phát voice ngay khi bạn thao tác trong app.
                 </p>
               </div>
             </div>

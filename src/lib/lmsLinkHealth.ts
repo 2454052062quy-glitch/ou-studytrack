@@ -184,7 +184,7 @@ export function evaluateLmsLinkHealth(params: {
       daysLeft,
       urlSemesterShort,
       activeSemesterShort,
-      badge: `Sắp hết hạn • còn ${daysLeft} ngày`,
+      badge: `Sắp hết hạn • Còn ${daysLeft} ngày`,
       title: `Link lịch LMS OU sắp hết hạn (còn ${daysLeft} ngày)`,
       detail: `Link LMS đã lưu được ${daysUsed}/${maxDays} ngày. Bạn nhớ vào LMS OU copy cập nhật lại URL lịch mới trong Cài đặt → Cloud Sync & LMS OU kẻo bị gián đoạn nhắc bài nhé!`,
     };

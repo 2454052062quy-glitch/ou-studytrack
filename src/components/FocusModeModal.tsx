@@ -866,7 +866,7 @@ export function FocusModeModal({
 
         {/* Helpful OS Lock Tip */}
         <p className="text-[10.5px] text-slate-500 text-center leading-relaxed">
-          Mẹo khóa cứng cả nút Home ngoài trình duyệt: trên <strong>iPhone</strong> bật <em>Cài đặt → Trợ năng → Truy cập được hướng dẫn</em>; trên <strong>Android</strong> bật <em>Ghim ứng dụng (App Pinning)</em>.
+          Mẹo khóa cứng cả nút Home ngoài trình duyệt: Trên <strong>iPhone</strong> bật <em>Cài đặt → Trợ năng → Truy cập được hướng dẫn</em>; trên <strong>Android</strong> bật <em>Ghim ứng dụng (App Pinning)</em>.
         </p>
       </div>
     </div>,

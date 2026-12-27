@@ -120,7 +120,7 @@ export function NotificationCenterModal({
               className="text-sm sm:text-base font-bold text-white whitespace-nowrap"
             >
               <span className="sm:hidden">Thông báo</span>
-              <span className="hidden sm:inline">Trung tâm thông báo</span>
+              <span className="hidden sm:inline">Trung tâm Thông báo</span>
             </h2>
             {unreadCount > 0 && (
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40 shrink-0 whitespace-nowrap">
@@ -142,7 +142,7 @@ export function NotificationCenterModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Đóng thông báo"
+              aria-label="Đóng Thông báo"
               className="min-w-[40px] min-h-[40px] sm:min-w-[34px] sm:min-h-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
             >
               <X className="w-4 h-4" />

@@ -230,8 +230,8 @@ export function Layout({
           <button
             type="button"
             onClick={onOpenNotifications}
-            title="Trung tâm thông báo (Deadline, Lịch học & Thời tiết)"
-            aria-label="Mở trung tâm thông báo"
+            title="Trung tâm Thông báo (Deadline, Lịch học & Thời tiết)"
+            aria-label="Mở Trung tâm Thông báo"
             className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium bg-slate-950/70 hover:bg-slate-800/70 text-slate-200 border border-slate-800 transition cursor-pointer"
           >
             <span className="flex items-center gap-3">
@@ -370,7 +370,7 @@ export function Layout({
             <button
               type="button"
               onClick={onOpenNotifications}
-              aria-label="Mở trung tâm thông báo"
+              aria-label="Mở Trung tâm Thông báo"
               className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
             >
               <Bell className="w-4 h-4 text-sky-400" />

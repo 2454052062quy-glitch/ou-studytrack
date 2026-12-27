@@ -227,7 +227,7 @@ export function SessionMarkerModal({
                     Tự tạo Task nhắc Deadline (Push + Email)
                   </strong>
                   <span className="block text-[11px] text-slate-400 mt-0.5">
-                    Đồng bộ vào mục Tasks &amp; Chuông thông báo đúng giờ bắt đầu tiết này để không bị quên.
+                    Đồng bộ vào mục Tasks &amp; Chuông Thông báo đúng giờ bắt đầu tiết này để không bị quên.
                   </span>
                 </span>
               </label>

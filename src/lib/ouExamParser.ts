@@ -260,7 +260,7 @@ export function parseOuExamRows(rows: unknown[][]): ParsedExamResult {
 
     const dateCand = extractDateCandidate(row[col.date]);
     if (!dateCand) {
-      warnings.push(`Bỏ qua dòng ${r + 1} (${courseCode}): không đọc được ngày thi.`);
+      warnings.push(`Bỏ qua dòng ${r + 1} (${courseCode}): Không đọc được ngày thi.`);
       continue;
     }
 

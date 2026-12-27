@@ -136,10 +136,10 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                 <div className="font-bold text-white text-sm flex items-center gap-1.5">
                   <Bell className="w-4 h-4 text-sky-400 shrink-0" />
-                  Chuông thông báo, Thời tiết cơ sở &amp; Kẹt xe 2 chiều
+                  Chuông Thông báo, Thời tiết cơ sở &amp; Kẹt xe 2 chiều
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>Chuông thông báo (🔔):</strong> Góc trên màn hình tổng hợp tập trung mọi deadline gấp, lịch thi sắp tới, tiết học sắp diễn ra và cảnh báo thời tiết.</li>
+                  <li><strong>Chuông Thông báo (🔔):</strong> Góc trên màn hình tổng hợp tập trung mọi deadline gấp, lịch thi sắp tới, tiết học sắp diễn ra và cảnh báo thời tiết.</li>
                   <li><strong>Thẻ Thời tiết &amp; Kẹt xe 2 chiều:</strong> Tự bắt đúng cơ sở OU bạn có lịch học trong ngày. Bấm <strong>Tới trường / Đường về</strong> để mở trực tiếp lớp Kẹt xe Google Maps, bấm nút <code>⇄</code> để đảo chiều đi/về.</li>
                   <li>Bấm mũi tên mở rộng <code>▾</code> trên thẻ thời tiết để xem dự báo 6 giờ tới và lưu <strong>Khu vực nhà / phòng trọ</strong> (lưu riêng trên máy, không tải lên máy chủ) giúp tự đổi sang chỉ đường chiều về khi sắp tan học.</li>
                 </ul>
@@ -227,7 +227,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Vào <code>tienichsv.ou.edu.vn</code> → <strong>Xem điểm</strong> → bấm <strong>Xuất Excel</strong> để tải file <code>Diem.xlsx</code>.</li>
                   <li>Mở tab <strong>Bảng điểm &amp; GPA</strong> → bấm <strong>Import Bảng điểm .xlsx</strong>. App tự lọc môn điều kiện/miễn học (GDTC, GDQP, BHYT...) đúng quy chế OU và vẽ biểu đồ xu hướng GPA từng học kỳ.</li>
-                  <li>Chuyển sang tab con <strong>Giả lập điểm</strong>: chọn tỷ lệ điểm quá trình – cuối kỳ (<code>50-50</code>, <code>40-60</code>, <code>30-70</code>, <code>20-80</code> hoặc tự nhập), nhập điểm quá trình → hệ thống tính ngay điểm thi cuối kỳ cần đạt cho từng mức <code>B / B+ / A / A+</code> và cập nhật GPA tích lũy dự kiến.</li>
+                  <li>Chuyển sang tab con <strong>Giả lập điểm</strong>: Chọn tỷ lệ điểm quá trình – cuối kỳ (<code>50-50</code>, <code>40-60</code>, <code>30-70</code>, <code>20-80</code> hoặc tự nhập), nhập điểm quá trình → hệ thống tính ngay điểm thi cuối kỳ cần đạt cho từng mức <code>B / B+ / A / A+</code> và cập nhật GPA tích lũy dự kiến.</li>
                 </ol>
               </div>
             </div>
@@ -240,7 +240,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Đăng nhập <code>renluyensv.ou.edu.vn</code> → chọn học kỳ muốn xem → vào <strong>Xem kết quả rèn luyện</strong> → bấm <strong>In</strong> → chọn <strong>Lưu dưới dạng PDF</strong>.</li>
                   <li>Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> → chọn đúng học kỳ (ví dụ <code>HK3 25–26</code> hay <code>HK1 26–27</code>) rồi thả file PDF vào.</li>
-                  <li>Hệ thống tự áp đúng quy chế: kỳ <code>≤ 253</code> áp khung cũ (<code>20/25/20/25/10</code>, Khá từ 65đ); từ <code>HK1 26–27 (261+)</code> áp khung mới <strong>Thông tư 40/2026</strong> (<code>25/20/20/15/20</code>, Khá từ 70đ).</li>
+                  <li>Hệ thống tự áp đúng quy chế: Kỳ <code>≤ 253</code> áp khung cũ (<code>20/25/20/25/10</code>, Khá từ 65đ); từ <code>HK1 26–27 (261+)</code> áp khung mới <strong>Thông tư 40/2026</strong> (<code>25/20/20/15/20</code>, Khá từ 70đ).</li>
                   <li>Bấm <strong>+ Thêm sự kiện</strong> để lưu các hoạt động ĐRL sắp mở đăng ký từ Facebook Đoàn–Hội và tạo Task nhắc săn slot trước giờ mở.</li>
                 </ol>
               </div>
@@ -255,8 +255,8 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   1. Cài đặt dạng App trên điện thoại
                 </div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>Android (Chrome / Edge / Samsung Internet):</strong> bấm nút <strong>Cài App</strong> trên thanh đầu trang (hoặc menu <code>⋮ → Cài đặt ứng dụng</code>). Hỗ trợ vuốt Back, nhấn giữ biểu tượng mở nhanh 4 tab và bật Push Notification ngay.</li>
-                  <li><strong>iPhone (Safari):</strong> bấm biểu tượng <strong>Chia sẻ (Share)</strong> ở giữa thanh dưới → chọn <strong>Thêm vào màn hình chính (Add to Home Screen)</strong> → mở app từ biểu tượng mới để bật Push Notification.</li>
+                  <li><strong>Android (Chrome / Edge / Samsung Internet):</strong> Bấm nút <strong>Cài App</strong> trên thanh đầu trang (hoặc menu <code>⋮ → Cài đặt ứng dụng</code>). Hỗ trợ vuốt Back, nhấn giữ biểu tượng mở nhanh 4 tab và bật Push Notification ngay.</li>
+                  <li><strong>iPhone (Safari):</strong> Bấm biểu tượng <strong>Chia sẻ (Share)</strong> ở giữa thanh dưới → chọn <strong>Thêm vào màn hình chính (Add to Home Screen)</strong> → mở app từ biểu tượng mới để bật Push Notification.</li>
                 </ul>
               </div>
 
@@ -302,7 +302,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                   <li>Mở mục <strong>Cá nhân hóa &amp; Voice</strong> trong Cài đặt. Mọi ảnh và file âm thanh chỉ lưu riêng trên máy này.</li>
                   <li>Khi chọn ảnh <strong>Avatar</strong>, khung cắt ảnh tự mở cho phép kéo căn mặt và phóng to/thu nhỏ; bấm <strong>Chỉnh khung</strong> bất cứ lúc nào để căn lại.</li>
                   <li>Tải lên file <code>.mp3</code> / <code>.m4a</code> / <code>.wav</code> (≤ 5MB) để phát khi bấm <strong>Nghe voice</strong>, lúc tick <strong>Hoàn thành Task</strong> hoặc khi xong phiên <strong>Pomodoro</strong>.</li>
-                  <li><strong>Âm báo trên màn hình khóa:</strong> trình duyệt không cho Web App phát <code>.mp3</code> chạy ngầm khi khóa máy. Riêng trên <strong>Android</strong>, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> để chọn thẳng file <code>.mp3</code> trong máy làm nhạc chuông riêng cho app!</li>
+                  <li><strong>Âm báo trên màn hình khóa:</strong> Trình duyệt không cho Web App phát <code>.mp3</code> chạy ngầm khi khóa máy. Riêng trên <strong>Android</strong>, vào <em>Cài đặt điện thoại → Ứng dụng → OUMate → Thông báo → Âm thanh</em> để chọn thẳng file <code>.mp3</code> trong máy làm nhạc chuông riêng cho app!</li>
                 </ul>
               </div>
             </div>

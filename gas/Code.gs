@@ -98,7 +98,7 @@ function runScheduledSync() {
   try {
     var eveningStats = checkEveningBriefing_(cfg, false);
     if (eveningStats.sent) {
-      summaryParts.push('Báo cáo tối: đã gửi');
+      summaryParts.push('Báo cáo tối: Đã gửi');
       detailLines.push(eveningStats.summary);
     }
   } catch (err) {
@@ -734,7 +734,7 @@ function buildLmsBatchEmailHtml_(items, heading, appUrl) {
         escapeHtml_(appUrl) +
         '" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;text-decoration:none;border-radius:10px;font-size:13px;font-weight:600;">Mở OUMate xem tất cả</a></div>'
       : '') +
-    '<p style="margin-top:14px;font-size:11px;color:#94a3b8;">Các bài mới trong cùng lượt quét được gộp chung 1 thư cho gọn hộp thư; thông báo đẩy Push vẫn báo riêng từng bài trên điện thoại.</p>' +
+    '<p style="margin-top:14px;font-size:11px;color:#94a3b8;">Các bài mới trong cùng lượt quét được gộp chung 1 thư cho gọn hộp thư; Thông báo đẩy Push vẫn báo riêng từng bài trên điện thoại.</p>' +
     '</div>'
   );
 }
@@ -1698,7 +1698,7 @@ function resyncTkbToGoogleCalendar() {
       (remainCount > 0
         ? ' Còn ' +
           remainCount +
-          ' buổi đang chờ: hệ thống sẽ tự đẩy nốt sau mỗi 10 phút (hoặc đợi 1 phút rồi chọn chạy hàm `runScheduledSync` để đẩy ngay).'
+          ' buổi đang chờ: Hệ thống sẽ tự đẩy nốt sau mỗi 10 phút (hoặc đợi 1 phút rồi chọn chạy hàm `runScheduledSync` để đẩy ngay).'
         : ' Đã đồng bộ đủ 100% buổi học!')
   );
 }
@@ -1995,7 +1995,7 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
   } else if (tomorrowClasses.length > 0) {
     title = '🌙 ' + tomorrowWeekday + ': ' + tomorrowClasses.length + ' buổi học';
   } else {
-    title = '🌙 ' + tomorrowWeekday + ': trống lịch học';
+    title = '🌙 ' + tomorrowWeekday + ': Trống lịch học';
   }
 
   var lines = [];
@@ -2276,14 +2276,14 @@ function buildTomorrowWeatherSummaryGas_(meteo, campusShortName, tomorrowYmd) {
   }
   if (found === 0) return '';
 
-  var tip = 'thời tiết dễ chịu.';
+  var tip = 'Thời tiết dễ chịu.';
   if (peakPrecip >= 0.8 || (peakRainProb >= 65 && peakPrecip >= 0.2)) {
     var hh = (peakRainHour < 10 ? '0' : '') + peakRainHour + ':00';
-    tip = 'có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ' — nhớ để sẵn áo mưa!';
+    tip = 'Có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ' — nhớ để sẵn áo mưa!';
   } else if (maxUv >= 9 || maxT >= 36) {
-    tip = 'nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
+    tip = 'Nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
   } else if (minT <= 23) {
-    tip = 'sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
+    tip = 'Sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
   }
   return campusShortName + ' (' + Math.round(minT) + '–' + Math.round(maxT) + '°C): ' + tip;
 }

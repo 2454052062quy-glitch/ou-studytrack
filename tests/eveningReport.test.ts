@@ -122,7 +122,7 @@ describe('eveningReport (Daily Evening Briefing Builder)', () => {
     const report = buildEveningReport([], [], baseNow);
     expect(report.doneToday).toHaveLength(0);
     expect(report.tomorrowClasses).toHaveLength(0);
-    expect(report.pushTitle).toContain('trống lịch học');
+    expect(report.pushTitle).toContain('Trống lịch học');
     expect(report.pushBody).not.toContain('Hôm nay đã xong');
     expect(report.pushBody).toContain('Không có tiết học');
   });

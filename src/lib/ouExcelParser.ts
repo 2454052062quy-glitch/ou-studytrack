@@ -271,7 +271,7 @@ export function parseOuScheduleRows(
         courseCode: courseCode || '(Trống)',
         courseName: courseName || '(Không tên)',
         reason: courseCode.startsWith('_')
-          ? 'Khoản mục không phải môn học (vd: BHYT)'
+          ? 'Khoản mục không phải môn học (VD: BHYT)'
           : 'Không có lịch học (Thứ / Tiết / Thời gian trống)',
       });
       continue;

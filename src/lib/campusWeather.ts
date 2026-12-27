@@ -689,13 +689,13 @@ export function analyzeCampusWeatherAndCommute(params: {
     )[0];
     const peakTomUv = Math.max(...tomorrowDayHours.map((p) => p.uvIndex));
 
-    let tip = 'thời tiết dễ chịu.';
+    let tip = 'Thời tiết dễ chịu.';
     if (peakTomRain) {
-      tip = `có khả năng mưa ${peakTomRain.rainProb}% lúc ${formatHourLabel(peakTomRain.hour)} — nhớ để sẵn áo mưa${tomorrowInPerson.length > 0 ? ' trong balo' : ''}!`;
+      tip = `Có khả năng mưa ${peakTomRain.rainProb}% lúc ${formatHourLabel(peakTomRain.hour)} — nhớ để sẵn áo mưa${tomorrowInPerson.length > 0 ? ' trong balo' : ''}!`;
     } else if (peakTomUv >= 9 || maxT >= 36) {
-      tip = 'nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
+      tip = 'Nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
     } else if (minT <= 23) {
-      tip = 'sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
+      tip = 'Sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
     }
     tomorrowSummary = `${campus.shortName} (${minT}–${maxT}°C): ${tip}`;
   }
