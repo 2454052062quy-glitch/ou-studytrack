@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Building2,
   Calculator,
   CalendarClock,
@@ -15,11 +16,14 @@ import {
   Flag,
   GraduationCap,
   Link2,
+  LogIn,
   Moon,
   Plus,
   Sparkles,
   Timer,
+  UserPlus,
   Wifi,
+  X,
 } from 'lucide-react';
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
@@ -60,6 +64,8 @@ interface DashboardPageProps {
   semesterKey: string;
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
+  isLoggedIn: boolean;
+  hasGrades: boolean;
   activeCampus: CampusLocation;
   homeAddress: string;
   onSaveHomeAddress: (address: string) => void;
@@ -69,6 +75,9 @@ interface DashboardPageProps {
   onAddTask: (defaultCategory?: TaskCategory) => void;
   onOpenFocus: (task?: TaskItem | null) => void;
   onOpenImport: () => void;
+  onOpenTranscriptImport: () => void;
+  onOpenAuth: (mode: 'login' | 'signup') => void;
+  onOpenGuide: () => void;
   onGoSchedule: () => void;
   onGoTasks: () => void;
   onGoGradeSimulator: () => void;
@@ -77,6 +86,17 @@ interface DashboardPageProps {
   onTaskProgressChange: (id: string, progress: number) => void;
   onEditTask: (task: TaskItem) => void;
   onDeleteTask: (id: string) => void;
+}
+
+const ONBOARDING_DISMISS_KEY = 'ou-track-onboarding-dismissed-v1';
+
+function isOnboardingDismissed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(ONBOARDING_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function DashboardPage({
@@ -88,6 +108,8 @@ export function DashboardPage({
   semesterKey,
   courseLinks,
   lastSyncedAt,
+  isLoggedIn,
+  hasGrades,
   activeCampus,
   homeAddress,
   onSaveHomeAddress,
@@ -97,6 +119,9 @@ export function DashboardPage({
   onAddTask,
   onOpenFocus,
   onOpenImport,
+  onOpenTranscriptImport,
+  onOpenAuth,
+  onOpenGuide,
   onGoSchedule,
   onGoTasks,
   onGoGradeSimulator,
@@ -109,6 +134,20 @@ export function DashboardPage({
   const [showFinishedToday, setShowFinishedToday] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | TaskCategory>('all');
   const [showEveningBriefing, setShowEveningBriefing] = useState(() => now.getHours() >= 18);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() =>
+    isOnboardingDismissed(),
+  );
+  const hasAnySessions = sessions.some((s) => !s.deletedAt);
+  const showOnboardingCard = !onboardingDismissed && (!isLoggedIn || !hasAnySessions);
+
+  const handleDismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISS_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
   const shortSem = semesterKey.length === 5 ? semesterKey.slice(2) : semesterKey || '261';
   const defaultLmsUrl = `https://lms.ou.edu.vn/${shortSem}/`;
   const todayKey = toLocalDateKey(now);
@@ -483,6 +522,131 @@ export function DashboardPage({
         allClassesFinished={todayState.allFinished}
         doneTodayCount={eveningReport.doneToday.length}
       />
+
+      {/* First-Time Student Onboarding & Sign-Up Navigator (auto-hides once set up or dismissed) */}
+      {showOnboardingCard && (
+        <section className="p-4 sm:p-5 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-3.5">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="min-w-0 space-y-1">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-300">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                Bắt đầu nhanh với OUMate
+              </span>
+              <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                Thiết lập gọn trong 2 phút cho sinh viên mới
+              </h3>
+              <p className="text-[11.5px] sm:text-xs text-slate-300 leading-relaxed">
+                Bạn có thể dùng ngay 100% Offline không cần tài khoản, hoặc tạo tài khoản miễn phí để đồng bộ Máy tính ↔ Điện thoại &amp; nhận Thông báo Push.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissOnboarding}
+              aria-label="Ẩn hướng dẫn bắt đầu nhanh"
+              title="Ẩn thẻ này"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-2.5">
+            {/* Step 1: Account / Cloud Sync */}
+            <div className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 flex flex-col justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-bold text-white">1. Tài khoản đồng bộ</span>
+                  {isLoggedIn && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Đã xong
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {isLoggedIn
+                    ? 'Tài khoản đã kết nối Cloud Sync và tách biệt dữ liệu riêng tư bằng RLS.'
+                    : 'Đồng bộ TKB, Lịch thi, GPA, ĐRL & nhận Thông báo Push trên mọi máy.'}
+                </p>
+              </div>
+              {!isLoggedIn && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('signup')}
+                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap transition cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                    Đăng ký
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('login')}
+                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700/80 whitespace-nowrap transition cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    Đăng nhập
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Step 2: Import TKB & Grades */}
+            <div className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 flex flex-col justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-bold text-white">2. Nạp TKB &amp; Bảng điểm</span>
+                  {hasAnySessions && hasGrades && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Đã nạp
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Xuất file Excel <code>.xlsx</code> từ <code>tienichsv.ou.edu.vn</code> rồi nạp trực tiếp vào app.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenImport}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap transition cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                  {hasAnySessions ? 'Nạp lại TKB' : 'Import TKB'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenTranscriptImport}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 whitespace-nowrap transition cursor-pointer"
+                >
+                  <GraduationCap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  {hasGrades ? 'Cập nhật GPA' : 'Bảng điểm'}
+                </button>
+              </div>
+            </div>
+
+            {/* Step 3: Full User Guide */}
+            <div className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 flex flex-col justify-between gap-2.5">
+              <div className="space-y-1">
+                <span className="text-xs font-bold text-white block">3. Hướng dẫn đầy đủ</span>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Xem cách gắn link LMS OU, nhập Lịch thi, tính ĐRL, Pomodoro &amp; cài app ra màn hình chính.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700/80 whitespace-nowrap transition cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                Xem Hướng dẫn sử dụng
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Today's Final Exam Highlight (top priority — always BEFORE regular classes!) */}
       {todayUpcomingExams.length > 0 && (

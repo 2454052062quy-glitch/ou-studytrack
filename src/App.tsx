@@ -94,13 +94,14 @@ import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
 import { GradesPage, type GradesSubTab } from './pages/GradesPage';
 import { DrlPage } from './pages/DrlPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsAuthMode } from './pages/SettingsPage';
 import { TaskModal } from './components/TaskModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { TranscriptImportModal } from './components/TranscriptImportModal';
 import { DrlImportModal } from './components/DrlImportModal';
 import { DrlEventModal } from './components/DrlEventModal';
 import { CourseLinkModal } from './components/CourseLinkModal';
+import { UserGuideModal } from './components/UserGuideModal';
 
 const VALID_NAV_TABS: NavTab[] = ['dashboard', 'schedule', 'tasks', 'grades', 'drl', 'settings'];
 const VALID_GRADES_SUBTABS: GradesSubTab[] = ['overview', 'stats', 'simulator', 'goal'];
@@ -123,10 +124,21 @@ function getInitialGradesSubTab(): GradesSubTab {
   return 'overview';
 }
 
+function getInitialAuthMode(): SettingsAuthMode {
+  if (typeof window === 'undefined') return 'login';
+  const mode = new URLSearchParams(window.location.search).get('auth');
+  return mode === 'signup' ? 'signup' : 'login';
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialNavTab());
   const [gradesSubTab, setGradesSubTab] = useState<GradesSubTab>(() => getInitialGradesSubTab());
   const [gradesSubTabTrigger, setGradesSubTabTrigger] = useState(0);
+  const [settingsAuthMode, setSettingsAuthMode] = useState<SettingsAuthMode>(() =>
+    getInitialAuthMode(),
+  );
+  const [settingsAuthTrigger, setSettingsAuthTrigger] = useState(0);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -341,7 +353,23 @@ export function App() {
     }
   }, []);
 
+  const handleOpenAuth = useCallback(
+    (mode: SettingsAuthMode) => {
+      setSettingsAuthMode(mode);
+      setSettingsAuthTrigger((v) => v + 1);
+      navigateTab('settings');
+    },
+    [navigateTab],
+  );
+
   const handleSyncNow = useCallback(async () => {
+    if (!user) {
+      showToast('Bạn chưa đăng nhập Cloud Sync.', {
+        label: 'Đăng nhập / Đăng ký',
+        onAction: () => handleOpenAuth('signup'),
+      });
+      return;
+    }
     setIsSyncing(true);
     try {
       const res = await runCloudSync();
@@ -349,7 +377,7 @@ export function App() {
     } finally {
       setIsSyncing(false);
     }
-  }, [runCloudSync, showToast]);
+  }, [user, runCloudSync, showToast, handleOpenAuth]);
 
   useEffect(() => {
     if (!confirmDialog) return;
@@ -1001,12 +1029,15 @@ export function App() {
         effectiveTheme={effectiveTheme}
         onToggleTheme={() => void handleToggleTheme()}
         isOnline={isOnline}
+        isLoggedIn={Boolean(user)}
         isSyncing={isSyncing}
         syncError={syncError}
         dirtyCount={dirtyCount}
         urgentCount={urgentCount}
         unreadNotifCount={unreadNotifCount}
         onOpenNotifications={() => setNotifOpen(true)}
+        onOpenAuth={handleOpenAuth}
+        onOpenGuide={() => setGuideOpen(true)}
         onSyncNow={() => void handleSyncNow()}
       >
         {activeTab === 'dashboard' && (
@@ -1019,6 +1050,8 @@ export function App() {
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
+            isLoggedIn={Boolean(user)}
+            hasGrades={gradeRecords.length > 0}
             activeCampus={activeCampus}
             homeAddress={homeAddress}
             onSaveHomeAddress={handleSaveHomeAddress}
@@ -1032,6 +1065,9 @@ export function App() {
             }}
             onOpenFocus={handleOpenFocus}
             onOpenImport={() => setImportModalOpen(true)}
+            onOpenTranscriptImport={() => setTranscriptModalOpen(true)}
+            onOpenAuth={handleOpenAuth}
+            onOpenGuide={() => setGuideOpen(true)}
             onGoSchedule={() => navigateTab('schedule')}
             onGoTasks={() => navigateTab('tasks')}
             onGoGradeSimulator={() => navigateTab('grades', 'simulator')}
@@ -1135,6 +1171,8 @@ export function App() {
             sessions={sessions}
             syncLogs={syncLogs}
             weatherInsight={weatherInsight}
+            initialAuthMode={settingsAuthMode}
+            authModeTrigger={settingsAuthTrigger}
             onUpdateSettings={handleUpdateSettings}
             onSyncNow={handleSyncNow}
             onAuthChanged={refreshAuth}
@@ -1143,6 +1181,7 @@ export function App() {
       </Layout>
 
       {/* Modals */}
+      <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       <NotificationCenterModal
         open={notifOpen}
         items={inAppNotifications}

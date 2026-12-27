@@ -2,12 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Award,
   Bell,
+  BookOpen,
   CalendarDays,
   CheckSquare,
   CloudOff,
   Download,
   GraduationCap,
   LayoutDashboard,
+  LogIn,
   Moon,
   RefreshCw,
   Settings,
@@ -35,12 +37,15 @@ interface LayoutProps {
   effectiveTheme: 'light' | 'dark';
   onToggleTheme: () => void;
   isOnline: boolean;
+  isLoggedIn: boolean;
   isSyncing: boolean;
   syncError?: string | null;
   dirtyCount: number;
   urgentCount: number;
   unreadNotifCount: number;
   onOpenNotifications: () => void;
+  onOpenAuth: (mode: 'login' | 'signup') => void;
+  onOpenGuide: () => void;
   onSyncNow: () => void;
   children: ReactNode;
 }
@@ -68,12 +73,15 @@ export function Layout({
   effectiveTheme,
   onToggleTheme,
   isOnline,
+  isLoggedIn,
   isSyncing,
   syncError,
   dirtyCount,
   urgentCount,
   unreadNotifCount,
   onOpenNotifications,
+  onOpenAuth,
+  onOpenGuide,
   onSyncNow,
   children,
 }: LayoutProps) {
@@ -296,14 +304,33 @@ export function Layout({
               Lỗi đồng bộ: {syncError}
             </p>
           )}
+          {isLoggedIn ? (
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={isSyncing || !isOnline}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ Cloud ngay'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenAuth('signup')}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              Đăng nhập / Đăng ký
+            </button>
+          )}
           <button
             type="button"
-            onClick={onSyncNow}
-            disabled={isSyncing || !isOnline}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700/80 transition cursor-pointer"
+            onClick={onOpenGuide}
+            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-[11.5px] font-medium bg-slate-950/60 hover:bg-slate-800/80 text-slate-300 border border-slate-800 transition cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            {isSyncing ? 'Đang đồng bộ...' : 'Đồng bộ Cloud ngay'}
+            <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            Hướng dẫn sử dụng
           </button>
           {canInstallApp && (
             <button
@@ -380,15 +407,27 @@ export function Layout({
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={onSyncNow}
-              disabled={isSyncing || !isOnline}
-              aria-label="Đồng bộ Cloud"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
-            </button>
+            {isLoggedIn ? (
+              <button
+                type="button"
+                onClick={onSyncNow}
+                disabled={isSyncing || !isOnline}
+                aria-label="Đồng bộ Cloud"
+                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenAuth('signup')}
+                aria-label="Đăng nhập hoặc tạo tài khoản"
+                className="min-h-[42px] inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>Đăng nhập</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onChangeTab('settings')}

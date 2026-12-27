@@ -79,6 +79,8 @@ import { formatReminderLabel } from '../lib/reminderLogic';
 import { PersonalizationSection } from '../components/PersonalizationSection';
 import { UserGuideModal } from '../components/UserGuideModal';
 
+export type SettingsAuthMode = 'login' | 'signup';
+
 interface SettingsPageProps {
   settings: AppSettings;
   user: User | null;
@@ -86,6 +88,8 @@ interface SettingsPageProps {
   sessions: ClassSession[];
   syncLogs: SyncLogItem[];
   weatherInsight: CampusWeatherInsight | null;
+  initialAuthMode?: SettingsAuthMode;
+  authModeTrigger?: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSyncNow: () => Promise<void>;
   onAuthChanged: () => Promise<void>;
@@ -124,12 +128,16 @@ export function SettingsPage({
   sessions,
   syncLogs,
   weatherInsight,
+  initialAuthMode,
+  authModeTrigger,
   onUpdateSettings,
   onSyncNow,
   onAuthChanged,
 }: SettingsPageProps) {
   const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP !== 'false';
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authMode, setAuthMode] = useState<SettingsAuthMode>(
+    allowSignup && initialAuthMode === 'signup' ? 'signup' : 'login',
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authStatus, setAuthStatus] = useState<string | null>(null);
@@ -167,6 +175,13 @@ export function SettingsPage({
     app_backup: false,
     logs: false,
   });
+
+  useEffect(() => {
+    if (!initialAuthMode) return;
+    setAuthMode(allowSignup && initialAuthMode === 'signup' ? 'signup' : 'login');
+    setAuthStatus(null);
+    setOpenSections((prev) => (prev.cloud ? prev : { ...prev, cloud: true }));
+  }, [initialAuthMode, authModeTrigger, allowSignup]);
 
   const toggleSection = (key: keyof typeof openSections) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
