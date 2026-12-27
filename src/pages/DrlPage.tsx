@@ -277,7 +277,7 @@ export function DrlPage({
             <button
               type="button"
               onClick={onOpenImport}
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-violet-600 hover:bg-violet-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-violet-600 hover:bg-violet-500 text-white border border-transparent whitespace-nowrap shrink-0 transition cursor-pointer"
             >
               <FileUp className="w-4 h-4 shrink-0" />
               <span className="sm:hidden">Import ĐRL</span>

@@ -385,7 +385,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       </button>
 
       {expanded && (
-        <div className="px-5 pb-5 pt-2 border-t border-slate-800/80 space-y-5 text-xs">
+        <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4 text-xs">
           {/* PART A: Custom Background Image */}
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -588,7 +588,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-4 sm:pt-5">
+              <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5 pt-0 sm:pt-5">
                 <label className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   {avatarMedia ? 'Đổi ảnh' : 'Avatar'}
@@ -756,9 +756,9 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                       type="button"
                       disabled={testingPush}
                       onClick={() => void handleTestPersonalizedPush()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-semibold shrink-0 cursor-pointer"
                     >
-                      <Send className="w-3.5 h-3.5" />
+                      <Send className="w-3.5 h-3.5 shrink-0" />
                       {testingPush ? 'Đang gửi...' : 'Thử Push Idol'}
                     </button>
                   )}

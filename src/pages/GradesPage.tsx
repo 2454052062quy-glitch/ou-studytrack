@@ -414,8 +414,8 @@ export function GradesPage({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-2xl font-bold text-white tracking-tight">
             Bảng điểm &amp; Phân tích GPA
           </h2>
@@ -427,9 +427,9 @@ export function GradesPage({
         <button
           type="button"
           onClick={onOpenImport}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-900/30 transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white border border-transparent shadow-lg shadow-sky-900/30 whitespace-nowrap shrink-0 transition cursor-pointer"
         >
-          <FileSpreadsheet className="w-4 h-4" />
+          <FileSpreadsheet className="w-4 h-4 shrink-0" />
           Import Bảng điểm .xlsx
         </button>
       </div>
@@ -443,21 +443,21 @@ export function GradesPage({
           <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
             Vào <code className="text-slate-200">tienichsv.ou.edu.vn</code> -&gt; <strong>Xem điểm</strong> -&gt; <strong>Xuất Excel</strong>, sau đó tải file <code className="text-slate-200">.xlsx</code> lên để phân tích GPA, biểu đồ tiến trình, giả lập cải thiện và tự động lấy luôn lịch sử ĐRL!
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <div className="grid grid-cols-1 sm:inline-grid sm:grid-cols-2 gap-2.5 max-w-md mx-auto pt-1">
             <button
               type="button"
               onClick={onOpenImport}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white border border-transparent whitespace-nowrap cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              Import file Bảng điểm OU (.xlsx)
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              Import Bảng điểm (.xlsx)
             </button>
             <button
               type="button"
               onClick={() => setSubTab('simulator')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 whitespace-nowrap cursor-pointer"
             >
-              <Calculator className="w-4 h-4" />
+              <Calculator className="w-4 h-4 shrink-0" />
               Mở Giả lập điểm kỳ này
             </button>
           </div>
@@ -536,8 +536,8 @@ export function GradesPage({
           </div>
           )}
 
-          {/* Sub-tab bar */}
-          <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+          {/* Sub-tab bar (clean 2x2 on mobile/tablet, 1x4 on desktop >= 1024px) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
             {(
               [
                 ['overview', 'Tổng quan', BookOpen],
@@ -550,7 +550,7 @@ export function GradesPage({
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                   subTab === id
                     ? 'bg-sky-600 text-white shadow'
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
@@ -559,8 +559,8 @@ export function GradesPage({
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 {id === 'stats' ? (
                   <>
-                    <span className="sm:hidden">Thống kê</span>
-                    <span className="hidden sm:inline">{label}</span>
+                    <span className="lg:hidden">Thống kê</span>
+                    <span className="hidden lg:inline">{label}</span>
                   </>
                 ) : (
                   label
@@ -1087,23 +1087,27 @@ export function GradesPage({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div
+                    className={`grid ${
+                      missingTkbCourses.length > 0 ? 'grid-cols-2' : 'grid-cols-1'
+                    } sm:flex sm:items-center gap-2 shrink-0`}
+                  >
                     {missingTkbCourses.length > 0 && (
                       <button
                         type="button"
                         onClick={handleLoadMissingTkbCourses}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 whitespace-nowrap cursor-pointer"
                       >
-                        <CalendarDays className="w-3.5 h-3.5" />
-                        Lấy {missingTkbCourses.length} môn từ TKB
+                        <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                        Lấy {missingTkbCourses.length} môn TKB
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={handleAddCustomCourse}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white border border-transparent whitespace-nowrap cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
                       Thêm môn dự đoán
                     </button>
                   </div>

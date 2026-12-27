@@ -581,9 +581,9 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={onOpenExamImport}
-                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold ou-exam-btn whitespace-nowrap shrink-0 transition cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-semibold ou-exam-btn border border-transparent whitespace-nowrap shrink-0 transition cursor-pointer"
               >
-                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span className="sm:hidden">Nhập Lịch thi</span>
                 <span className="hidden sm:inline">Nhập Lịch thi .xlsx</span>
               </button>
@@ -624,9 +624,9 @@ export function SchedulePage({
                   <button
                     type="button"
                     onClick={onOpenImport}
-                    className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white border border-transparent whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                     <span className="sm:hidden">Import TKB</span>
                     <span className="hidden sm:inline">Import TKB .xlsx</span>
                   </button>

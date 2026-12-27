@@ -807,90 +807,94 @@ export function SettingsPage({
                   </p>
                 </div>
 
-                {allowSignup && (
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 max-w-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthMode('login');
-                        setAuthStatus(null);
-                      }}
-                      className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        authMode === 'login'
-                          ? 'bg-sky-600 text-white'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Đăng nhập
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthMode('signup');
-                        setAuthStatus(null);
-                      }}
-                      className={`py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        authMode === 'signup'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Tạo tài khoản mới
-                    </button>
-                  </div>
-                )}
-
-                <form onSubmit={handleLogin} className="space-y-3 max-w-md">
-                  <p className="text-xs text-slate-400">
-                    {allowSignup && authMode === 'signup'
-                      ? 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'
-                      : 'Đăng nhập tài khoản cá nhân để đồng bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, Công việc, GPA & ĐRL giữa máy tính và điện thoại.'}
-                  </p>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email cá nhân của bạn"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
-                  />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={
-                      authMode === 'signup' ? 'Tạo mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={authLoading}
-                    className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                      authMode === 'signup'
-                        ? 'bg-emerald-600 hover:bg-emerald-500'
-                        : 'bg-sky-600 hover:bg-sky-500'
-                    }`}
-                  >
-                    {authLoading
-                      ? authMode === 'signup'
-                        ? 'Đang tạo tài khoản...'
-                        : 'Đang đăng nhập...'
-                      : authMode === 'signup'
-                        ? 'Đăng ký tài khoản riêng'
-                        : 'Đăng nhập & Đồng bộ'}
-                  </button>
-                  {authStatus && (
-                    <div className="space-y-1">
-                      <p className="text-xs text-amber-300">{authStatus}</p>
-                      <p className="text-[10.5px] font-mono text-slate-500">
-                        Debug: URL={supabaseDebugInfo.url} | Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
-                      </p>
+                <div className="p-3.5 sm:p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
+                  {allowSignup && (
+                    <div className="w-full grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('login');
+                          setAuthStatus(null);
+                        }}
+                        className={`w-full py-2 px-2 rounded-lg text-xs font-semibold text-center whitespace-nowrap transition cursor-pointer ${
+                          authMode === 'login'
+                            ? 'bg-sky-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Đăng nhập
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('signup');
+                          setAuthStatus(null);
+                        }}
+                        className={`w-full py-2 px-2 rounded-lg text-xs font-semibold text-center whitespace-nowrap transition cursor-pointer ${
+                          authMode === 'signup'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Tạo tài khoản mới
+                      </button>
                     </div>
                   )}
-                </form>
+
+                  <form onSubmit={handleLogin} className="space-y-3 w-full">
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      {allowSignup && authMode === 'signup'
+                        ? 'Tạo tài khoản miễn phí bằng email cá nhân của riêng bạn (mật khẩu tối thiểu 6 ký tự).'
+                        : 'Đăng nhập tài khoản cá nhân để đồng bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, Công việc, GPA & ĐRL giữa máy tính và điện thoại.'}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="Email cá nhân của bạn"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={
+                          authMode === 'signup' ? 'Tạo mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className={`w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50 transition cursor-pointer ${
+                        authMode === 'signup'
+                          ? 'bg-emerald-600 hover:bg-emerald-500'
+                          : 'bg-sky-600 hover:bg-sky-500'
+                      }`}
+                    >
+                      {authLoading
+                        ? authMode === 'signup'
+                          ? 'Đang tạo tài khoản...'
+                          : 'Đang đăng nhập...'
+                        : authMode === 'signup'
+                          ? 'Đăng ký tài khoản riêng'
+                          : 'Đăng nhập & Đồng bộ'}
+                    </button>
+                    {authStatus && (
+                      <div className="space-y-1">
+                        <p className="text-xs text-amber-300">{authStatus}</p>
+                        <p className="text-[10.5px] font-mono text-slate-500">
+                          Debug: URL={supabaseDebugInfo.url} | Key={supabaseDebugInfo.keyPrefix} (len={supabaseDebugInfo.keyLength})
+                        </p>
+                      </div>
+                    )}
+                  </form>
+                </div>
               </div>
             )}
           </div>
@@ -952,14 +956,14 @@ export function SettingsPage({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={pushBusy || iosNeedsInstall}
                 onClick={handleEnablePush}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer"
+                className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white border border-transparent whitespace-nowrap cursor-pointer"
               >
-                <Bell className="w-3.5 h-3.5" />
+                <Bell className="w-3.5 h-3.5 shrink-0" />
                 {pushBusy
                   ? 'Đang đăng ký Push...'
                   : settings.pushEnabled
@@ -971,9 +975,9 @@ export function SettingsPage({
                 type="button"
                 disabled={pushBusy || !user}
                 onClick={handleTestPush}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 cursor-pointer"
+                className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700 whitespace-nowrap cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5 shrink-0" />
                 Gửi Push thử nghiệm
               </button>
             </div>
@@ -1002,10 +1006,10 @@ export function SettingsPage({
                       key={mins}
                       type="button"
                       onClick={() => toggleDefaultReminder(mins)}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition cursor-pointer ${
                         active
-                          ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
-                          : 'bg-slate-950 text-slate-400 border border-slate-800'
+                          ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
+                          : 'bg-slate-950 text-slate-400 border-slate-800'
                       }`}
                     >
                       Trước {formatReminderLabel(mins)}
@@ -1037,45 +1041,47 @@ export function SettingsPage({
                 </label>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 text-xs">
-                  <label className="text-slate-400 font-medium">Giờ gửi:</label>
-                  <select
-                    value={eveningReportTime}
-                    disabled={!eveningReportEnabled}
-                    onChange={(e) =>
-                      void onUpdateSettings({ eveningReportTime: e.target.value })
-                    }
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono font-semibold text-white disabled:opacity-40"
-                  >
-                    {EVENING_TIME_OPTIONS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex items-center gap-1.5 text-xs">
+                    <label className="text-slate-400 font-medium">Giờ gửi:</label>
+                    <select
+                      value={eveningReportTime}
+                      disabled={!eveningReportEnabled}
+                      onChange={(e) =>
+                        void onUpdateSettings({ eveningReportTime: e.target.value })
+                      }
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono font-semibold text-white disabled:opacity-40"
+                    >
+                      {EVENING_TIME_OPTIONS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={eveningReportEmail}
-                    disabled={!eveningReportEnabled}
-                    onChange={(e) =>
-                      void onUpdateSettings({ eveningReportEmail: e.target.checked })
-                    }
-                    className="rounded accent-sky-600"
-                  />
-                  Gửi kèm Gmail
-                </label>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eveningReportEmail}
+                      disabled={!eveningReportEnabled}
+                      onChange={(e) =>
+                        void onUpdateSettings({ eveningReportEmail: e.target.checked })
+                      }
+                      className="rounded accent-sky-600"
+                    />
+                    Gửi kèm Gmail
+                  </label>
+                </div>
 
                 <button
                   type="button"
                   disabled={eveningTestBusy || !user}
                   onClick={handleSendEveningReportPreview}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white whitespace-nowrap cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   {eveningTestBusy ? 'Đang gửi...' : 'Gửi thử báo cáo tối'}
                 </button>
               </div>
@@ -1104,14 +1110,14 @@ export function SettingsPage({
             </div>
 
             {/* Pre-Class Campus Weather Alert */}
-            <div className="pt-3.5 border-t border-slate-800 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-3.5 border-t border-slate-800 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="min-w-0">
                   <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
                     <CloudRain className="w-4 h-4 text-sky-400 shrink-0" />
                     Cảnh báo Thời tiết &amp; Kẹt xe trước giờ đi học
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
                     Tự động lấy tọa độ đúng cơ sở OU theo TKB để nhắc mang áo mưa, áo khoác chống nắng &amp; mở nhanh Google Maps xem kẹt xe trước buổi học tại phòng.
                   </p>
                 </div>
@@ -1119,9 +1125,9 @@ export function SettingsPage({
                   type="button"
                   disabled={weatherTestBusy || !user}
                   onClick={handleSendWeatherAlertTest}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer shrink-0"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white whitespace-nowrap cursor-pointer shrink-0"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   {weatherTestBusy ? 'Đang gửi...' : 'Gửi thử thời tiết'}
                 </button>
               </div>
@@ -1172,21 +1178,21 @@ export function SettingsPage({
 
         {openSections.campus && (
           <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-400">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <p className="text-[11px] text-slate-400 leading-relaxed">
                 Chọn cơ sở mặc định hoặc thêm nhiều cơ sở (tự khớp giờ theo ký hiệu phòng khi Import TKB).
               </p>
               <button
                 type="button"
                 onClick={openAddCampusForm}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer shrink-0"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 Thêm cơ sở
               </button>
             </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {(['nha_be', 'ly_thuong_kiet'] as const).map((id) => {
             const p = CAMPUS_PRESETS[id];
             const active = settings.campusPreset === id;
@@ -1494,7 +1500,7 @@ export function SettingsPage({
                 className="w-full min-w-0 max-w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white"
               />
             </div>
-            <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="col-span-2 sm:col-span-4 grid grid-cols-1 sm:flex sm:items-center sm:justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1505,15 +1511,15 @@ export function SettingsPage({
                   setCampusFormErr(null);
                   setCampusFormOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 Lưu khung giờ này thành 1 cơ sở riêng
               </button>
               <button
                 type="button"
                 onClick={handleSaveCustomHours}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 sm:py-1.5 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
               >
                 Lưu khung giờ tùy chỉnh
               </button>
@@ -1575,14 +1581,14 @@ export function SettingsPage({
                 </code>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
                 {!isInstalledPwa && (canInstallApp || isAndroid) && (
                   <button
                     type="button"
                     onClick={() => void handleInstallPwa()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 shrink-0" />
                     {canInstallApp ? "Cài App lên MH chính" : "Hướng dẫn cài Android"}
                   </button>
                 )}
@@ -1591,9 +1597,9 @@ export function SettingsPage({
                   type="button"
                   disabled={appUpdating}
                   onClick={handleForceAppUpdate}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-100 border border-slate-700 whitespace-nowrap cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${appUpdating ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${appUpdating ? "animate-spin" : ""}`} />
                   {appUpdating ? "Đang tải bản mới..." : "Kiểm tra & tải bản mới ngay"}
                 </button>
               </div>
@@ -1623,7 +1629,7 @@ export function SettingsPage({
                   type="button"
                   disabled={backupBusy}
                   onClick={() => void handleExportBackup()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white border border-transparent whitespace-nowrap cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" />
                   Xuất file .json
