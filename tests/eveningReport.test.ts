@@ -126,4 +126,31 @@ describe('eveningReport (Daily Evening Briefing Builder)', () => {
     expect(report.pushBody).not.toContain('Hôm nay đã xong');
     expect(report.pushBody).toContain('Không có tiết học');
   });
+
+  it('prioritizes tomorrow final exam instead of sending a chill weekend greeting on Saturday night', () => {
+    const satNight = new Date(2026, 11, 26, 21, 0, 0); // Sat 26/12/2026 21:00
+    const sundayExam: TaskItem = {
+      id: 'ex-1',
+      externalId: 'oumate-exam-MISY3301',
+      title: 'Thi Hệ thống thông tin quản lý (NB.C203)',
+      description: 'Thi kết thúc môn',
+      courseCode: 'MISY3301',
+      source: 'manual',
+      status: 'todo',
+      progress: 0,
+      priority: 'high',
+      dueAt: new Date(2026, 11, 27, 15, 20, 0).toISOString(), // Sunday 27/12 15:20
+      reminderOffsets: [10080, 4320, 1440, 120],
+      sentReminders: [],
+      updatedAt: new Date(2026, 11, 20, 10, 0, 0).toISOString(),
+      deletedAt: null,
+    };
+
+    const report = buildEveningReport([sundayExam], [], satNight);
+    expect(report.pushTitle).toBe('🎓 Mai thi • MISY3301');
+    expect(report.pushTitle).not.toContain('chill');
+    expect(report.pushBody).toContain('🎓 Lịch thi ngày mai (27/12): 15:20 Hệ thống thông tin quản lý (NB.C203)');
+    expect(report.pushBody).not.toContain('Chủ Nhật thật bình yên');
+    expect(report.pushBody).toContain('chúc bạn mai thi thật tốt');
+  });
 });

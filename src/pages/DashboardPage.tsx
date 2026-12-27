@@ -29,6 +29,7 @@ import {
   type TaskCategory,
 } from '../lib/taskCategory';
 import {
+  buildPostExamComfortMessage,
   classifyTaskHighlight,
   compareTasksByDueAndPriority,
   isTaskEffectivelyClosed,
@@ -115,6 +116,51 @@ export function DashboardPage({
     .map((ex) => ({ ex, cd: formatExamCountdown(ex, now) }))
     .filter((item) => item.cd.urgency !== 'past')
     .slice(0, 3);
+
+  // Detect any final exam finished TODAY (>= 95 mins after start) to show a warm encouragement card!
+  const finishedExamsToday = (() => {
+    const nowMs = now.getTime();
+    const byKey = new Map<string, { courseCode: string; courseName: string }>();
+    for (const ex of exams) {
+      if (ex.examDate !== todayKey) continue;
+      const stMs = new Date(ex.startAt).getTime();
+      if (!Number.isNaN(stMs) && nowMs - stMs >= 95 * 60_000) {
+        byKey.set(ex.courseCode || ex.id, {
+          courseCode: ex.courseCode,
+          courseName: ex.courseName,
+        });
+      }
+    }
+    for (const t of activeTasks) {
+      if (classifyTaskHighlight(t).kind !== 'final_exam') continue;
+      const due = new Date(t.dueAt);
+      if (Number.isNaN(due.getTime()) || toLocalDateKey(due) !== todayKey) continue;
+      if (nowMs - due.getTime() >= 95 * 60_000) {
+        const key = t.courseCode || t.id;
+        if (!byKey.has(key)) {
+          byKey.set(key, { courseCode: t.courseCode ?? '', courseName: t.title });
+        }
+      }
+    }
+    return Array.from(byKey.values());
+  })();
+
+  const hasFutureFinalExams =
+    upcomingExams.length > 0 ||
+    openTasks.some(
+      (t) =>
+        classifyTaskHighlight(t).kind === 'final_exam' &&
+        new Date(t.dueAt).getTime() > now.getTime(),
+    );
+
+  const postExamBanner =
+    finishedExamsToday.length > 0
+      ? buildPostExamComfortMessage(
+          finishedExamsToday[finishedExamsToday.length - 1].courseCode,
+          finishedExamsToday[finishedExamsToday.length - 1].courseName,
+          !hasFutureFinalExams,
+        )
+      : null;
 
   // Deduplicate final exam tasks on Today when they're already shown in the Exam Countdown strip above
   // (keep them visible here only if happening within 24h so urgent exams are impossible to miss)
@@ -555,6 +601,22 @@ export function DashboardPage({
           </div>
         )}
       </section>
+
+      {/* Post-Exam Warm Encouragement Banner (shown after finishing a final exam today!) */}
+      {postExamBanner && (
+        <section className="p-4 sm:p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            {postExamBanner.badge}
+          </span>
+          <div className="text-sm sm:text-base font-bold text-white leading-snug">
+            {postExamBanner.headline}
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            {postExamBanner.body}
+          </p>
+        </section>
+      )}
 
       {/* Upcoming Exam Countdown Strip (soft muted terracotta-rose styling) */}
       {upcomingExams.length > 0 && (

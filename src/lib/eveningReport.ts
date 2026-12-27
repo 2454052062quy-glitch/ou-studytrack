@@ -1,6 +1,7 @@
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { formatTaskContextLabel } from './taskCategory';
+import { classifyTaskHighlight, stripTaskEventPrefix } from './taskHighlight';
 
 export interface EveningReportData {
   todayKey: string;
@@ -146,21 +147,71 @@ export function buildEveningReport(
     })
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 
-  // Build crisp Push Notification title & body for lock screen (with warm weekend wishes!)
-  const todayDow = now.getDay(); // 5=Fri, 6=Sat, 0=Sun
-  const isFridayNightFree = todayDow === 5 && tomorrowClasses.length === 0;
-  const isSaturdayNightFree = todayDow === 6 && tomorrowClasses.length === 0;
-  const isSundayNight = todayDow === 0;
+  // Separate tomorrow's final exams & major events from regular deadlines
+  const tomorrowFinalExams: TaskItem[] = [];
+  const tomorrowMajorEvents: TaskItem[] = [];
+  const tomorrowOtherDeadlines: TaskItem[] = [];
+  for (const t of tomorrowDeadlines) {
+    const k = classifyTaskHighlight(t).kind;
+    if (k === 'final_exam') tomorrowFinalExams.push(t);
+    else if (k === 'midterm' || k === 'presentation') tomorrowMajorEvents.push(t);
+    else tomorrowOtherDeadlines.push(t);
+  }
+  const hasImportantTomorrow =
+    tomorrowFinalExams.length > 0 || tomorrowMajorEvents.length > 0;
 
-  const pushTitle = isFridayNightFree
-    ? '🎉 Chúc cuối tuần vui!'
-    : isSaturdayNightFree
-      ? '✨ Chúc Chủ Nhật chill!'
-      : tomorrowClasses.length > 0
-        ? `🌙 ${tomorrowWeekdayLabel}: ${tomorrowClasses.length} buổi học`
-        : `🌙 ${tomorrowWeekdayLabel}: trống lịch học`;
+  // Build crisp Push Notification title & body for lock screen (NEVER say "chill weekend" before an exam!)
+  const todayDow = now.getDay(); // 5=Fri, 6=Sat, 0=Sun
+  const isFridayNightFree =
+    todayDow === 5 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  const isSaturdayNightFree =
+    todayDow === 6 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  const isSundayNight = todayDow === 0 && !hasImportantTomorrow;
+
+  let pushTitle: string;
+  if (tomorrowFinalExams.length === 1) {
+    const exCode = (tomorrowFinalExams[0].courseCode ?? '').trim();
+    pushTitle = exCode ? `🎓 Mai thi • ${exCode}` : '🎓 Ngày mai có lịch thi!';
+  } else if (tomorrowFinalExams.length > 1) {
+    pushTitle = `🎓 Mai có ${tomorrowFinalExams.length} môn thi!`;
+  } else if (tomorrowMajorEvents.length > 0) {
+    const firstMaj = tomorrowMajorEvents[0];
+    const majKind = classifyTaskHighlight(firstMaj).kind;
+    const majCode = (firstMaj.courseCode ?? '').trim();
+    pushTitle =
+      majKind === 'presentation'
+        ? '🎤 Mai có thuyết trình!'
+        : majCode
+          ? `📝 Mai k.tra • ${majCode}`
+          : '📝 Mai có bài kiểm tra';
+  } else if (isFridayNightFree) {
+    pushTitle = '🎉 Chúc cuối tuần vui!';
+  } else if (isSaturdayNightFree) {
+    pushTitle = '✨ Chúc Chủ Nhật chill!';
+  } else if (tomorrowClasses.length > 0) {
+    pushTitle = `🌙 ${tomorrowWeekdayLabel}: ${tomorrowClasses.length} buổi học`;
+  } else {
+    pushTitle = `🌙 ${tomorrowWeekdayLabel}: trống lịch học`;
+  }
 
   const bodyLines: string[] = [];
+
+  if (tomorrowFinalExams.length > 0) {
+    const exStr = tomorrowFinalExams
+      .map((t) => {
+        const clean = stripTaskEventPrefix(t.title).replace(/^thi\s+/i, '').trim() || t.title;
+        return `${formatTimeHHMM(t.dueAt)} ${clean}`;
+      })
+      .join(' • ');
+    bodyLines.push(`🎓 Lịch thi ngày mai (${tomorrowShortDate}): ${exStr}`);
+  }
+
+  if (tomorrowMajorEvents.length > 0) {
+    const majStr = tomorrowMajorEvents
+      .map((t) => `${formatTimeHHMM(t.dueAt)} ${stripTaskEventPrefix(t.title)}`)
+      .join(' • ');
+    bodyLines.push(`📌 Sự kiện quan trọng (${tomorrowShortDate}): ${majStr}`);
+  }
 
   if (doneToday.length > 0) {
     const previewNames = doneToday
@@ -179,16 +230,16 @@ export function buildEveningReport(
         return `${time} ${s.courseName} (${loc})`;
       })
       .join(' • ');
-    bodyLines.push(`📅 Lịch ngày mai (${tomorrowShortDate}): ${classStr}`);
-  } else {
+    bodyLines.push(`📅 Lịch học (${tomorrowShortDate}): ${classStr}`);
+  } else if (!hasImportantTomorrow) {
     bodyLines.push(`📅 Lịch ngày mai (${tomorrowShortDate}): Không có tiết học.`);
   }
 
-  if (tomorrowDeadlines.length > 0) {
-    const firstDue = tomorrowDeadlines[0];
+  if (tomorrowOtherDeadlines.length > 0) {
+    const firstDue = tomorrowOtherDeadlines[0];
     const dueTime = formatTimeHHMM(firstDue.dueAt);
     bodyLines.push(
-      `⏰ Hạn nộp ngày mai (${tomorrowDeadlines.length}): ${firstDue.title} (${dueTime})`,
+      `⏰ Hạn nộp ngày mai (${tomorrowOtherDeadlines.length}): ${firstDue.title} (${dueTime})`,
     );
   }
 
@@ -196,7 +247,15 @@ export function buildEveningReport(
     bodyLines.push(`🌦️ Thời tiết ngày mai: ${tomorrowWeatherLine}`);
   }
 
-  if (isFridayNightFree) {
+  if (tomorrowFinalExams.length > 0) {
+    bodyLines.push(
+      '💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức — chúc bạn mai thi thật tốt nhé!',
+    );
+  } else if (tomorrowMajorEvents.length > 0) {
+    bodyLines.push(
+      '💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé — chúc bạn ngày mai thật tự tin!',
+    );
+  } else if (isFridayNightFree) {
     bodyLines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
     bodyLines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');

@@ -222,6 +222,52 @@ export function getDefaultMilestoneReminders(
   return fallback;
 }
 
+/**
+ * Generates a warm, subject-varied post-exam comfort/encouragement message shown on Today
+ * (and mirrored in GAS Push ~95 mins after exam start) so finished exams never silently vanish.
+ */
+export function buildPostExamComfortMessage(
+  courseCode: string,
+  rawCourseName: string,
+  isLastExam = false,
+): { badge: string; headline: string; body: string } {
+  const subject =
+    stripTaskEventPrefix(rawCourseName)
+      .replace(/^thi\s+/i, '')
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim() || rawCourseName.trim();
+  const code = courseCode.trim().toUpperCase();
+
+  if (isLastExam) {
+    return {
+      badge: '🎊 Hoàn thành kỳ thi',
+      headline: `Chúc mừng bạn đã thi xong môn cuối: ${subject}!`,
+      body: 'Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều rồi — hôm nay cứ ăn thật ngon, ngủ thật đã và tận hưởng kỳ nghỉ trọn vẹn nhé!',
+    };
+  }
+
+  const pool = [
+    `Dù kết quả môn ${subject} thế nào bạn cũng đã cố gắng hết mình rồi — tối nay ăn một bữa thật ngon và ngủ bù lại sức nhé!`,
+    `Vượt ải ${subject} rồi nhẹ cả người! Đừng tự áp lực về đáp án nữa, tự thưởng món bạn thích rồi nghỉ ngơi cho thật thoải mái nha!`,
+    `Mấy ngày ôn thi ${subject} vất vả rồi — hôm nay nhớ ăn uống đầy đủ và ngủ một giấc thật sâu để hồi sức nhé!`,
+    `Khép lại môn ${subject} thật gọn gàng! Dù bài làm ra sao thì bạn cũng rất đáng khen rồi — thả lỏng nghe nhạc chill và nạp lại năng lượng nha!`,
+    `Tạm gác bài vở môn ${subject} sang một bên nào — uống nước, ăn món ngon và ngủ bù cho đã tối nay nhé!`,
+    `Kết quả môn ${subject} thế nào cũng đã là nỗ lực của bạn — cho phép bản thân xả hơi hoàn toàn và nghỉ ngơi thật tốt nha!`,
+  ];
+
+  const seed = `${code}|${subject}`.toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 100000;
+  }
+
+  return {
+    badge: code ? `🎉 Đã thi xong • ${code}` : '🎉 Đã thi xong hôm nay',
+    headline: `Bạn vừa hoàn thành môn ${subject}!`,
+    body: pool[Math.abs(hash) % pool.length],
+  };
+}
+
 function toDayBucket(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);

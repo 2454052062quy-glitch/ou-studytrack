@@ -11,6 +11,10 @@ interface GasContext {
     nowHour: number,
     dueShort: string,
   ) => { kind: string; title: string; body: string };
+  buildPostExamComfortCopyGas_: (
+    task: Record<string, unknown>,
+    remainingExamsCount: number,
+  ) => { title: string; body: string };
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
   dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
   supabaseRequest_: (...args: unknown[]) => unknown;
@@ -64,6 +68,23 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(morningExam.body.startsWith('Chào buổi sáng! ')).toBe(true);
     expect(morningExam.body).toContain('bạn đã ôn bài chưa');
     expect(morningExam.body).toContain('điểm A');
+    expect(morningExam.body).not.toMatch(/thi\s+thi/i);
+
+    // 24h exam reminder must NEVER duplicate "Mai thi Thi ..."
+    const eveExam = gas.buildSmartReminderCopyGas_(
+      {
+        title: 'Thi Hệ thống thông tin quản lý (NB.C203)',
+        course_code: 'MISY3301',
+        source: 'manual',
+        external_id: 'oumate-exam-misy',
+      },
+      24 * 60,
+      1440,
+      15,
+      '15:20 27/12',
+    );
+    expect(eveExam.body).toContain('Mai thi Hệ thống thông tin quản lý (NB.C203)');
+    expect(eveExam.body).not.toMatch(/thi\s+thi/i);
 
     // Late night (22:00), 24h before midterm
     const nightMidterm = gas.buildSmartReminderCopyGas_(
@@ -228,5 +249,80 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(String(sentEmails[0].htmlBody)).toContain('Ôn tập lý luận về Nhà nước');
     expect(String(sentEmails[0].htmlBody)).toContain('Ôn tập lý luận về Pháp luật');
     expect(String(sentEmails[0].htmlBody)).toContain('Thảo luận Bộ luật Dân sự');
+  });
+
+  it('sends a varied, comforting post-exam Push ~95–240 mins after a final exam finishes and deduplicates with sentinel -999', () => {
+    const dispatched: Record<string, unknown>[] = [];
+    const patchedBodies: Record<string, unknown>[] = [];
+    const started2hAgo = new Date(Date.now() - 120 * 60_000).toISOString();
+
+    const gas = loadGasSandbox({
+      supabaseRequest_: (_cfg: unknown, method: unknown, reqPath: unknown, payload: unknown) => {
+        if (method === 'GET' && String(reqPath).includes('push_subscriptions')) {
+          return [{ user_id: 'owner-1' }];
+        }
+        if (method === 'GET' && String(reqPath).includes('due_at=gt.')) {
+          // 1 more exam coming later in the term
+          return [
+            {
+              id: 'future-exam',
+              title: 'Thi Dự báo trong kinh doanh',
+              external_id: 'oumate-exam-2',
+              course_code: 'BADM3326',
+              source: 'manual',
+            },
+          ];
+        }
+        if (method === 'GET' && String(reqPath).includes('/rest/v1/tasks')) {
+          return [
+            {
+              id: 'exam-done-1',
+              title: 'Thi Hệ thống thông tin quản lý (NB.C203)',
+              external_id: 'oumate-exam-1',
+              course_code: 'MISY3301',
+              source: 'manual',
+              due_at: started2hAgo,
+              reminder_offsets: [10080, 4320, 1440, 120],
+              sent_reminders: [10080, 4320, 1440, 120],
+            },
+          ];
+        }
+        if (method === 'PATCH') {
+          patchedBodies.push(payload as Record<string, unknown>);
+        }
+        return [];
+      },
+      notifyAllChannels_: (_cfg: unknown, msg: Record<string, unknown>) => {
+        dispatched.push(msg);
+      },
+    });
+
+    const res = gas.checkDeadlineReminders_({
+      supabaseUserId: 'owner-1',
+      alertEmail: 'owner@example.com',
+      appUrl: 'https://ou-studytrack.vercel.app',
+    });
+
+    expect(res.notified).toBe(1);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0].skipEmail).toBe(true);
+    expect(dispatched[0].title).toBe('🎉 Xong • MISY3301');
+    expect(String(dispatched[0].title).length).toBeLessThanOrEqual(24);
+    expect(String(dispatched[0].body)).toContain('Hệ thống thông tin quản lý');
+    expect(String(dispatched[0].body)).not.toContain('(NB.C203)');
+    expect(patchedBodies[0].sent_reminders).toContain(-999);
+
+    // Final exam of the semester gets a special celebration message
+    const lastExamMsg = gas.buildPostExamComfortCopyGas_(
+      {
+        title: 'Thi Dự báo trong kinh doanh (NB.C207)',
+        course_code: 'BADM3326',
+        source: 'manual',
+        external_id: 'oumate-exam-last',
+      },
+      0,
+    );
+    expect(lastExamMsg.title).toBe('🎊 Xong kỳ thi rồi!!');
+    expect(lastExamMsg.body).toContain('môn cuối (Dự báo trong kinh doanh)');
   });
 });

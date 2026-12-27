@@ -858,6 +858,9 @@ function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour,
   var lowerCd = countdownText ? countdownText.charAt(0).toLowerCase() + countdownText.slice(1) : 'sắp tới';
   var meta = classifyReminderMetaGas_(task, countdownText);
   var name = meta.cleanTitle;
+  var examSubject = name.replace(/^thi\s+/i, '').trim() || name;
+  var midtermSubject = name.replace(/^kiểm\s+tra\s+/i, '').trim() || name;
+  var presSubject = name.replace(/^thuyết\s+trình\s+/i, '').trim() || name;
   var title = meta.title;
   var body = '';
 
@@ -871,35 +874,35 @@ function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour,
       title = '🚀 Sắp thi' + meta.courseSuffix;
     }
     if (isLongHorizon) {
-      body = name + ' (' + dueShort + ') — chỉ ' + lowerCd + ' nữa thôi, lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
+      body = 'Môn ' + examSubject + ' (' + dueShort + ') — chỉ ' + lowerCd + ' nữa thôi, lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
     } else if (isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa tới môn ' + name + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ hệ thống lại kiến thức để lấy điểm A nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa thi ' + examSubject + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ hệ thống lại kiến thức để lấy điểm A nhé!';
     } else if (isDayHorizon) {
-      body = 'Mai thi ' + name + ' rồi (' + dueShort + ')! Ôn nhẹ lại các ý trọng tâm, kiểm tra thẻ SV và giữ tinh thần thoải mái nhé.';
+      body = 'Mai thi ' + examSubject + ' rồi (' + dueShort + ')! Ôn nhẹ lại các ý trọng tâm, kiểm tra thẻ SV và giữ tinh thần thoải mái nhé.';
     } else if (isHourHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa vào phòng thi ' + name + ' (' + dueShort + ') — kiểm tra thẻ SV, giấy tờ và xuất phát sớm kẻo kẹt xe nhé. Chúc bạn làm bài thật tốt!';
+      body = 'Chỉ ' + lowerCd + ' nữa vào phòng thi ' + examSubject + ' (' + dueShort + ') — kiểm tra thẻ SV, giấy tờ và xuất phát sớm kẻo kẹt xe nhé. Chúc bạn làm bài thật tốt!';
     } else {
-      body = 'Sắp tới giờ thi ' + name + ' (' + dueShort + ') — bình tĩnh, tự tin và làm bài thật xuất sắc nha!';
+      body = 'Sắp tới giờ thi ' + examSubject + ' (' + dueShort + ') — bình tĩnh, tự tin và làm bài thật xuất sắc nha!';
     }
   } else if (meta.kind === 'midterm') {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + name + ' (' + dueShort + ') — tranh thủ xem lại slide dần để kiếm trọn điểm quá trình nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + midtermSubject + ' (' + dueShort + ') — tranh thủ xem lại slide dần để kiếm trọn điểm quá trình nhé!';
     } else if (isDayHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + name + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ ôn kỹ để được điểm A nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + midtermSubject + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ ôn kỹ để được điểm A nhé!';
     } else if (isHourHorizon) {
-      body = 'Sắp tới giờ kiểm tra ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — xem lướt lại ý chính lần cuối rồi tự tin chiến thôi!';
+      body = 'Sắp tới giờ kiểm tra ' + midtermSubject + ' (' + lowerCd + ' • ' + dueShort + ') — xem lướt lại ý chính lần cuối rồi tự tin chiến thôi!';
     } else {
-      body = 'Chỉ ' + lowerCd + ' nữa vào bài kiểm tra ' + name + ' — hít thở sâu và làm thật chắc tay nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa vào bài kiểm tra ' + midtermSubject + ' — hít thở sâu và làm thật chắc tay nhé!';
     }
   } else if (meta.kind === 'presentation') {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa thuyết trình ' + name + ' (' + dueShort + ') — kiểm tra lại slide và khớp phần nói với nhóm cho mượt nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa thuyết trình ' + presSubject + ' (' + dueShort + ') — kiểm tra lại slide và khớp phần nói với nhóm cho mượt nhé!';
     } else if (isDayHorizon) {
-      body = 'Mai lên sóng thuyết trình ' + name + ' rồi (' + dueShort + ')! Nhớ lưu dự phòng file PDF và tập nói thử 1 lượt cho tự tin nha.';
+      body = 'Mai lên sóng thuyết trình ' + presSubject + ' rồi (' + dueShort + ')! Nhớ lưu dự phòng file PDF và tập nói thử 1 lượt cho tự tin nha.';
     } else if (isHourHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa tới lượt thuyết trình ' + name + ' (' + dueShort + ') — kiểm tra lại file chiếu và tự tin tỏa sáng nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa tới lượt thuyết trình ' + presSubject + ' (' + dueShort + ') — kiểm tra lại file chiếu và tự tin tỏa sáng nhé!';
     } else {
-      body = 'Sắp lên thuyết trình ' + name + ' (' + lowerCd + ') — hít thở sâu, nói thật rõ ràng và tự tin nhé!';
+      body = 'Sắp lên thuyết trình ' + presSubject + ' (' + lowerCd + ') — hít thở sâu, nói thật rõ ràng và tự tin nhé!';
     }
   } else if (meta.kind === 'report') {
     if (isLongHorizon || isMidHorizon) {
@@ -950,10 +953,57 @@ function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour,
   };
 }
 
+/**
+ * Tạo lời động viên / an ủi ấm áp sau khi sinh viên vừa thi cuối kỳ xong (~95–240 phút sau giờ thi).
+ * Nội dung tự đổi theo từng môn học và có lời chúc riêng nếu đó là môn thi cuối cùng của kỳ!
+ */
+function buildPostExamComfortCopyGas_(task, remainingExamsCount) {
+  var meta = classifyReminderMetaGas_(task, '');
+  var subject = meta.cleanTitle
+    .replace(/^thi\s+/i, '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim() || meta.cleanTitle;
+  var code = String(task.course_code || '').trim();
+
+  if (remainingExamsCount === 0) {
+    return {
+      title: '🎊 Xong kỳ thi rồi!!',
+      body:
+        'Đã hoàn thành môn cuối (' +
+        subject +
+        ')! Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều — ăn thật ngon, ngủ thật đã và tận hưởng kỳ nghỉ trọn vẹn nhé!',
+    };
+  }
+
+  var pool = [
+    'Xong môn ' + subject + ' rồi! Dù kết quả thế nào bạn cũng đã cố gắng hết mình — tối nay ăn một bữa thật ngon và ngủ bù lại sức nhé!',
+    'Vượt ải ' + subject + ' rồi nhẹ cả người! Đừng tự áp lực về đáp án nữa, tự thưởng món bạn thích rồi nghỉ ngơi cho thật thoải mái nha!',
+    'Bạn vừa hoàn thành xong môn ' + subject + ' rồi đó! Mấy ngày ôn thi vất vả rồi, hôm nay nhớ ăn uống đầy đủ và ngủ một giấc thật sâu nhé!',
+    'Khép lại môn ' + subject + ' thật gọn gàng! Dù bài làm ra sao thì bạn cũng rất đáng khen rồi — thả lỏng nghe nhạc chill và nạp lại năng lượng nha!',
+    'Chúc mừng bạn đã đi qua môn ' + subject + '! Tạm gác bài vở sang một bên, uống nước, ăn món ngon và ngủ bù cho đã tối nay nhé!',
+    'Hoàn thành môn ' + subject + ' rồi nè! Kết quả thế nào cũng đã là nỗ lực của bạn — cho phép bản thân xả hơi và nghỉ ngơi thật tốt nha!',
+  ];
+  var seed = (code + '|' + subject).toUpperCase();
+  var hash = 0;
+  for (var h = 0; h < seed.length; h++) {
+    hash = (hash * 31 + seed.charCodeAt(h)) % 100000;
+  }
+  var picked = pool[Math.abs(hash) % pool.length];
+
+  return {
+    title: code ? '🎉 Xong • ' + code : '🎉 Thi xong rồi nè!',
+    body: picked,
+  };
+}
+
+var POST_EXAM_COMFORT_SENTINEL = -999;
+
 function checkDeadlineReminders_(cfg) {
   var now = new Date();
+  var nowIso = now.toISOString();
   var nowHour = Number(Utilities.formatDate(now, TIMEZONE, 'H'));
-  var windowStartIso = new Date(now.getTime() - 60 * 60000).toISOString();
+  // Lùi 4 giờ (240p) để bắt được các môn thi cuối kỳ vừa thi xong (~95–240p sau giờ bắt đầu) gửi lời động viên
+  var windowStartIso = new Date(now.getTime() - 240 * 60000).toISOString();
   // Quét trước 8 ngày (193h) để hỗ trợ đủ mốc nhắc 7 ngày & 3 ngày cho Thi cuối kỳ, Báo cáo, Thuyết trình
   var windowEndIso = new Date(now.getTime() + 193 * 3600000).toISOString();
   var userIds = getPushTargetUserIds_(cfg);
@@ -978,16 +1028,69 @@ function checkDeadlineReminders_(cfg) {
       continue;
     }
 
+    var remainingExamsCache = null;
+
     for (var i = 0; i < tasks.length; i++) {
       var task = tasks[i];
       var dueDate = new Date(task.due_at);
       var minutesLeft = (dueDate.getTime() - now.getTime()) / 60000;
+      var sent = task.sent_reminders || [];
+
+      // A. Lời động viên / an ủi ngay sau khi thi cuối kỳ xong (95–240 phút sau giờ bắt đầu thi)
+      if (minutesLeft <= -95 && minutesLeft >= -240) {
+        var postMeta = classifyReminderMetaGas_(task, '');
+        if (postMeta.kind === 'final_exam' && sent.indexOf(POST_EXAM_COMFORT_SENTINEL) === -1) {
+          if (remainingExamsCache === null) {
+            remainingExamsCache = 0;
+            try {
+              var futureRows = supabaseRequest_(
+                cfg,
+                'GET',
+                '/rest/v1/tasks?select=id,title,external_id,source,course_code&user_id=eq.' +
+                  encodeURIComponent(targetUserId) +
+                  '&status=neq.done&deleted_at=is.null&due_at=gt.' +
+                  encodeURIComponent(nowIso)
+              );
+              for (var f = 0; f < futureRows.length; f++) {
+                if (classifyReminderMetaGas_(futureRows[f], '').kind === 'final_exam') {
+                  remainingExamsCache++;
+                }
+              }
+            } catch (remErr) {
+              remainingExamsCache = 1; // fallback an toàn nếu lỗi mạng
+            }
+          }
+
+          var comfort = buildPostExamComfortCopyGas_(task, remainingExamsCache);
+          notifyAllChannels_(cfg, {
+            targetUserId: targetUserId,
+            skipEmail: true,
+            title: comfort.title,
+            body: comfort.body,
+            url: cfg.appUrl,
+            tag: 'post-exam-' + task.id,
+            requireInteraction: false,
+          });
+
+          supabaseRequest_(
+            cfg,
+            'PATCH',
+            '/rest/v1/tasks?id=eq.' + encodeURIComponent(task.id),
+            {
+              sent_reminders: sent.concat([POST_EXAM_COMFORT_SENTINEL]),
+              updated_at: new Date().toISOString(),
+            }
+          );
+          notified++;
+        }
+        continue;
+      }
+
       if (minutesLeft < -60) continue;
 
       var offsets = (task.reminder_offsets && task.reminder_offsets.length)
         ? task.reminder_offsets
         : DEFAULT_REMINDER_OFFSETS;
-      var sent = task.sent_reminders || [];
 
       var newlyTriggered = [];
       for (var j = 0; j < offsets.length; j++) {
@@ -1816,11 +1919,11 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
       '&order=start_period.asc'
   );
 
-  // 3. Lấy deadline chưa xong có hạn vào ngày mai (nhắc phụ tiện lợi)
+  // 3. Lấy deadline / lịch thi chưa xong vào ngày mai (kèm source, external_id để nhận diện chuẩn Lịch thi)
   var tomorrowDeadlines = supabaseRequest_(
     cfg,
     'GET',
-    '/rest/v1/tasks?select=title,course_code,due_at&user_id=eq.' +
+    '/rest/v1/tasks?select=title,course_code,due_at,source,external_id&user_id=eq.' +
       encodeURIComponent(targetUserId) +
       '&status=neq.done&deleted_at=is.null&due_at=gte.' +
       encodeURIComponent(tomorrowStartIso) +
@@ -1829,20 +1932,75 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
       '&order=due_at.asc'
   );
 
-  var todayIsoDow = Utilities.formatDate(now, TIMEZONE, 'u'); // '5'=Fri, '6'=Sat, '7'=Sun
-  var isFridayNightFree = todayIsoDow === '5' && tomorrowClasses.length === 0;
-  var isSaturdayNightFree = todayIsoDow === '6' && tomorrowClasses.length === 0;
-  var isSundayNight = todayIsoDow === '7';
+  var tomorrowFinalExams = [];
+  var tomorrowMajorEvents = [];
+  var tomorrowOtherDeadlines = [];
+  for (var td = 0; td < tomorrowDeadlines.length; td++) {
+    var dTask = tomorrowDeadlines[td];
+    var dMeta = classifyReminderMetaGas_(dTask, '');
+    if (dMeta.kind === 'final_exam') {
+      tomorrowFinalExams.push({ task: dTask, meta: dMeta });
+    } else if (dMeta.kind === 'midterm' || dMeta.kind === 'presentation') {
+      tomorrowMajorEvents.push({ task: dTask, meta: dMeta });
+    } else {
+      tomorrowOtherDeadlines.push(dTask);
+    }
+  }
 
-  var title = isFridayNightFree
-    ? '🎉 Chúc cuối tuần vui!'
-    : isSaturdayNightFree
-      ? '✨ Chúc Chủ Nhật chill!'
-      : tomorrowClasses.length > 0
-        ? '🌙 ' + tomorrowWeekday + ': ' + tomorrowClasses.length + ' buổi học'
-        : '🌙 ' + tomorrowWeekday + ': trống lịch học';
+  var hasImportantTomorrow = tomorrowFinalExams.length > 0 || tomorrowMajorEvents.length > 0;
+  var todayIsoDow = Utilities.formatDate(now, TIMEZONE, 'u'); // '5'=Fri, '6'=Sat, '7'=Sun
+  // KHÔNG bao giờ chúc "chill cuối tuần" nếu ngày mai có Lịch thi / Kiểm tra / Thuyết trình!
+  var isFridayNightFree = todayIsoDow === '5' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  var isSaturdayNightFree = todayIsoDow === '6' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  var isSundayNight = todayIsoDow === '7' && !hasImportantTomorrow;
+
+  var title = '';
+  if (tomorrowFinalExams.length === 1) {
+    var exCode = String(tomorrowFinalExams[0].task.course_code || '').trim();
+    title = exCode ? '🎓 Mai thi • ' + exCode : '🎓 Ngày mai có lịch thi!';
+  } else if (tomorrowFinalExams.length > 1) {
+    title = '🎓 Mai có ' + tomorrowFinalExams.length + ' môn thi!';
+  } else if (tomorrowMajorEvents.length > 0) {
+    var firstMajor = tomorrowMajorEvents[0];
+    var majCode = String(firstMajor.task.course_code || '').trim();
+    if (firstMajor.meta.kind === 'presentation') {
+      title = '🎤 Mai có thuyết trình!';
+    } else {
+      title = majCode ? '📝 Mai k.tra • ' + majCode : '📝 Mai có bài kiểm tra';
+    }
+  } else if (isFridayNightFree) {
+    title = '🎉 Chúc cuối tuần vui!';
+  } else if (isSaturdayNightFree) {
+    title = '✨ Chúc Chủ Nhật chill!';
+  } else if (tomorrowClasses.length > 0) {
+    title = '🌙 ' + tomorrowWeekday + ': ' + tomorrowClasses.length + ' buổi học';
+  } else {
+    title = '🌙 ' + tomorrowWeekday + ': trống lịch học';
+  }
 
   var lines = [];
+  // Nếu ngày mai có Thi cuối kỳ -> đặt LÊN ĐẦU TIÊN để nổi bật tuyệt đối!
+  if (tomorrowFinalExams.length > 0) {
+    var exParts = [];
+    for (var eIdx = 0; eIdx < tomorrowFinalExams.length; eIdx++) {
+      var exItem = tomorrowFinalExams[eIdx];
+      var exHm = Utilities.formatDate(new Date(exItem.task.due_at), TIMEZONE, 'HH:mm');
+      var exName = exItem.meta.cleanTitle.replace(/^thi\s+/i, '').trim() || exItem.meta.cleanTitle;
+      exParts.push(exHm + ' ' + exName);
+    }
+    lines.push('🎓 Lịch thi ngày mai (' + tomorrowShort + '): ' + exParts.join(' • '));
+  }
+
+  if (tomorrowMajorEvents.length > 0) {
+    var majParts = [];
+    for (var mIdx = 0; mIdx < tomorrowMajorEvents.length; mIdx++) {
+      var mItem = tomorrowMajorEvents[mIdx];
+      var mHm = Utilities.formatDate(new Date(mItem.task.due_at), TIMEZONE, 'HH:mm');
+      majParts.push(mHm + ' ' + mItem.meta.cleanTitle);
+    }
+    lines.push('📌 Sự kiện quan trọng (' + tomorrowShort + '): ' + majParts.join(' • '));
+  }
+
   if (doneToday.length > 0) {
     var doneNames = [];
     for (var i = 0; i < Math.min(2, doneToday.length); i++) {
@@ -1860,16 +2018,16 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
       var loc = c.is_online ? 'Online' : c.room || 'Tại trường';
       clsParts.push(stHm + ' ' + c.course_name + ' (' + loc + ')');
     }
-    lines.push('📅 Lịch ngày mai (' + tomorrowShort + '): ' + clsParts.join(' • '));
-  } else {
+    lines.push('📅 Lịch học (' + tomorrowShort + '): ' + clsParts.join(' • '));
+  } else if (!hasImportantTomorrow) {
     lines.push('📅 Lịch ngày mai (' + tomorrowShort + '): Không có tiết học.');
   }
 
-  if (tomorrowDeadlines.length > 0) {
-    var firstDue = tomorrowDeadlines[0];
+  if (tomorrowOtherDeadlines.length > 0) {
+    var firstDue = tomorrowOtherDeadlines[0];
     var dueHm = Utilities.formatDate(new Date(firstDue.due_at), TIMEZONE, 'HH:mm');
     lines.push(
-      '⏰ Lịch nhắc ngày mai (' + tomorrowDeadlines.length + '): ' + firstDue.title + ' (' + dueHm + ')'
+      '⏰ Hạn nộp ngày mai (' + tomorrowOtherDeadlines.length + '): ' + firstDue.title + ' (' + dueHm + ')'
     );
   }
 
@@ -1894,7 +2052,11 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
     lines.push('🌦️ Thời tiết ngày mai: ' + tomorrowWeatherLine);
   }
 
-  if (isFridayNightFree) {
+  if (tomorrowFinalExams.length > 0) {
+    lines.push('💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức — chúc bạn mai thi thật tốt nhé!');
+  } else if (tomorrowMajorEvents.length > 0) {
+    lines.push('💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé — chúc bạn ngày mai thật tự tin!');
+  } else if (isFridayNightFree) {
     lines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
     lines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');
