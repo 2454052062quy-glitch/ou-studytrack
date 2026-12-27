@@ -128,7 +128,7 @@ export function SettingsPage({
   onSyncNow,
   onAuthChanged,
 }: SettingsPageProps) {
-  const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP === 'true';
+  const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP !== 'false';
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -785,10 +785,10 @@ export function SettingsPage({
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-slate-300 leading-relaxed space-y-1">
                   <div className="font-semibold text-sky-300">
-                    Tài khoản đồng bộ cá nhân (RLS)
+                    Riêng tư tuyệt đối cho từng người dùng (RLS)
                   </div>
                   <p className="text-[11px] text-slate-400">
-                    Dữ liệu được bảo vệ bằng <strong>Row-Level Security (RLS)</strong> trên Supabase của riêng bạn. Không cần đăng nhập vẫn dùng được 100% tính năng Offline trên máy này.
+                    Mỗi tài khoản được tách biệt dữ liệu hoàn toàn bằng bảo mật <strong>Row-Level Security (RLS)</strong>. Không cần đăng nhập vẫn dùng được 100% tính năng Offline trên máy này.
                   </p>
                 </div>
 
