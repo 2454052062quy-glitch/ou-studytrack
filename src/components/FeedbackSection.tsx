@@ -232,7 +232,7 @@ export function FeedbackSection({
                   maxLength={80}
                   value={senderName}
                   onChange={(e) => setSenderName(e.target.value)}
-                  placeholder="VD: Thảo • @ig_cua_ban"
+                  placeholder="VD: @ig_cua_ban"
                   className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500"
                 />
               </div>
