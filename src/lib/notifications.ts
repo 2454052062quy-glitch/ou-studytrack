@@ -3,6 +3,7 @@ import type { CampusWeatherInsight } from './campusWeather';
 import { formatDateTimeVN, formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { buildEveningReport } from './eveningReport';
 import { formatExamCountdown, type ExamRecord } from './ouExamParser';
+import { evaluateLmsLinkHealth } from './lmsLinkHealth';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
 import {
@@ -23,7 +24,7 @@ export interface InAppNotificationItem {
   title: string;
   body: string;
   badge: string;
-  actionTab?: 'dashboard' | 'schedule' | 'tasks';
+  actionTab?: 'dashboard' | 'schedule' | 'tasks' | 'settings';
   actionLabel?: string;
   externalUrl?: string;
   externalLabel?: string;
@@ -64,12 +65,58 @@ export function buildInAppNotifications(params: {
   sessions: ClassSession[];
   exams?: ExamRecord[];
   weather: CampusWeatherInsight | null;
+  lmsIcsUrl?: string;
+  lmsUrlUpdatedAt?: string;
+  semesterKey?: string;
   now?: Date;
 }): InAppNotificationItem[] {
-  const { tasks, sessions, exams = [], weather, now = new Date() } = params;
+  const {
+    tasks,
+    sessions,
+    exams = [],
+    weather,
+    lmsIcsUrl,
+    lmsUrlUpdatedAt,
+    semesterKey,
+    now = new Date(),
+  } = params;
   const nowMs = now.getTime();
   const todayKey = toLocalDateKey(now);
   const items: InAppNotificationItem[] = [];
+
+  // 0. Proactive LMS .ics link expiry / semester mismatch alert
+  if (lmsIcsUrl?.trim()) {
+    const lmsHealth = evaluateLmsLinkHealth({
+      lmsIcsUrl,
+      lmsUrlUpdatedAt,
+      semesterKey,
+      now,
+    });
+    if (
+      lmsHealth.status === 'expired' ||
+      lmsHealth.status === 'expiring' ||
+      lmsHealth.status === 'semester_mismatch' ||
+      lmsHealth.status === 'short_preset'
+    ) {
+      items.push({
+        id: `lms-link-${lmsHealth.status}-${lmsHealth.daysLeft ?? 'x'}`,
+        category: 'deadline',
+        severity:
+          lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+            ? 'critical'
+            : 'warn',
+        title: lmsHealth.title,
+        body: lmsHealth.detail,
+        badge: `LMS • ${lmsHealth.badge}`,
+        actionTab: 'settings',
+        actionLabel: 'Cập nhật link LMS',
+        sortWeight:
+          lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+            ? 8
+            : 20,
+      });
+    }
+  }
 
   // 1. Campus Weather & Commute advisories (Rain / Heat / Cold / Rush-hour)
   if (weather) {

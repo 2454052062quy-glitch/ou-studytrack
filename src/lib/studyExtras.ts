@@ -88,6 +88,7 @@ export interface ExtrasSyncMeta {
   markersUpdatedAt: string;
   attendanceUpdatedAt: string;
   notesUpdatedAt: string;
+  lmsUrlUpdatedAt?: string;
   lastSyncedAt?: string;
   dirty: boolean;
 }
@@ -97,6 +98,7 @@ const DEFAULT_EXTRAS_META: ExtrasSyncMeta = {
   markersUpdatedAt: '',
   attendanceUpdatedAt: '',
   notesUpdatedAt: '',
+  lmsUrlUpdatedAt: '',
   lastSyncedAt: '',
   dirty: false,
 };
@@ -113,6 +115,7 @@ export function loadExtrasSyncMeta(): ExtrasSyncMeta {
       attendanceUpdatedAt:
         typeof obj.attendanceUpdatedAt === 'string' ? obj.attendanceUpdatedAt : '',
       notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
+      lmsUrlUpdatedAt: typeof obj.lmsUrlUpdatedAt === 'string' ? obj.lmsUrlUpdatedAt : '',
       lastSyncedAt: typeof obj.lastSyncedAt === 'string' ? obj.lastSyncedAt : '',
       dirty: Boolean(obj.dirty),
     };
@@ -133,7 +136,7 @@ export function saveExtrasSyncMeta(meta: ExtrasSyncMeta): ExtrasSyncMeta {
 }
 
 export function touchExtrasSyncMeta(
-  section: 'exams' | 'markers' | 'attendance' | 'notes',
+  section: 'exams' | 'markers' | 'attendance' | 'notes' | 'lms',
   iso = new Date().toISOString(),
 ): ExtrasSyncMeta {
   const cur = loadExtrasSyncMeta();
@@ -142,6 +145,7 @@ export function touchExtrasSyncMeta(
   else if (section === 'markers') next.markersUpdatedAt = iso;
   else if (section === 'attendance') next.attendanceUpdatedAt = iso;
   else if (section === 'notes') next.notesUpdatedAt = iso;
+  else if (section === 'lms') next.lmsUrlUpdatedAt = iso;
   return saveExtrasSyncMeta(next);
 }
 

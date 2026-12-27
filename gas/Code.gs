@@ -117,6 +117,16 @@ function runScheduledSync() {
     Logger.log('Pre-class weather alert warning: ' + err.message);
   }
 
+  try {
+    var lmsExpiryStats = checkLmsLinkExpiryPush_(cfg);
+    if (lmsExpiryStats.sent > 0) {
+      summaryParts.push('Nhắc hạn link LMS: ' + lmsExpiryStats.sent);
+      detailLines.push(lmsExpiryStats.summary);
+    }
+  } catch (err) {
+    Logger.log('LMS link expiry check warning: ' + err.message);
+  }
+
   var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
   writeSyncLog_(cfg, hasError ? 'error' : 'ok', summary, detailLines.join('\n'));
   Logger.log(summary + (detailLines.length ? '\n' + detailLines.join('\n') : ''));
@@ -382,11 +392,21 @@ function syncLmsToGcalAndSupabase_(cfg) {
   }
 
   var resp = UrlFetchApp.fetch(activeLmsUrl, { muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) {
-    throw new Error('Không tải được LMS .ics (HTTP ' + resp.getResponseCode() + ')');
+  var statusCode = resp.getResponseCode();
+  var bodyText = resp.getContentText('UTF-8') || '';
+  if (statusCode === 401 || statusCode === 403 || statusCode === 404 || (statusCode === 200 && bodyText.indexOf('BEGIN:VCALENDAR') === -1)) {
+    notifyDeadLmsLinkOnce_(cfg, cfg.supabaseUserId, activeLmsUrl, statusCode);
+    throw new Error(
+      'Link LMS .ics có vẻ đã hết hạn hoặc không trả về lịch hợp lệ (HTTP ' +
+        statusCode +
+        '). Vui lòng vào LMS OU copy lại URL lịch mới trong Cài đặt!'
+    );
+  }
+  if (statusCode !== 200) {
+    throw new Error('Không tải được LMS .ics (HTTP ' + statusCode + ')');
   }
 
-  var events = parseIcsEvents_(resp.getContentText('UTF-8'));
+  var events = parseIcsEvents_(bodyText);
   // Minimal Workspace Steel Slate (#262E36) — chỉ Kiểm tra/Thi mới tô màu Đỏ!
   var gcal = getOrCreateCalendar_(cfg.lmsCalendarName, '#262E36', 'Deadline bài tập & kiểm tra tự động từ LMS OU');
   if (gcal.getColor() !== '#262E36') {
@@ -2287,6 +2307,214 @@ function checkPreClassWeatherAlerts_(cfg, forceSend) {
   }
 
   return { sent: totalSent, summary: summaries.join(' | ') };
+}
+
+// ============================================================================
+// 5B. Theo dõi & cảnh báo Link LMS OU (.ics) sắp hết hạn (< 60 ngày / lệch kỳ / lỗi token)
+// ============================================================================
+
+function hashShortKey_(str) {
+  var s = String(str || '');
+  var h = 0;
+  for (var i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  }
+  return String(Math.abs(h));
+}
+
+function notifyDeadLmsLinkOnce_(cfg, targetUserId, lmsUrl, statusCode) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var dedupKey = 'LMS_DEAD_' + String(targetUserId || '').slice(0, 10) + '_' + hashShortKey_(lmsUrl);
+    var lastSentMs = Number(props.getProperty(dedupKey) || '0');
+    // Tối đa nhắc 1 lần mỗi 3 ngày cho cùng 1 link bị lỗi để không spam
+    if (Date.now() - lastSentMs < 3 * 86400000) return;
+
+    notifyAllChannels_(cfg, {
+      targetUserId: targetUserId,
+      skipEmail: true,
+      title: '⚠️ Link LMS đã hết hạn!',
+      body:
+        'Hệ thống không đọc được lịch từ LMS OU nữa (HTTP ' +
+        statusCode +
+        '). Vui lòng vào LMS copy lại URL lịch mới và dán vào Cài đặt → Cloud Sync & LMS OU nhé!',
+      url: cfg.appUrl ? cfg.appUrl + '/?tab=settings' : '',
+      tag: 'lms-link-dead',
+      requireInteraction: true,
+    });
+    props.setProperty(dedupKey, String(Date.now()));
+  } catch (err) {
+    Logger.log('notifyDeadLmsLinkOnce_ error: ' + err.message);
+  }
+}
+
+function evaluateLmsLinkExpiryGas_(lmsUrl, updatedAtIso, semesterKey, now) {
+  var url = String(lmsUrl || '').trim();
+  if (!url) return null;
+
+  var presetMatch = url.match(/[?&]preset_time=([^&#]+)/i);
+  var preset = presetMatch ? String(presetMatch[1]).toLowerCase() : 'recentupcoming';
+  var maxDays = preset === 'weeknow' ? 7 : preset === 'monthnow' ? 30 : 60;
+  var warnDays = preset === 'weeknow' ? 2 : preset === 'monthnow' ? 5 : 7;
+
+  // Kiểm tra lệch học kỳ (VD link /261/ trong khi TKB đang kỳ 20262 -> 262)
+  var urlSemMatch = url.match(/lms\.ou\.edu\.vn\/(20\d{3}|\d{3})\//i);
+  var urlSemShort = urlSemMatch
+    ? (urlSemMatch[1].length === 5 ? urlSemMatch[1].slice(2) : urlSemMatch[1])
+    : '';
+  var activeDigits = String(semesterKey || '').replace(/\D/g, '');
+  var activeSemShort =
+    activeDigits.length === 5 && activeDigits.indexOf('20') === 0
+      ? activeDigits.slice(2)
+      : activeDigits.length === 3
+        ? activeDigits
+        : '';
+
+  if (urlSemShort && activeSemShort && urlSemShort !== activeSemShort) {
+    return {
+      stage: 'mismatch_' + urlSemShort + '_' + activeSemShort,
+      title: '⚠️ Đổi link LMS kỳ mới!',
+      body:
+        'Link LMS hiện đang ở kỳ /' +
+        urlSemShort +
+        '/ trong khi TKB của bạn là kỳ ' +
+        activeSemShort +
+        '. Vào LMS kỳ mới lấy URL lịch rồi dán lại trong Cài đặt nhé!',
+    };
+  }
+
+  var updatedMs = updatedAtIso ? Date.parse(updatedAtIso) : NaN;
+  if (isNaN(updatedMs)) {
+    if (preset === 'weeknow') {
+      return {
+        stage: 'short_weeknow',
+        title: '🔗 Link LMS chỉ 7 ngày',
+        body:
+          'Link LMS bạn dán đang chọn "Tuần này" nên sẽ nhanh hết hạn. Hãy vào LMS xuất lại theo "Sắp tới và gần đây (60 ngày)" rồi dán vào Cài đặt nhé!',
+      };
+    }
+    return null;
+  }
+
+  var daysUsed = Math.max(0, Math.floor((now.getTime() - updatedMs) / 86400000));
+  var daysLeft = maxDays - daysUsed;
+
+  if (daysLeft <= 0) {
+    return {
+      stage: 'expired',
+      title: '⚠️ Link LMS đã hết hạn!',
+      body:
+        'Link lịch LMS OU đã dùng ' +
+        daysUsed +
+        ' ngày (quá mốc ' +
+        maxDays +
+        ' ngày). Vui lòng vào LMS lấy lại URL lịch mới và dán trong Cài đặt → Cloud Sync & LMS OU kẻo lỡ deadline nhé!',
+    };
+  }
+  if (daysLeft <= 2) {
+    return {
+      stage: 'warn_2d',
+      title: '🔗 Link LMS sắp hết hạn',
+      body:
+        'Link lịch LMS OU chỉ còn ' +
+        daysLeft +
+        ' ngày nữa là chạm mốc ' +
+        maxDays +
+        ' ngày. Vào LMS copy cập nhật lại link mới trong Cài đặt ngay để không bị gián đoạn nhắc bài nhé!',
+    };
+  }
+  if (daysLeft <= warnDays) {
+    return {
+      stage: 'warn_7d',
+      title: '🔗 Link LMS sắp hết hạn',
+      body:
+        'Link lịch LMS OU đã dùng ' +
+        daysUsed +
+        '/' +
+        maxDays +
+        ' ngày (còn ' +
+        daysLeft +
+        ' ngày). Nhớ vào LMS lấy lại URL lịch mới rồi cập nhật trong Cài đặt nhé!',
+    };
+  }
+  if (preset === 'weeknow') {
+    return {
+      stage: 'short_weeknow',
+      title: '🔗 Link LMS chỉ 7 ngày',
+      body:
+        'Link LMS bạn dán đang chọn "Tuần này" (còn ' +
+        daysLeft +
+        ' ngày). Hãy xuất lại theo "Sắp tới và gần đây (60 ngày)" rồi dán vào Cài đặt để đỡ phải đổi thường xuyên nhé!',
+    };
+  }
+  return null;
+}
+
+function checkLmsLinkExpiryPush_(cfg) {
+  var props = PropertiesService.getScriptProperties();
+  var now = new Date();
+  var userIds = getPushTargetUserIds_(cfg);
+  var sent = 0;
+
+  for (var u = 0; u < userIds.length; u++) {
+    var targetUserId = userIds[u];
+    try {
+      var rows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/user_settings?select=lms_ics_url,semester_key,course_links,updated_at&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&limit=1'
+      );
+      if (!rows || rows.length === 0) continue;
+      var row = rows[0];
+      var lmsUrl = String(row.lms_ics_url || '').trim();
+      if (!lmsUrl) continue;
+
+      var extras =
+        row.course_links &&
+        typeof row.course_links === 'object' &&
+        row.course_links.__oumate_extras_v1__
+          ? row.course_links.__oumate_extras_v1__
+          : null;
+      var updatedAtIso =
+        extras && typeof extras.lmsUrlUpdatedAt === 'string' && extras.lmsUrlUpdatedAt
+          ? extras.lmsUrlUpdatedAt
+          : String(row.updated_at || '');
+
+      var alert = evaluateLmsLinkExpiryGas_(lmsUrl, updatedAtIso, row.semester_key || '', now);
+      if (!alert) continue;
+
+      var stampDay = updatedAtIso ? updatedAtIso.slice(0, 10) : 'na';
+      var dedupKey =
+        'LMS_EXP_' +
+        String(targetUserId).slice(0, 10) +
+        '_' +
+        alert.stage +
+        '_' +
+        hashShortKey_(lmsUrl + '|' + stampDay);
+      if (props.getProperty(dedupKey)) continue;
+
+      notifyAllChannels_(cfg, {
+        targetUserId: targetUserId,
+        skipEmail: true,
+        title: alert.title,
+        body: alert.body,
+        url: cfg.appUrl ? cfg.appUrl + '/?tab=settings' : '',
+        tag: 'lms-expiry-' + alert.stage,
+        requireInteraction: alert.stage === 'expired' || alert.stage.indexOf('mismatch') === 0,
+      });
+      props.setProperty(dedupKey, now.toISOString());
+      sent++;
+    } catch (err) {
+      Logger.log('checkLmsLinkExpiryPush_ user ' + targetUserId + ' error: ' + err.message);
+    }
+  }
+
+  return {
+    sent: sent,
+    summary: sent > 0 ? 'Đã nhắc cập nhật link LMS cho ' + sent + ' tài khoản.' : '',
+  };
 }
 
 function checkPreClassWeatherAlertsForUser_(cfg, targetUserId, forceSend, weatherCache) {

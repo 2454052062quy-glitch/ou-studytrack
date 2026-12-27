@@ -1,5 +1,6 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import { sanitizeCustomCampuses } from './campusPresets';
+import { loadLmsUrlUpdatedAt, saveLmsUrlUpdatedAt } from './lmsLinkHealth';
 import { loadExams, saveExams, type ExamRecord } from './ouExamParser';
 import {
   loadAttendanceMap,
@@ -460,6 +461,7 @@ export interface SyncedStudyExtrasEnvelope {
   attendanceUpdatedAt: string;
   courseNotes: Record<string, CourseNote>;
   notesUpdatedAt: string;
+  lmsUrlUpdatedAt?: string;
 }
 
 function sanitizePlainRecord<T>(raw: unknown): Record<string, T> {
@@ -481,6 +483,7 @@ function sanitizeExtrasEnvelope(raw: unknown): SyncedStudyExtrasEnvelope | null 
       typeof obj.attendanceUpdatedAt === 'string' ? obj.attendanceUpdatedAt : '',
     courseNotes: sanitizePlainRecord<CourseNote>(obj.courseNotes),
     notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
+    lmsUrlUpdatedAt: typeof obj.lmsUrlUpdatedAt === 'string' ? obj.lmsUrlUpdatedAt : '',
   };
 }
 
@@ -530,7 +533,8 @@ function hasAnyExtrasData(env: SyncedStudyExtrasEnvelope): boolean {
     env.exams.length > 0 ||
     Object.keys(env.sessionMarkers).length > 0 ||
     Object.keys(env.attendance).length > 0 ||
-    Object.keys(env.courseNotes).length > 0
+    Object.keys(env.courseNotes).length > 0 ||
+    Boolean(env.lmsUrlUpdatedAt)
   );
 }
 
@@ -662,6 +666,7 @@ export function mergeSyncedStudyExtras(
     attendanceUpdatedAt: local.meta.attendanceUpdatedAt,
     courseNotes: local.courseNotes,
     notesUpdatedAt: local.meta.notesUpdatedAt,
+    lmsUrlUpdatedAt: local.meta.lmsUrlUpdatedAt ?? '',
   };
 
   if (!remote) {
@@ -689,6 +694,7 @@ export function mergeSyncedStudyExtras(
         localEnv.notesUpdatedAt ||
         latestEntryTimestamp(localEnv.courseNotes) ||
         (Object.keys(localEnv.courseNotes).length > 0 ? nowIso : ''),
+      lmsUrlUpdatedAt: localEnv.lmsUrlUpdatedAt ?? '',
     };
     return { merged: seeded, localChanged: false, shouldPush: true };
   }
@@ -750,6 +756,13 @@ export function mergeSyncedStudyExtras(
     nowIso,
   );
 
+  const localLmsAt = localEnv.lmsUrlUpdatedAt ?? '';
+  const remoteLmsAt = remote.lmsUrlUpdatedAt ?? '';
+  const mergedLmsAt =
+    remoteLmsAt && (!localLmsAt || isRemoteNewerOrEqual(remoteLmsAt, localLmsAt))
+      ? remoteLmsAt
+      : localLmsAt;
+
   const merged: SyncedStudyExtrasEnvelope = {
     version: 1,
     exams: mergedExams,
@@ -760,6 +773,7 @@ export function mergeSyncedStudyExtras(
     attendanceUpdatedAt: attRes.updatedAt,
     courseNotes: notesRes.merged,
     notesUpdatedAt: notesRes.updatedAt,
+    lmsUrlUpdatedAt: mergedLmsAt,
   };
 
   const localChanged =
@@ -768,12 +782,14 @@ export function mergeSyncedStudyExtras(
       sessionMarkers: localEnv.sessionMarkers,
       attendance: localEnv.attendance,
       courseNotes: localEnv.courseNotes,
+      lmsUrlUpdatedAt: localLmsAt,
     }) !==
     stableJson({
       exams: merged.exams,
       sessionMarkers: merged.sessionMarkers,
       attendance: merged.attendance,
       courseNotes: merged.courseNotes,
+      lmsUrlUpdatedAt: mergedLmsAt,
     });
 
   const remoteChanged =
@@ -782,12 +798,14 @@ export function mergeSyncedStudyExtras(
       sessionMarkers: remote.sessionMarkers,
       attendance: remote.attendance,
       courseNotes: remote.courseNotes,
+      lmsUrlUpdatedAt: remoteLmsAt,
     }) !==
     stableJson({
       exams: merged.exams,
       sessionMarkers: merged.sessionMarkers,
       attendance: merged.attendance,
       courseNotes: merged.courseNotes,
+      lmsUrlUpdatedAt: mergedLmsAt,
     });
 
   const shouldPush = local.meta.dirty || remoteChanged;
@@ -1040,12 +1058,14 @@ export async function syncWithCloud(): Promise<SyncResult> {
       remoteSettings?.course_links,
     );
 
+    const rawLocalMeta = loadExtrasSyncMeta();
+    const localLmsAt = rawLocalMeta.lmsUrlUpdatedAt || loadLmsUrlUpdatedAt();
     const localExtrasInput = {
       exams: loadExams(),
       sessionMarkers: loadSessionMarkers(),
       attendance: loadAttendanceMap(),
       courseNotes: loadCourseNotes(),
-      meta: loadExtrasSyncMeta(),
+      meta: { ...rawLocalMeta, lmsUrlUpdatedAt: localLmsAt },
     };
     const {
       merged: mergedExtras,
@@ -1058,6 +1078,9 @@ export async function syncWithCloud(): Promise<SyncResult> {
       saveSessionMarkersMap(mergedExtras.sessionMarkers);
       saveAttendanceMap(mergedExtras.attendance);
       saveCourseNotesMap(mergedExtras.courseNotes);
+      if (mergedExtras.lmsUrlUpdatedAt) {
+        saveLmsUrlUpdatedAt(mergedExtras.lmsUrlUpdatedAt);
+      }
       syncedExtras = true;
     }
     if (extrasLocalChanged || (remoteExtras && !localExtrasInput.meta.dirty)) {
@@ -1066,6 +1089,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
         markersUpdatedAt: mergedExtras.markersUpdatedAt,
         attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
         notesUpdatedAt: mergedExtras.notesUpdatedAt,
+        lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
         lastSyncedAt: extrasShouldPush
           ? localExtrasInput.meta.lastSyncedAt
           : new Date().toISOString(),
@@ -1209,6 +1233,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
             markersUpdatedAt: mergedExtras.markersUpdatedAt,
             attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
             notesUpdatedAt: mergedExtras.notesUpdatedAt,
+            lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
             lastSyncedAt: new Date().toISOString(),
             dirty: false,
           });
@@ -1554,6 +1579,10 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
     }
   }
 
+  const nowIso = new Date().toISOString();
+  const nextLmsUpdatedAt = trimmed ? nowIso : '';
+  saveLmsUrlUpdatedAt(nextLmsUpdatedAt);
+  touchExtrasSyncMeta('lms', nextLmsUpdatedAt);
   await updateSettings({ lmsIcsUrl: trimmed, settingsDirty: true });
 
   if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -1626,10 +1655,12 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
   }
 
   await updateSettings({ settingsDirty: false });
+  // Push updated `lmsUrlUpdatedAt` timestamp inside `course_links` envelope so Apps Script resets the 60-day timer immediately
+  void syncWithCloud();
   return {
     ok: true,
     message: trimmed
-      ? 'Đã lưu link LMS lên Cloud! Cả Vercel lẫn Google Apps Script sẽ tự dùng link mới này.'
+      ? 'Đã lưu link LMS lên Cloud & đặt lại mốc theo dõi 60 ngày! Cả Vercel lẫn Google Apps Script sẽ tự dùng link mới.'
       : 'Đã xóa link LMS trong Cài đặt Cloud (sẽ quay lại dùng biến dự phòng nếu có).',
   };
 }

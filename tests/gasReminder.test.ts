@@ -15,6 +15,12 @@ interface GasContext {
     task: Record<string, unknown>,
     remainingExamsCount: number,
   ) => { title: string; body: string };
+  evaluateLmsLinkExpiryGas_: (
+    lmsUrl: string,
+    updatedAtIso: string,
+    semesterKey: string,
+    now: Date,
+  ) => { stage: string; title: string; body: string } | null;
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
   dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
   supabaseRequest_: (...args: unknown[]) => unknown;
@@ -324,5 +330,53 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     );
     expect(lastExamMsg.title).toBe('🎊 Xong kỳ thi rồi!!');
     expect(lastExamMsg.body).toContain('môn cuối (Dự báo trong kinh doanh)');
+  });
+
+  it('evaluates LMS .ics link expiry in GAS with compact iPhone-safe titles (<= 24 chars)', () => {
+    const gas = loadGasSandbox();
+    const url =
+      'https://lms.ou.edu.vn/261/calendar/export_execute.php?userid=1529&authtoken=xyz&preset_time=recentupcoming';
+
+    // Fresh (20 days used) -> null (no alert)
+    expect(
+      gas.evaluateLmsLinkExpiryGas_(
+        url,
+        '2026-10-01T00:00:00Z',
+        '20261',
+        new Date('2026-10-21T00:00:00Z'),
+      ),
+    ).toBeNull();
+
+    // 55 days used -> warn_7d
+    const warn7 = gas.evaluateLmsLinkExpiryGas_(
+      url,
+      '2026-10-01T00:00:00Z',
+      '20261',
+      new Date('2026-11-25T00:00:00Z'),
+    );
+    expect(warn7?.stage).toBe('warn_7d');
+    expect(warn7?.title.length).toBeLessThanOrEqual(24);
+    expect(warn7?.body).toContain('còn 5 ngày');
+
+    // 62 days used -> expired
+    const expired = gas.evaluateLmsLinkExpiryGas_(
+      url,
+      '2026-10-01T00:00:00Z',
+      '20261',
+      new Date('2026-12-02T00:00:00Z'),
+    );
+    expect(expired?.stage).toBe('expired');
+    expect(expired?.title).toBe('⚠️ Link LMS đã hết hạn!');
+    expect(expired?.title.length).toBeLessThanOrEqual(24);
+
+    // Semester mismatch (/261/ vs 20262) -> mismatch alert
+    const mismatch = gas.evaluateLmsLinkExpiryGas_(
+      url,
+      '2026-12-20T00:00:00Z',
+      '20262',
+      new Date('2026-12-27T00:00:00Z'),
+    );
+    expect(mismatch?.stage).toBe('mismatch_261_262');
+    expect(mismatch?.title.length).toBeLessThanOrEqual(24);
   });
 });

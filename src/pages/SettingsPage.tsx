@@ -53,6 +53,11 @@ import {
   subscribeWebPush,
 } from '../lib/pushClient';
 import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
+import {
+  evaluateLmsLinkHealth,
+  loadLmsUrlUpdatedAt,
+  subscribeLmsUrlUpdatedAt,
+} from '../lib/lmsLinkHealth';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import {
   canPromptNativeInstall,
@@ -137,6 +142,7 @@ export function SettingsPage({
   const [lmsBusy, setLmsBusy] = useState(false);
 
   const [lmsUrlInput, setLmsUrlInput] = useState(settings.lmsIcsUrl ?? '');
+  const [lmsUrlUpdatedAt, setLmsUrlUpdatedAt] = useState(() => loadLmsUrlUpdatedAt());
   const [showLmsUrl, setShowLmsUrl] = useState(false);
   const [lmsUrlSaving, setLmsUrlSaving] = useState(false);
   const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -310,6 +316,18 @@ export function SettingsPage({
   useEffect(() => {
     setLmsUrlInput(settings.lmsIcsUrl ?? '');
   }, [settings.lmsIcsUrl]);
+
+  useEffect(() => subscribeLmsUrlUpdatedAt((next) => setLmsUrlUpdatedAt(next)), []);
+
+  const lmsHealth = useMemo(
+    () =>
+      evaluateLmsLinkHealth({
+        lmsIcsUrl: settings.lmsIcsUrl,
+        lmsUrlUpdatedAt,
+        semesterKey: settings.semesterKey,
+      }),
+    [settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey],
+  );
 
   const [customHours, setCustomHours] = useState<CustomScheduleHours>(
     settings.customHours,
@@ -699,8 +717,24 @@ export function SettingsPage({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Sang học kỳ mới (VD: <code>/262/</code>), bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — cả nút quét ngay lẫn Google Apps Script 24/7 sẽ tự dùng link mới.
+                    Sang học kỳ mới (VD: <code>/262/</code>) hoặc gần hết hạn 60 ngày, bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — hệ thống sẽ tự nhắc Push trước khi link hết hạn.
                   </p>
+                  {settings.lmsIcsUrl?.trim() && (
+                    <div
+                      className={`text-[11.5px] p-2.5 rounded-lg border leading-relaxed ${
+                        lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+                          ? 'bg-rose-500/10 border-rose-500/35 text-rose-300'
+                          : lmsHealth.status === 'expiring' || lmsHealth.status === 'short_preset'
+                            ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                            : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                      }`}
+                    >
+                      <div className="font-semibold">{lmsHealth.badge}</div>
+                      {lmsHealth.status !== 'ok' && (
+                        <div className="mt-0.5 opacity-90">{lmsHealth.detail}</div>
+                      )}
+                    </div>
+                  )}
                   {lmsUrlMsg && (
                     <p
                       className={`text-xs p-2.5 rounded-lg border ${

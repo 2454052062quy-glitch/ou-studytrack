@@ -58,6 +58,10 @@ import {
   saveReadNotificationIds,
 } from './lib/notifications';
 import {
+  loadLmsUrlUpdatedAt,
+  subscribeLmsUrlUpdatedAt,
+} from './lib/lmsLinkHealth';
+import {
   loadExams,
   saveExams,
   subscribeExams,
@@ -151,6 +155,9 @@ export function App() {
   );
   const [courseNotes, setCourseNotes] = useState<Record<string, CourseNote>>(() =>
     loadCourseNotes(),
+  );
+  const [lmsUrlUpdatedAt, setLmsUrlUpdatedAt] = useState<string>(() =>
+    loadLmsUrlUpdatedAt(),
   );
   const [focusModalOpen, setFocusModalOpen] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
@@ -438,12 +445,14 @@ export function App() {
     const unsubMarkers = subscribeSessionMarkers((next) => setSessionMarkers(next));
     const unsubAtt = subscribeAttendance((next) => setAttendanceMap(next));
     const unsubNotes = subscribeCourseNotes((next) => setCourseNotes(next));
+    const unsubLmsAt = subscribeLmsUrlUpdatedAt((next) => setLmsUrlUpdatedAt(next));
     return () => {
       unsubHome();
       unsubExams();
       unsubMarkers();
       unsubAtt();
       unsubNotes();
+      unsubLmsAt();
     };
   }, []);
 
@@ -478,9 +487,12 @@ export function App() {
         sessions,
         exams,
         weather: weatherInsight,
+        lmsIcsUrl: settings.lmsIcsUrl,
+        lmsUrlUpdatedAt,
+        semesterKey: settings.semesterKey,
         now,
       }),
-    [tasks, sessions, exams, weatherInsight, now],
+    [tasks, sessions, exams, weatherInsight, settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey, now],
   );
 
   const activeFocusTask = useMemo(
