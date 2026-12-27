@@ -207,29 +207,39 @@ export function FeedbackSection({
               })}
             </div>
 
-            <textarea
-              rows={3}
-              required
-              maxLength={1500}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Bạn gặp lỗi ở mục nào hoặc muốn OUMate bổ sung tính năng gì? Cứ chia sẻ thoải mái nhé..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500 resize-y"
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                maxLength={80}
-                value={senderName}
-                onChange={(e) => setSenderName(e.target.value)}
-                placeholder="Tên / IG / Liên hệ (tùy chọn)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder:text-slate-500"
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-slate-400">
+                Nội dung góp ý
+              </label>
+              <textarea
+                rows={4}
+                required
+                maxLength={1500}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Mô tả lỗi bạn gặp hoặc tính năng muốn OUMate bổ sung..."
+                className="w-full min-h-[104px] px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500 leading-relaxed resize-y"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-slate-400">
+                  Tên / IG / Liên hệ (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={senderName}
+                  onChange={(e) => setSenderName(e.target.value)}
+                  placeholder="VD: Thảo • @ig_cua_ban"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={submitting || message.trim().length < 3}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white border border-transparent whitespace-nowrap transition cursor-pointer"
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white border border-transparent whitespace-nowrap transition cursor-pointer"
               >
                 <Send className="w-4 h-4 shrink-0" />
                 {submitting ? 'Đang gửi góp ý...' : 'Gửi góp ý tới Nhan Pham'}

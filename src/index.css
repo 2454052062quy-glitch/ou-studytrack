@@ -640,11 +640,17 @@ input[type="range"].progress-slider {
   display: none;
 }
 
-/* Prevent iOS Safari & Mobile PWA auto-zoom when focusing inputs/selects/textareas (< 16px triggers forced zoom) */
+/* Prevent iOS Safari & Mobile PWA auto-zoom when focusing text inputs (< 16px triggers forced zoom),
+   while keeping ::placeholder crisp & proportional (13px) so empty boxes never look oversized! */
 @media (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
-  textarea,
-  select {
+  textarea {
     font-size: 16px !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 13px !important;
+    line-height: 1.45;
   }
 }
