@@ -991,17 +991,17 @@ function buildPostExamComfortCopyGas_(task, remainingExamsCount) {
       body:
         'Đã hoàn thành môn cuối (' +
         subject +
-        ')! Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều — ăn thật ngon, ngủ thật đã và tận hưởng kỳ nghỉ trọn vẹn nhé!',
+        ')! Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều — ăn thật ngon, ngủ thật đã nhé! Nếu còn hơi lo lắng về điểm, bấm mở Giả lập điểm để tính thử cho nhẹ lòng nha!',
     };
   }
 
   var pool = [
-    'Xong môn ' + subject + ' rồi! Dù kết quả thế nào bạn cũng đã cố gắng hết mình — tối nay ăn một bữa thật ngon và ngủ bù lại sức nhé!',
-    'Vượt ải ' + subject + ' rồi nhẹ cả người! Đừng tự áp lực về đáp án nữa, tự thưởng món bạn thích rồi nghỉ ngơi cho thật thoải mái nha!',
-    'Bạn vừa hoàn thành xong môn ' + subject + ' rồi đó! Mấy ngày ôn thi vất vả rồi, hôm nay nhớ ăn uống đầy đủ và ngủ một giấc thật sâu nhé!',
-    'Khép lại môn ' + subject + ' thật gọn gàng! Dù bài làm ra sao thì bạn cũng rất đáng khen rồi — thả lỏng nghe nhạc chill và nạp lại năng lượng nha!',
-    'Chúc mừng bạn đã đi qua môn ' + subject + '! Tạm gác bài vở sang một bên, uống nước, ăn món ngon và ngủ bù cho đã tối nay nhé!',
-    'Hoàn thành môn ' + subject + ' rồi nè! Kết quả thế nào cũng đã là nỗ lực của bạn — cho phép bản thân xả hơi và nghỉ ngơi thật tốt nha!',
+    'Xong môn ' + subject + ' rồi! Dù kết quả thế nào bạn cũng đã cố gắng hết mình — tối nay ăn ngon và ngủ bù lại sức nhé! Nếu còn hơi lo, bấm mở Giả lập điểm ước tính thử cho đỡ hồi hộp nha!',
+    'Vượt ải ' + subject + ' rồi nhẹ cả người! Tự thưởng món bạn thích rồi nghỉ ngơi cho thoải mái nha — nếu còn lăn tăn về điểm thì bấm vào đây mở Giả lập điểm tính thử cho yên tâm nhé!',
+    'Bạn vừa hoàn thành xong môn ' + subject + ' rồi đó! Hôm nay nhớ ăn uống đầy đủ và ngủ thật sâu nhé — còn hơi lo lắng về kết quả thì bấm mở Giả lập điểm xem thử cho nhẹ đầu nha!',
+    'Khép lại môn ' + subject + ' thật gọn gàng! Thả lỏng nghe nhạc chill và nạp lại năng lượng nha — nếu muốn ước tính trước điểm môn này cho đỡ lo, bấm mở Giả lập điểm ngay nhé!',
+    'Chúc mừng bạn đã đi qua môn ' + subject + '! Tạm gác bài vở, ăn món ngon và ngủ bù cho đã tối nay nhé — còn hồi hộp về điểm thì bấm mở Giả lập điểm tính thử cho yên tâm nha!',
+    'Hoàn thành môn ' + subject + ' rồi nè! Cho phép bản thân xả hơi và nghỉ ngơi thật tốt nha — nếu còn hơi lo về kết quả, bấm vào đây mở Giả lập điểm tính thử cho đỡ lo nhé!',
   ];
   var seed = (code + '|' + subject).toUpperCase();
   var hash = 0;
@@ -1087,7 +1087,7 @@ function checkDeadlineReminders_(cfg) {
             skipEmail: true,
             title: comfort.title,
             body: comfort.body,
-            url: cfg.appUrl,
+            url: cfg.appUrl ? cfg.appUrl + '/?tab=grades&sub=simulator' : '',
             tag: 'post-exam-' + task.id,
             requireInteraction: false,
           });

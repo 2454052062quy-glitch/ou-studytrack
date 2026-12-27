@@ -33,15 +33,17 @@ import {
   type ExtraSimulatedCourse,
 } from '../lib/ouTranscriptParser';
 
+export type GradesSubTab = 'overview' | 'stats' | 'simulator' | 'goal';
+
 interface GradesPageProps {
   grades: GradeRecord[];
   summaries: SemesterSummary[];
   sessions?: ClassSession[];
   semesterKey?: string;
+  initialSubTab?: GradesSubTab;
+  subTabTrigger?: number;
   onOpenImport: () => void;
 }
-
-type GradesSubTab = 'overview' | 'stats' | 'simulator' | 'goal';
 
 interface SimCourseEdit {
   credits?: number;
@@ -149,9 +151,17 @@ export function GradesPage({
   summaries,
   sessions = [],
   semesterKey = '',
+  initialSubTab,
+  subTabTrigger,
   onOpenImport,
 }: GradesPageProps) {
-  const [subTab, setSubTab] = useState<GradesSubTab>('overview');
+  const [subTab, setSubTab] = useState<GradesSubTab>(initialSubTab ?? 'overview');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab, subTabTrigger]);
   const [collapsedSemesters, setCollapsedSemesters] = useState<Record<string, boolean>>({});
   // Retake overrides for completed courses < 4.0
   const [retakeOverrides, setRetakeOverrides] = useState<Record<string, number>>({});

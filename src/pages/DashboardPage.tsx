@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Calculator,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -70,6 +71,7 @@ interface DashboardPageProps {
   onOpenImport: () => void;
   onGoSchedule: () => void;
   onGoTasks: () => void;
+  onGoGradeSimulator: () => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
   onToggleTaskDone: (task: TaskItem) => void;
   onTaskProgressChange: (id: string, progress: number) => void;
@@ -97,6 +99,7 @@ export function DashboardPage({
   onOpenImport,
   onGoSchedule,
   onGoTasks,
+  onGoGradeSimulator,
   onEditCourseLink,
   onToggleTaskDone,
   onTaskProgressChange,
@@ -569,6 +572,20 @@ export function DashboardPage({
           <p className="text-xs text-slate-300 leading-relaxed">
             {postExamBanner.body}
           </p>
+          <div className="pt-2.5 border-t border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p className="text-[11.5px] sm:text-xs text-emerald-200 leading-snug">
+              Còn hơi lo lắng về kết quả? Bạn có thể thử tính trước ở mục{' '}
+              <strong>Giả lập điểm</strong> cho đỡ hồi hộp nhé!
+            </p>
+            <button
+              type="button"
+              onClick={onGoGradeSimulator}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <Calculator className="w-3.5 h-3.5 shrink-0" />
+              Mở Giả lập điểm →
+            </button>
+          </div>
         </section>
       )}
 

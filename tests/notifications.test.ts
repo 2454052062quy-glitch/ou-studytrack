@@ -150,4 +150,38 @@ describe('notifications (Notification Bell Aggregator)', () => {
 
     expect(list.some((n) => n.title.includes('Pháp luật đại cương'))).toBe(false);
   });
+
+  it('surfaces a post-exam congratulations notification linking directly to the GPA Simulator after a final exam finishes today', () => {
+    const now = new Date('2026-12-27T18:00:00+07:00');
+    const list = buildInAppNotifications({
+      now,
+      sessions: [],
+      weather: null,
+      exams: [
+        {
+          id: 'exam-MISY3301-2026-12-27-1520-01',
+          examType: 'Thi kết thúc môn',
+          courseCode: 'MISY3301',
+          courseName: 'Hệ thống thông tin quản lý',
+          groupCode: '01',
+          examDate: '2026-12-27',
+          startTime: '15:20',
+          startAt: '2026-12-27T15:20:00+07:00',
+          room: 'NB.C203',
+          location: 'Nhà Bè',
+          note: '',
+          isBanned: false,
+        },
+      ],
+      tasks: [],
+    });
+
+    const postItem = list.find((n) => n.id.startsWith('post-exam-'));
+    expect(postItem).toBeDefined();
+    expect(postItem?.title).toContain('Hệ thống thông tin quản lý');
+    expect(postItem?.body).toContain('Giả lập điểm');
+    expect(postItem?.actionTab).toBe('grades');
+    expect(postItem?.actionSubTab).toBe('simulator');
+    expect(postItem?.actionLabel).toBe('Mở Giả lập điểm');
+  });
 });

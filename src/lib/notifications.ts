@@ -7,6 +7,7 @@ import { evaluateLmsLinkHealth } from './lmsLinkHealth';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
 import {
+  buildPostExamComfortMessage,
   classifyTaskHighlight,
   isTaskEffectivelyClosed,
   stripTaskEventPrefix,
@@ -24,7 +25,8 @@ export interface InAppNotificationItem {
   title: string;
   body: string;
   badge: string;
-  actionTab?: 'dashboard' | 'schedule' | 'tasks' | 'settings';
+  actionTab?: 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'settings';
+  actionSubTab?: 'overview' | 'stats' | 'simulator' | 'goal';
   actionLabel?: string;
   externalUrl?: string;
   externalLabel?: string;
@@ -161,6 +163,66 @@ export function buildInAppNotifications(params: {
       actionTab: 'schedule',
       actionLabel: 'Xem lịch thi',
       sortWeight: cd.urgency === 'today' ? 4 : cd.urgency === 'soon' ? 14 : 30,
+    });
+  }
+
+  // 1C. Post-exam warm congratulations + 1-tap GPA Simulator link for final exams finished TODAY (>= 95m)
+  const finishedExamsTodayMap = new Map<string, { courseCode: string; courseName: string }>();
+  for (const ex of exams) {
+    if (ex.examDate !== todayKey) continue;
+    const stMs = new Date(ex.startAt).getTime();
+    if (!Number.isNaN(stMs) && nowMs - stMs >= 95 * 60_000) {
+      finishedExamsTodayMap.set(ex.courseCode || ex.id, {
+        courseCode: ex.courseCode,
+        courseName: ex.courseName,
+      });
+    }
+  }
+  for (const t of tasks) {
+    if (t.deletedAt || classifyTaskHighlight(t).kind !== 'final_exam') continue;
+    const due = new Date(t.dueAt);
+    if (Number.isNaN(due.getTime()) || toLocalDateKey(due) !== todayKey) continue;
+    if (nowMs - due.getTime() >= 95 * 60_000) {
+      const key = t.courseCode || t.id;
+      if (!finishedExamsTodayMap.has(key)) {
+        finishedExamsTodayMap.set(key, {
+          courseCode: t.courseCode ?? '',
+          courseName: t.title,
+        });
+      }
+    }
+  }
+  const finishedExamsToday = Array.from(finishedExamsTodayMap.values());
+  if (finishedExamsToday.length > 0) {
+    const hasFutureExams =
+      exams.some((ex) => {
+        const stMs = new Date(ex.startAt).getTime();
+        return !Number.isNaN(stMs) && stMs > nowMs;
+      }) ||
+      tasks.some(
+        (t) =>
+          !t.deletedAt &&
+          !isTaskEffectivelyClosed(t, now) &&
+          classifyTaskHighlight(t).kind === 'final_exam' &&
+          new Date(t.dueAt).getTime() > nowMs,
+      );
+    const latestFinished = finishedExamsToday[finishedExamsToday.length - 1];
+    const postMsg = buildPostExamComfortMessage(
+      latestFinished.courseCode,
+      latestFinished.courseName,
+      !hasFutureExams,
+    );
+    items.push({
+      id: `post-exam-${todayKey}-${latestFinished.courseCode || 'done'}`,
+      category: 'deadline',
+      severity: 'info',
+      title: postMsg.headline,
+      body: `${postMsg.body}\nCòn hơi lo lắng về kết quả? Bấm mở Giả lập điểm để ước tính thử cho đỡ hồi hộp nhé!`,
+      badge: postMsg.badge,
+      actionTab: 'grades',
+      actionSubTab: 'simulator',
+      actionLabel: 'Mở Giả lập điểm',
+      sortWeight: 6,
     });
   }
 

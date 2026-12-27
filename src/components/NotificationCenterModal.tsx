@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Bell,
+  Calculator,
   CalendarDays,
   CheckCheck,
   CloudRain,
@@ -15,6 +16,7 @@ import {
   Moon,
   Navigation,
   Presentation,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { InAppNotificationItem } from '../lib/notifications';
@@ -26,7 +28,7 @@ interface NotificationCenterModalProps {
   readIds: Set<string>;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
-  onNavigateTab: (tab: NavTab) => void;
+  onNavigateTab: (tab: NavTab, subTab?: string) => void;
   onClose: () => void;
 }
 
@@ -68,6 +70,9 @@ export function NotificationCenterModal({
   });
 
   const renderCategoryIcon = (item: InAppNotificationItem) => {
+    if (item.id.startsWith('post-exam-')) {
+      return <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />;
+    }
     if (item.highlightKind === 'final_exam') {
       return <GraduationCap className="w-4 h-4 ou-exam-accent shrink-0 mt-0.5" />;
     }
@@ -195,8 +200,10 @@ export function NotificationCenterModal({
           ) : (
             visible.map((item) => {
               const unread = !readIds.has(item.id);
-              const badgeCls =
-                item.highlightKind === 'final_exam' || item.highlightKind === 'midterm'
+              const isPostExam = item.id.startsWith('post-exam-');
+              const badgeCls = isPostExam
+                ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/35'
+                : item.highlightKind === 'final_exam' || item.highlightKind === 'midterm'
                   ? 'ou-task-badge-exam'
                   : item.highlightKind === 'presentation'
                     ? 'ou-task-badge-presentation'
@@ -248,11 +255,18 @@ export function NotificationCenterModal({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onMarkRead(item.id);
-                                onNavigateTab(item.actionTab!);
+                                onNavigateTab(item.actionTab!, item.actionSubTab);
                                 onClose();
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                isPostExam
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                  : 'bg-slate-800 hover:bg-slate-700 text-sky-300'
+                              }`}
                             >
+                              {item.actionSubTab === 'simulator' && (
+                                <Calculator className="w-3 h-3 shrink-0" />
+                              )}
                               {item.actionLabel ?? 'Mở xem'}
                             </button>
                           )}

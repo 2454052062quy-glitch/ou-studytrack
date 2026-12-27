@@ -92,7 +92,7 @@ import { FocusModeModal } from './components/FocusModeModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
-import { GradesPage } from './pages/GradesPage';
+import { GradesPage, type GradesSubTab } from './pages/GradesPage';
 import { DrlPage } from './pages/DrlPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TaskModal } from './components/TaskModal';
@@ -103,6 +103,7 @@ import { DrlEventModal } from './components/DrlEventModal';
 import { CourseLinkModal } from './components/CourseLinkModal';
 
 const VALID_NAV_TABS: NavTab[] = ['dashboard', 'schedule', 'tasks', 'grades', 'drl', 'settings'];
+const VALID_GRADES_SUBTABS: GradesSubTab[] = ['overview', 'stats', 'simulator', 'goal'];
 
 function getInitialNavTab(): NavTab {
   if (typeof window === 'undefined') return 'dashboard';
@@ -113,8 +114,19 @@ function getInitialNavTab(): NavTab {
   return 'dashboard';
 }
 
+function getInitialGradesSubTab(): GradesSubTab {
+  if (typeof window === 'undefined') return 'overview';
+  const sub = new URLSearchParams(window.location.search).get('sub');
+  if (sub && VALID_GRADES_SUBTABS.includes(sub as GradesSubTab)) {
+    return sub as GradesSubTab;
+  }
+  return 'overview';
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialNavTab());
+  const [gradesSubTab, setGradesSubTab] = useState<GradesSubTab>(() => getInitialGradesSubTab());
+  const [gradesSubTabTrigger, setGradesSubTabTrigger] = useState(0);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -188,13 +200,26 @@ export function App() {
   const settings: AppSettings = settingsRecord ?? DEFAULT_APP_SETTINGS;
   const themeMode = settings.theme ?? getSavedThemeMode();
 
-  // Android hardware/gesture Back button & Android Launcher App Shortcuts (?tab=...) support
-  const navigateTab = useCallback((nextTab: NavTab) => {
+  // Android hardware/gesture Back button & Android Launcher App Shortcuts (?tab=...&sub=...) support
+  const navigateTab = useCallback((nextTab: NavTab, subTab?: string) => {
+    const validSub =
+      nextTab === 'grades' && subTab && VALID_GRADES_SUBTABS.includes(subTab as GradesSubTab)
+        ? (subTab as GradesSubTab)
+        : undefined;
+    if (validSub) {
+      setGradesSubTab(validSub);
+      setGradesSubTabTrigger((v) => v + 1);
+    }
     setActiveTab((prev) => {
-      if (prev === nextTab) return prev;
+      const nextUrl =
+        nextTab === 'dashboard'
+          ? '/'
+          : validSub
+            ? `/?tab=${nextTab}&sub=${validSub}`
+            : `/?tab=${nextTab}`;
+      if (prev === nextTab && !validSub) return prev;
       try {
-        const nextUrl = nextTab === 'dashboard' ? '/' : `/?tab=${nextTab}`;
-        window.history.pushState({ ouTab: nextTab }, '', nextUrl);
+        window.history.pushState({ ouTab: nextTab, ouSub: validSub }, '', nextUrl);
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       } catch {
         // Ignore History API restrictions in sandboxed iframes
@@ -205,20 +230,30 @@ export function App() {
 
   useEffect(() => {
     try {
-      const currentState = window.history.state as { ouTab?: NavTab } | null;
+      const currentState = window.history.state as { ouTab?: NavTab; ouSub?: GradesSubTab } | null;
       if (!currentState?.ouTab) {
-        const initialUrl = activeTab === 'dashboard' ? '/' : `/?tab=${activeTab}`;
-        window.history.replaceState({ ouTab: activeTab }, '', initialUrl);
+        const initialUrl =
+          activeTab === 'dashboard'
+            ? '/'
+            : activeTab === 'grades' && gradesSubTab !== 'overview'
+              ? `/?tab=grades&sub=${gradesSubTab}`
+              : `/?tab=${activeTab}`;
+        window.history.replaceState({ ouTab: activeTab, ouSub: gradesSubTab }, '', initialUrl);
       }
     } catch {
       // Ignore
     }
     const onPopState = (ev: PopStateEvent) => {
-      const stateTab = (ev.state as { ouTab?: NavTab } | null)?.ouTab;
+      const st = ev.state as { ouTab?: NavTab; ouSub?: GradesSubTab } | null;
+      const stateTab = st?.ouTab;
       if (stateTab && VALID_NAV_TABS.includes(stateTab)) {
         setActiveTab(stateTab);
       } else {
         setActiveTab(getInitialNavTab());
+      }
+      if (st?.ouSub && VALID_GRADES_SUBTABS.includes(st.ouSub)) {
+        setGradesSubTab(st.ouSub);
+        setGradesSubTabTrigger((v) => v + 1);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -999,6 +1034,7 @@ export function App() {
             onOpenImport={() => setImportModalOpen(true)}
             onGoSchedule={() => navigateTab('schedule')}
             onGoTasks={() => navigateTab('tasks')}
+            onGoGradeSimulator={() => navigateTab('grades', 'simulator')}
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })
             }
@@ -1070,6 +1106,8 @@ export function App() {
             summaries={semesterSummaries}
             sessions={sessions}
             semesterKey={settings.semesterKey || '20261'}
+            initialSubTab={gradesSubTab}
+            subTabTrigger={gradesSubTabTrigger}
             onOpenImport={() => setTranscriptModalOpen(true)}
           />
         )}

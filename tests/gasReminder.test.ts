@@ -315,7 +315,9 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(dispatched[0].title).toBe('🎉 Xong • MISY3301');
     expect(String(dispatched[0].title).length).toBeLessThanOrEqual(24);
     expect(String(dispatched[0].body)).toContain('Hệ thống thông tin quản lý');
+    expect(String(dispatched[0].body)).toContain('Giả lập điểm');
     expect(String(dispatched[0].body)).not.toContain('(NB.C203)');
+    expect(dispatched[0].url).toBe('https://ou-studytrack.vercel.app/?tab=grades&sub=simulator');
     expect(patchedBodies[0].sent_reminders).toContain(-999);
 
     // Final exam of the semester gets a special celebration message
@@ -330,6 +332,7 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     );
     expect(lastExamMsg.title).toBe('🎊 Xong kỳ thi rồi!!');
     expect(lastExamMsg.body).toContain('môn cuối (Dự báo trong kinh doanh)');
+    expect(lastExamMsg.body).toContain('Giả lập điểm');
   });
 
   it('evaluates LMS .ics link expiry in GAS with compact iPhone-safe titles (<= 24 chars)', () => {
