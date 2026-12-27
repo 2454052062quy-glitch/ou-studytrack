@@ -536,37 +536,51 @@ export function GradesPage({
           </div>
           )}
 
-          {/* Sub-tab bar (clean 2x2 on mobile/tablet, 1x4 on desktop >= 1024px) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
-            {(
-              [
-                ['overview', 'Tổng quan', BookOpen],
-                ['stats', 'Thống kê & Biểu đồ', BarChart3],
-                ['simulator', 'Giả lập điểm', Calculator],
-                ['goal', 'Mục tiêu GPA', Target],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSubTab(id)}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                  subTab === id
-                    ? 'bg-sky-600 text-white shadow'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                {id === 'stats' ? (
-                  <>
-                    <span className="lg:hidden">Thống kê</span>
-                    <span className="hidden lg:inline">{label}</span>
-                  </>
-                ) : (
-                  label
-                )}
-              </button>
-            ))}
+          {/* Sub-tab bar: 3 main analytical tabs on Row 1 + prominent full-width GPA Goal CTA on Row 2 */}
+          <div className="p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['overview', 'Tổng quan', BookOpen],
+                  ['stats', 'Thống kê & Biểu đồ', BarChart3],
+                  ['simulator', 'Giả lập điểm', Calculator],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSubTab(id)}
+                  className={`w-full inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                    subTab === id
+                      ? 'bg-sky-600 text-white shadow'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  {id === 'stats' ? (
+                    <>
+                      <span className="sm:hidden">Thống kê</span>
+                      <span className="hidden sm:inline">{label}</span>
+                    </>
+                  ) : (
+                    label
+                  )}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('goal')}
+              className={`w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+                subTab === 'goal'
+                  ? 'bg-sky-600 text-white border border-transparent shadow'
+                  : 'bg-sky-500/10 hover:bg-sky-500/15 text-sky-300 border border-sky-500/25'
+              }`}
+            >
+              <Target className="w-4 h-4 shrink-0" />
+              <span>Mục tiêu GPA &amp; Lộ trình tốt nghiệp</span>
+            </button>
           </div>
 
           {/* SUBTAB 1: OVERVIEW */}

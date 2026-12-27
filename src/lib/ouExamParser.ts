@@ -1,3 +1,5 @@
+import type { TaskItem } from '../types/models';
+import { formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { touchExtrasSyncMeta } from './studyExtras';
 
 export interface ExamRecord {
@@ -371,4 +373,79 @@ export function formatExamCountdown(exam: Pick<ExamRecord, 'startAt'>, now = new
     return { daysLeft, hoursLeft: totalHours, label: `Còn ${daysLeft} ngày`, urgency: 'soon' };
   }
   return { daysLeft, hoursLeft: totalHours, label: `Còn ${daysLeft} ngày`, urgency: 'upcoming' };
+}
+
+/**
+ * Self-heals missing ExamRecord entries from synced `oumate-exam-*` tasks in IndexedDB/Supabase
+ * (e.g. when logging in on a new phone or recovering legacy exams imported before cloud extras sync).
+ */
+export function reconstructExamsFromTasks(tasks: TaskItem[]): ExamRecord[] {
+  const byId = new Map<string, ExamRecord>();
+
+  for (const t of tasks) {
+    if (t.deletedAt || !t.externalId || !t.externalId.startsWith('oumate-exam-')) continue;
+    const examId = t.externalId.slice('oumate-exam-'.length).trim();
+    if (!examId) continue;
+
+    const due = new Date(t.dueAt);
+    if (Number.isNaN(due.getTime())) continue;
+    const examDate = toLocalDateKey(due);
+    const startTime = formatTimeHHMM(t.dueAt);
+    const startAt = `${examDate}T${startTime}:00+07:00`;
+
+    // Parse title: "Thi Dự báo trong kinh doanh (NB.C207)"
+    let rawTitle = (t.title || '').trim();
+    let room = '';
+    const roomMatch = rawTitle.match(/\(([^()]+)\)\s*$/);
+    if (roomMatch) {
+      const candidateRoom = roomMatch[1].trim();
+      room = /^xem phòng$/i.test(candidateRoom) ? '' : candidateRoom;
+      rawTitle = rawTitle.slice(0, roomMatch.index).trim();
+    }
+    const courseName =
+      rawTitle
+        .replace(/^\s*\[(THI CUỐI KỲ|THI)\]\s*/i, '')
+        .replace(/^thi\s+/i, '')
+        .trim() || rawTitle;
+
+    // Parse description lines created by handleConfirmExamImport
+    let examType = 'Thi kết thúc môn';
+    let groupCode = '';
+    let location = '';
+    let note = '';
+    const lines = String(t.description ?? '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^địa điểm\s*:/i.test(line)) {
+        location = line.replace(/^địa điểm\s*:/i, '').trim();
+      } else if (/^ghi chú\s*:/i.test(line)) {
+        note = line.replace(/^ghi chú\s*:/i, '').trim();
+      } else if (i === 0) {
+        const parts = line.split('•').map((p) => p.trim());
+        if (parts[0]) examType = parts[0];
+        const grpPart = parts.find((p) => /^nhóm\s+/i.test(p));
+        if (grpPart) groupCode = grpPart.replace(/^nhóm\s+/i, '').trim();
+      }
+    }
+
+    byId.set(examId, {
+      id: examId,
+      examType,
+      courseCode: (t.courseCode ?? '').trim().toUpperCase(),
+      courseName,
+      groupCode,
+      examDate,
+      startTime,
+      startAt,
+      room,
+      location,
+      note,
+      isBanned: false,
+    });
+  }
+
+  return Array.from(byId.values()).sort((a, b) => a.startAt.localeCompare(b.startAt));
 }

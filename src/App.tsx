@@ -63,6 +63,7 @@ import {
 } from './lib/lmsLinkHealth';
 import {
   loadExams,
+  reconstructExamsFromTasks,
   saveExams,
   subscribeExams,
   type ExamRecord,
@@ -363,13 +364,16 @@ export function App() {
   );
 
   const handleSyncNow = useCallback(async () => {
-    if (!user) {
+    // Check live Supabase session directly so calling onSyncNow() right after signIn/signUp never hits a stale `user === null` closure!
+    const liveUser = user ?? (await getCurrentUser());
+    if (!liveUser) {
       showToast('Bạn chưa đăng nhập Cloud Sync.', {
         label: 'Đăng nhập / Đăng ký',
         onAction: () => handleOpenAuth('signup'),
       });
       return;
     }
+    if (!user) setUser(liveUser);
     setIsSyncing(true);
     try {
       const res = await runCloudSync();
@@ -557,6 +561,17 @@ export function App() {
       }),
     [tasks, sessions, exams, weatherInsight, settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey, now],
   );
+
+  // Auto-recover exams from synced `oumate-exam-*` tasks when exam storage is empty and never explicitly cleared
+  useEffect(() => {
+    if (exams.length > 0 || tasks.length === 0) return;
+    if (loadExtrasSyncMeta().examsUpdatedAt) return;
+    const recovered = reconstructExamsFromTasks(tasks);
+    if (recovered.length === 0) return;
+    const saved = saveExams(recovered);
+    setExams(saved);
+    if (navigator.onLine) void runCloudSync();
+  }, [exams.length, tasks, runCloudSync]);
 
   const activeFocusTask = useMemo(
     () => (focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null),

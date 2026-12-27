@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatExamCountdown, parseOuExamRows } from '../src/lib/ouExamParser';
+import {
+  formatExamCountdown,
+  parseOuExamRows,
+  reconstructExamsFromTasks,
+} from '../src/lib/ouExamParser';
+import type { TaskItem } from '../src/types/models';
 
 describe('ouExamParser (OU Exam Schedule Excel with M/D/YYYY date-swap healing)', () => {
   it('parses real OU Exam Excel structure and heals Excel US-locale swapped dates (10/1 -> 2027-01-10)', () => {
@@ -116,5 +121,73 @@ describe('ouExamParser (OU Exam Schedule Excel with M/D/YYYY date-swap healing)'
     const today = formatExamCountdown({ startAt: '2026-12-24T16:00:00+07:00' }, now);
     expect(today.urgency).toBe('today');
     expect(today.label).toBe('Còn 4 giờ');
+  });
+
+  it('reconstructs ExamRecord entries cleanly from synced oumate-exam-* tasks (skipping deleted or normal tasks)', () => {
+    const tasks: TaskItem[] = [
+      {
+        id: 'u1',
+        externalId: 'oumate-exam-exam-BADM3326-2027-01-10-1520-IM2402',
+        title: 'Thi Dự báo trong kinh doanh (NB.C207)',
+        description:
+          'Thi kết thúc môn • Nhóm IM2402\nĐịa điểm: Khu dân cư Nhơn Đức, Xã Hiệp Phước, Tp.HCM\nGhi chú: Được mang tài liệu giấy',
+        courseCode: 'BADM3326',
+        source: 'manual',
+        status: 'todo',
+        progress: 0,
+        priority: 'high',
+        dueAt: '2027-01-10T15:20:00+07:00',
+        reminderOffsets: [1440, 120],
+        sentReminders: [],
+        updatedAt: '2026-12-27T00:00:00Z',
+        deletedAt: null,
+      },
+      {
+        id: 'u2',
+        externalId: 'oumate-exam-exam-DELETED-1',
+        title: 'Thi Môn đã xóa (NB.A101)',
+        description: 'Thi kết thúc môn',
+        courseCode: 'DEL1001',
+        source: 'manual',
+        status: 'todo',
+        progress: 0,
+        priority: 'high',
+        dueAt: '2027-01-12T08:00:00+07:00',
+        reminderOffsets: [1440],
+        sentReminders: [],
+        updatedAt: '2026-12-27T00:00:00Z',
+        deletedAt: '2026-12-27T01:00:00Z',
+      },
+      {
+        id: 'u3',
+        title: 'Nộp bài tập tuần 5',
+        description: '',
+        courseCode: 'ITEC2303',
+        source: 'lms',
+        status: 'todo',
+        progress: 0,
+        priority: 'medium',
+        dueAt: '2027-01-08T23:59:00+07:00',
+        reminderOffsets: [1440],
+        sentReminders: [],
+        updatedAt: '2026-12-27T00:00:00Z',
+        deletedAt: null,
+      },
+    ];
+
+    const recovered = reconstructExamsFromTasks(tasks);
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0]).toMatchObject({
+      id: 'exam-BADM3326-2027-01-10-1520-IM2402',
+      examType: 'Thi kết thúc môn',
+      courseCode: 'BADM3326',
+      courseName: 'Dự báo trong kinh doanh',
+      groupCode: 'IM2402',
+      examDate: '2027-01-10',
+      startTime: '15:20',
+      room: 'NB.C207',
+      location: 'Khu dân cư Nhơn Đức, Xã Hiệp Phước, Tp.HCM',
+      note: 'Được mang tài liệu giấy',
+    });
   });
 });

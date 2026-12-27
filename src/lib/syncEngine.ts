@@ -1,7 +1,12 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import { sanitizeCustomCampuses } from './campusPresets';
 import { loadLmsUrlUpdatedAt, saveLmsUrlUpdatedAt } from './lmsLinkHealth';
-import { loadExams, saveExams, type ExamRecord } from './ouExamParser';
+import {
+  loadExams,
+  reconstructExamsFromTasks,
+  saveExams,
+  type ExamRecord,
+} from './ouExamParser';
 import {
   loadAttendanceMap,
   loadCourseNotes,
@@ -1069,9 +1074,24 @@ export async function syncWithCloud(): Promise<SyncResult> {
     };
     const {
       merged: mergedExtras,
-      localChanged: extrasLocalChanged,
-      shouldPush: extrasShouldPush,
+      localChanged: initialExtrasLocalChanged,
+      shouldPush: initialExtrasShouldPush,
     } = mergeSyncedStudyExtras(localExtrasInput, remoteExtras);
+
+    let extrasLocalChanged = initialExtrasLocalChanged;
+    let extrasShouldPush = initialExtrasShouldPush;
+
+    // Self-heal exams from synced `oumate-exam-*` tasks when neither local nor cloud has an explicit exam list yet
+    if (mergedExtras.exams.length === 0 && !mergedExtras.examsUpdatedAt) {
+      const allLocalTasks = await db.tasks.toArray();
+      const recovered = reconstructExamsFromTasks(allLocalTasks);
+      if (recovered.length > 0) {
+        mergedExtras.exams = recovered;
+        mergedExtras.examsUpdatedAt = new Date().toISOString();
+        extrasLocalChanged = true;
+        extrasShouldPush = true;
+      }
+    }
 
     if (extrasLocalChanged) {
       saveExams(mergedExtras.exams, { fromCloud: true });
