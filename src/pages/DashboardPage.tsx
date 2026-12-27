@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Flag,
+  GraduationCap,
   Link2,
   Moon,
   Plus,
@@ -21,7 +22,11 @@ import {
 } from 'lucide-react';
 import type { ClassSession, TaskItem } from '../types/models';
 import { formatTimeHHMM, toLocalDateKey } from '../lib/dateUtils';
-import { analyzeTodaySchedule, type TodaySessionWithStatus } from '../lib/dayStatus';
+import {
+  analyzeTodaySchedule,
+  type TodayExamMoodState,
+  type TodaySessionWithStatus,
+} from '../lib/dayStatus';
 import { buildEveningReport } from '../lib/eveningReport';
 import {
   formatTaskContextLabel,
@@ -33,6 +38,7 @@ import {
   classifyTaskHighlight,
   compareTasksByDueAndPriority,
   isTaskEffectivelyClosed,
+  stripTaskEventPrefix,
 } from '../lib/taskHighlight';
 import {
   type CampusLocation,
@@ -112,7 +118,74 @@ export function DashboardPage({
     .filter((t) => !isTaskEffectivelyClosed(t, now))
     .sort((a, b) => compareTasksByDueAndPriority(a, b, now.getTime()));
 
+  // Today's active/upcoming final exams (before or within 95 mins of start)
+  const todayUpcomingExams = (() => {
+    const nowMs = now.getTime();
+    const byKey = new Map<
+      string,
+      {
+        id: string;
+        courseCode: string;
+        courseName: string;
+        startAt: string;
+        startTime: string;
+        room: string;
+        location: string;
+        countdownLabel: string;
+        isOngoing: boolean;
+      }
+    >();
+
+    for (const ex of exams) {
+      if (ex.examDate !== todayKey) continue;
+      const stMs = new Date(ex.startAt).getTime();
+      if (Number.isNaN(stMs) || nowMs - stMs >= 95 * 60_000) continue;
+      const cd = formatExamCountdown(ex, now);
+      byKey.set(ex.courseCode || ex.id, {
+        id: ex.id,
+        courseCode: ex.courseCode,
+        courseName: ex.courseName,
+        startAt: ex.startAt,
+        startTime: ex.startTime,
+        room: ex.room,
+        location: ex.location,
+        countdownLabel: cd.label,
+        isOngoing: nowMs >= stMs,
+      });
+    }
+
+    for (const t of openTasks) {
+      if (classifyTaskHighlight(t).kind !== 'final_exam') continue;
+      const due = new Date(t.dueAt);
+      if (Number.isNaN(due.getTime()) || toLocalDateKey(due) !== todayKey) continue;
+      const stMs = due.getTime();
+      if (nowMs - stMs >= 95 * 60_000) continue;
+      const key = t.courseCode || t.id;
+      if (byKey.has(key)) continue;
+      const cleanName =
+        stripTaskEventPrefix(t.title)
+          .replace(/^thi\s+/i, '')
+          .trim() || t.title;
+      const cd = formatExamCountdown({ startAt: t.dueAt }, now);
+      byKey.set(key, {
+        id: t.id,
+        courseCode: t.courseCode ?? '',
+        courseName: cleanName,
+        startAt: t.dueAt,
+        startTime: formatTimeHHMM(t.dueAt),
+        room: '',
+        location: '',
+        countdownLabel: cd.label,
+        isOngoing: nowMs >= stMs,
+      });
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => a.startAt.localeCompare(b.startAt));
+  })();
+
+  // Future-day exams for the Countdown strip below (today's exams are highlighted at the very top)
   const upcomingExams = exams
+    .filter((ex) => ex.examDate > todayKey)
     .map((ex) => ({ ex, cd: formatExamCountdown(ex, now) }))
     .filter((item) => item.cd.urgency !== 'past')
     .slice(0, 3);
@@ -146,6 +219,7 @@ export function DashboardPage({
   })();
 
   const hasFutureFinalExams =
+    todayUpcomingExams.length > 0 ||
     upcomingExams.length > 0 ||
     openTasks.some(
       (t) =>
@@ -162,10 +236,21 @@ export function DashboardPage({
         )
       : null;
 
-  // Deduplicate final exam tasks on Today when they're already shown in the Exam Countdown strip above
-  // (keep them visible here only if happening within 24h so urgent exams are impossible to miss)
+  const todayExamState: TodayExamMoodState =
+    todayUpcomingExams.length > 0
+      ? 'upcoming'
+      : finishedExamsToday.length > 0
+        ? 'finished'
+        : 'none';
+
+  // Deduplicate final exam tasks on Today when already shown in the top "Lịch thi hôm nay" card
+  // or the "Đếm ngược Lịch thi" strip below (keep tomorrow's <24h exam visible so it stays urgent)
+  const shownTodayExamExtIds = new Set(todayUpcomingExams.map((ex) => `oumate-exam-${ex.id}`));
   const shownExamExtIds = new Set(exams.map((ex) => `oumate-exam-${ex.id}`));
   const dashboardTasks = openTasks.filter((t) => {
+    if (t.externalId && shownTodayExamExtIds.has(t.externalId)) {
+      return false;
+    }
     if (t.externalId && shownExamExtIds.has(t.externalId)) {
       const diffHours = (new Date(t.dueAt).getTime() - now.getTime()) / 3_600_000;
       return diffHours <= 24;
@@ -195,12 +280,21 @@ export function DashboardPage({
     now,
     weatherInsight?.tomorrowSummary ?? undefined,
   );
+  const tomorrowExams = eveningReport.tomorrowDeadlines.filter(
+    (d) => classifyTaskHighlight(d).kind === 'final_exam',
+  );
+  const tomorrowOtherDeadlines = eveningReport.tomorrowDeadlines.filter(
+    (d) => classifyTaskHighlight(d).kind !== 'final_exam',
+  );
   const todayState = analyzeTodaySchedule(
     todaySessions,
     now,
     urgentTasks.length,
     sessions.some((s) => !s.deletedAt),
+    todayExamState,
   );
+  const showTodayClassesSection =
+    sessions.length === 0 || todaySessions.length > 0 || todayState.moodCard !== null;
 
   const renderSessionCard = ({ session: s, status, startsInMinutes }: TodaySessionWithStatus) => {
     const isDone = status === 'finished';
@@ -387,7 +481,99 @@ export function DashboardPage({
         doneTodayCount={eveningReport.doneToday.length}
       />
 
-      {/* Today's Classes (Primary Operate Focus) */}
+      {/* Today's Final Exam Highlight (top priority — always BEFORE regular classes!) */}
+      {todayUpcomingExams.length > 0 && (
+        <section className="p-4 sm:p-5 rounded-2xl border ou-exam-surface space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 ou-exam-accent shrink-0" />
+              Lịch thi hôm nay ({todayUpcomingExams.length})
+            </h3>
+            <button
+              type="button"
+              onClick={onGoSchedule}
+              className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Xem lịch thi →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {todayUpcomingExams.map((ex) => (
+              <div
+                key={ex.id}
+                className="p-3.5 rounded-xl border ou-exam-card flex items-start justify-between gap-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-exam-badge">
+                      {ex.isOngoing ? 'Đang thi' : ex.countdownLabel}
+                    </span>
+                    {ex.courseCode && (
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {ex.courseCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-bold text-white leading-snug">
+                    {ex.courseName}
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    {ex.room ? (
+                      <>
+                        Phòng <strong className="text-white">{ex.room}</strong>
+                        {ex.location ? ` • ${ex.location}` : ''}
+                      </>
+                    ) : (
+                      'Kiểm tra phòng thi, thẻ SV và giấy tờ trước khi vào phòng nhé!'
+                    )}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-mono text-sm font-bold ou-exam-accent">
+                    {ex.startTime}
+                  </div>
+                  <div className="text-[10.5px] text-slate-400">Hôm nay</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <p className="text-xs text-slate-300 leading-relaxed">
+            {todayUpcomingExams.some((ex) => ex.isOngoing)
+              ? 'Bình tĩnh đọc kỹ đề và phân bổ thời gian hợp lý — chúc bạn làm bài thật tốt nhé!'
+              : 'Nhớ mang thẻ SV/CCCD, bút và đến trước giờ thi 15 phút cho thoải mái tinh thần nhé!'}
+          </p>
+        </section>
+      )}
+
+      {/* Post-Exam Warm Encouragement Banner (always ABOVE regular classes so it never contradicts a free/weekend day!) */}
+      {postExamBanner && (
+        <section className="p-4 sm:p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              {postExamBanner.badge}
+            </span>
+            <button
+              type="button"
+              onClick={onGoSchedule}
+              className="text-xs font-medium text-emerald-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Xem lịch tuần →
+            </button>
+          </div>
+          <div className="text-sm sm:text-base font-bold text-white leading-snug">
+            {postExamBanner.headline}
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            {postExamBanner.body}
+          </p>
+        </section>
+      )}
+
+      {/* Today's Classes (hidden on exam days with 0 regular sessions so no contradictory "chill / trống lịch" card appears) */}
+      {showTodayClassesSection && (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -510,6 +696,7 @@ export function DashboardPage({
           </div>
         )}
       </section>
+      )}
 
       {/* Urgent & Upcoming Deadlines */}
       <section className="space-y-3">
@@ -601,22 +788,6 @@ export function DashboardPage({
           </div>
         )}
       </section>
-
-      {/* Post-Exam Warm Encouragement Banner (shown after finishing a final exam today!) */}
-      {postExamBanner && (
-        <section className="p-4 sm:p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300">
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            {postExamBanner.badge}
-          </span>
-          <div className="text-sm sm:text-base font-bold text-white leading-snug">
-            {postExamBanner.headline}
-          </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {postExamBanner.body}
-          </p>
-        </section>
-      )}
 
       {/* Upcoming Exam Countdown Strip (soft muted terracotta-rose styling) */}
       {upcomingExams.length > 0 && (
@@ -762,8 +933,9 @@ export function DashboardPage({
         {!showEveningBriefing ? (
           <p className="text-xs text-slate-400">
             Ngày mai: {eveningReport.tomorrowClasses.length} buổi học
-            {eveningReport.tomorrowDeadlines.length > 0
-              ? ` • ${eveningReport.tomorrowDeadlines.length} hạn nộp`
+            {tomorrowExams.length > 0 ? ` • ${tomorrowExams.length} môn thi` : ''}
+            {tomorrowOtherDeadlines.length > 0
+              ? ` • ${tomorrowOtherDeadlines.length} hạn nộp`
               : ''}
             {' — bấm tiêu đề để mở rộng.'}
           </p>
@@ -797,7 +969,9 @@ export function DashboardPage({
             {/* Tomorrow's classes */}
             {eveningReport.tomorrowClasses.length === 0 ? (
               <p className="text-xs text-slate-400">
-                Ngày mai ({eveningReport.tomorrowWeekdayLabel} {eveningReport.tomorrowShortDate}) trống lịch học.
+                {tomorrowExams.length > 0
+                  ? `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) không có tiết học thường — tập trung chuẩn bị cho lịch thi bên dưới nhé.`
+                  : `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) trống lịch học.`}
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -842,10 +1016,27 @@ export function DashboardPage({
               </div>
             )}
 
-            {eveningReport.tomorrowDeadlines.length > 0 && (
+            {tomorrowExams.length > 0 && (
+              <div className="text-xs ou-exam-surface border px-3 py-2 rounded-xl text-slate-200">
+                <strong className="ou-exam-accent">
+                  🎓 Lịch thi ngày mai ({tomorrowExams.length}):
+                </strong>{' '}
+                {tomorrowExams
+                  .map((d) => {
+                    const clean =
+                      stripTaskEventPrefix(d.title)
+                        .replace(/^thi\s+/i, '')
+                        .trim() || d.title;
+                    return `${clean} (${formatTimeHHMM(d.dueAt)})`;
+                  })
+                  .join(' • ')}
+              </div>
+            )}
+
+            {tomorrowOtherDeadlines.length > 0 && (
               <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-xl">
-                <strong>Hạn nộp ngày mai ({eveningReport.tomorrowDeadlines.length}):</strong>{' '}
-                {eveningReport.tomorrowDeadlines
+                <strong>Hạn nộp ngày mai ({tomorrowOtherDeadlines.length}):</strong>{' '}
+                {tomorrowOtherDeadlines
                   .map((d) => `${d.title} (${formatTimeHHMM(d.dueAt)})`)
                   .join(' • ')}
               </div>

@@ -53,11 +53,14 @@ export function getSessionLiveStatus(
   };
 }
 
+export type TodayExamMoodState = 'none' | 'upcoming' | 'finished';
+
 export function analyzeTodaySchedule(
   todaySessions: ClassSession[],
   now: Date,
   urgentCount: number,
   hasAnyImportedSessions: boolean,
+  todayExamState: TodayExamMoodState = 'none',
 ): TodayScheduleSummary {
   const day = now.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
   const hour = now.getHours();
@@ -88,6 +91,10 @@ export function analyzeTodaySchedule(
     kpiSubtext = `đang học ${ongoingCount} buổi`;
   } else if (finishedCount > 0 && upcomingCount > 0) {
     kpiSubtext = `đã xong ${finishedCount}/${todaySessions.length} buổi`;
+  } else if (todaySessions.length === 0 && todayExamState === 'upcoming') {
+    kpiSubtext = 'hôm nay có lịch thi';
+  } else if (todaySessions.length === 0 && todayExamState === 'finished') {
+    kpiSubtext = 'đã thi xong hôm nay';
   } else if (todaySessions.length === 0 && isWeekend) {
     kpiSubtext = 'cuối tuần nghỉ ngơi';
   } else if (todaySessions.length === 0 && hasAnyImportedSessions) {
@@ -177,6 +184,22 @@ export function analyzeTodaySchedule(
   }
 
   // No classes today (when TKB has been imported)
+  // Suppress contradictory "Chủ Nhật chill / trống lịch học" card when student has or just finished an exam today!
+  if (todaySessions.length === 0 && todayExamState !== 'none') {
+    return {
+      items,
+      finishedCount,
+      ongoingCount,
+      upcomingCount,
+      allFinished,
+      lastEndTimeLabel,
+      isWeekend,
+      isFridayEveningDone,
+      kpiSubtext,
+      moodCard: null,
+    };
+  }
+
   if (todaySessions.length === 0 && hasAnyImportedSessions) {
     if (day === 6) {
       return {

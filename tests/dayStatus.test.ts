@@ -105,4 +105,28 @@ describe('dayStatus (End-of-day completion & Weekend greetings)', () => {
     expect(sunday.moodCard?.variant).toBe('weekend');
     expect(sunday.moodCard?.badge).toContain('Chủ Nhật');
   });
+
+  it('suppresses contradictory weekend/free chill moodCard on exam days (upcoming or finished)', () => {
+    // Sunday Dec 27, 2026 — student just finished a final exam today
+    const afterExam = analyzeTodaySchedule(
+      [],
+      new Date('2026-12-27T23:05:00+07:00'),
+      0,
+      true,
+      'finished',
+    );
+    expect(afterExam.moodCard).toBeNull();
+    expect(afterExam.kpiSubtext).toBe('đã thi xong hôm nay');
+
+    // Sunday Dec 27, 2026 — student has an upcoming final exam later today
+    const beforeExam = analyzeTodaySchedule(
+      [],
+      new Date('2026-12-27T10:00:00+07:00'),
+      0,
+      true,
+      'upcoming',
+    );
+    expect(beforeExam.moodCard).toBeNull();
+    expect(beforeExam.kpiSubtext).toBe('hôm nay có lịch thi');
+  });
 });
