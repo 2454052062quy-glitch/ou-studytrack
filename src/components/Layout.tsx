@@ -10,6 +10,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   LogIn,
+  MessageSquarePlus,
   Moon,
   RefreshCw,
   Settings,
@@ -46,6 +47,7 @@ interface LayoutProps {
   onOpenNotifications: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
   onOpenGuide: () => void;
+  onOpenFeedback: () => void;
   onSyncNow: () => void;
   children: ReactNode;
 }
@@ -82,6 +84,7 @@ export function Layout({
   onOpenNotifications,
   onOpenAuth,
   onOpenGuide,
+  onOpenFeedback,
   onSyncNow,
   children,
 }: LayoutProps) {
@@ -324,14 +327,24 @@ export function Layout({
               Đăng nhập / Đăng ký
             </button>
           )}
-          <button
-            type="button"
-            onClick={onOpenGuide}
-            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-[11.5px] font-medium bg-slate-950/60 hover:bg-slate-800/80 text-slate-300 border border-slate-800 transition cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            Hướng dẫn sử dụng
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-950/60 hover:bg-slate-800/80 text-slate-300 border border-slate-800 whitespace-nowrap transition cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              Hướng dẫn
+            </button>
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-950/60 hover:bg-slate-800/80 text-slate-300 border border-slate-800 whitespace-nowrap transition cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              Góp ý
+            </button>
+          </div>
           {canInstallApp && (
             <button
               type="button"
@@ -451,6 +464,14 @@ export function Layout({
           <footer className="md:hidden mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
             Ứng dụng được phát triển bởi{' '}
             <span className="font-semibold text-slate-400">Nhan Pham</span>
+            {' • '}
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="font-semibold text-sky-400 hover:underline cursor-pointer"
+            >
+              Góp ý
+            </button>
           </footer>
         </div>
       </main>

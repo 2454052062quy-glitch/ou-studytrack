@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Activity,
   Bell,
@@ -77,9 +77,11 @@ import { downloadTextFile } from '../lib/icsExporter';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
 import { PersonalizationSection } from '../components/PersonalizationSection';
+import { FeedbackSection } from '../components/FeedbackSection';
 import { UserGuideModal } from '../components/UserGuideModal';
 
 export type SettingsAuthMode = 'login' | 'signup';
+export type SettingsFocusSection = 'cloud' | 'feedback';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -90,6 +92,8 @@ interface SettingsPageProps {
   weatherInsight: CampusWeatherInsight | null;
   initialAuthMode?: SettingsAuthMode;
   authModeTrigger?: number;
+  initialSection?: SettingsFocusSection | null;
+  sectionTrigger?: number;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSyncNow: () => Promise<void>;
   onAuthChanged: () => Promise<void>;
@@ -130,6 +134,8 @@ export function SettingsPage({
   weatherInsight,
   initialAuthMode,
   authModeTrigger,
+  initialSection,
+  sectionTrigger,
   onUpdateSettings,
   onSyncNow,
   onAuthChanged,
@@ -166,13 +172,15 @@ export function SettingsPage({
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const feedbackSectionRef = useRef<HTMLElement | null>(null);
   const [openSections, setOpenSections] = useState<
-    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'logs', boolean>
+    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'feedback' | 'logs', boolean>
   >({
     cloud: true,
     notifications: true,
     campus: false,
     app_backup: false,
+    feedback: initialSection === 'feedback',
     logs: false,
   });
 
@@ -182,6 +190,15 @@ export function SettingsPage({
     setAuthStatus(null);
     setOpenSections((prev) => (prev.cloud ? prev : { ...prev, cloud: true }));
   }, [initialAuthMode, authModeTrigger, allowSignup]);
+
+  useEffect(() => {
+    if (initialSection !== 'feedback') return;
+    setOpenSections((prev) => (prev.feedback ? prev : { ...prev, feedback: true }));
+    const t = window.setTimeout(() => {
+      feedbackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [initialSection, sectionTrigger]);
 
   const toggleSection = (key: keyof typeof openSections) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -1664,7 +1681,15 @@ export function SettingsPage({
         )}
       </section>
 
-      {/* Collapsible Group 6: Apps Script 24/7 Run Logs (collapsed by default) */}
+      {/* Collapsible Group 6: User Feedback & Owner Admin Inbox */}
+      <FeedbackSection
+        expanded={openSections.feedback}
+        onToggle={() => toggleSection('feedback')}
+        sectionRef={feedbackSectionRef}
+        userId={user?.id ?? null}
+      />
+
+      {/* Collapsible Group 7: Apps Script 24/7 Run Logs (collapsed by default) */}
       <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
         <button
           type="button"

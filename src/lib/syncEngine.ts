@@ -1512,11 +1512,12 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 7. Pull recent Apps Script sync logs
+    // 7. Pull recent Apps Script sync logs (excluding user feedback entries stored separately in Feedback Inbox)
     const { data: remoteLogs } = await supabase
       .from('sync_logs')
       .select('*')
       .eq('user_id', user.id)
+      .neq('source', 'feedback')
       .order('created_at', { ascending: false })
       .limit(20);
 

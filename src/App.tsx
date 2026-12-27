@@ -95,7 +95,11 @@ import { SchedulePage } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
 import { GradesPage, type GradesSubTab } from './pages/GradesPage';
 import { DrlPage } from './pages/DrlPage';
-import { SettingsPage, type SettingsAuthMode } from './pages/SettingsPage';
+import {
+  SettingsPage,
+  type SettingsAuthMode,
+  type SettingsFocusSection,
+} from './pages/SettingsPage';
 import { TaskModal } from './components/TaskModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { TranscriptImportModal } from './components/TranscriptImportModal';
@@ -131,6 +135,12 @@ function getInitialAuthMode(): SettingsAuthMode {
   return mode === 'signup' ? 'signup' : 'login';
 }
 
+function getInitialSettingsSection(): SettingsFocusSection | null {
+  if (typeof window === 'undefined') return null;
+  const sec = new URLSearchParams(window.location.search).get('section');
+  return sec === 'feedback' ? 'feedback' : null;
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialNavTab());
   const [gradesSubTab, setGradesSubTab] = useState<GradesSubTab>(() => getInitialGradesSubTab());
@@ -139,6 +149,10 @@ export function App() {
     getInitialAuthMode(),
   );
   const [settingsAuthTrigger, setSettingsAuthTrigger] = useState(0);
+  const [settingsSection, setSettingsSection] = useState<SettingsFocusSection | null>(() =>
+    getInitialSettingsSection(),
+  );
+  const [settingsSectionTrigger, setSettingsSectionTrigger] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -356,12 +370,19 @@ export function App() {
 
   const handleOpenAuth = useCallback(
     (mode: SettingsAuthMode) => {
+      setSettingsSection('cloud');
       setSettingsAuthMode(mode);
       setSettingsAuthTrigger((v) => v + 1);
       navigateTab('settings');
     },
     [navigateTab],
   );
+
+  const handleOpenFeedback = useCallback(() => {
+    setSettingsSection('feedback');
+    setSettingsSectionTrigger((v) => v + 1);
+    navigateTab('settings');
+  }, [navigateTab]);
 
   const handleSyncNow = useCallback(async () => {
     // Check live Supabase session directly so calling onSyncNow() right after signIn/signUp never hits a stale `user === null` closure!
@@ -1053,6 +1074,7 @@ export function App() {
         onOpenNotifications={() => setNotifOpen(true)}
         onOpenAuth={handleOpenAuth}
         onOpenGuide={() => setGuideOpen(true)}
+        onOpenFeedback={handleOpenFeedback}
         onSyncNow={() => void handleSyncNow()}
       >
         {activeTab === 'dashboard' && (
@@ -1188,6 +1210,8 @@ export function App() {
             weatherInsight={weatherInsight}
             initialAuthMode={settingsAuthMode}
             authModeTrigger={settingsAuthTrigger}
+            initialSection={settingsSection}
+            sectionTrigger={settingsSectionTrigger}
             onUpdateSettings={handleUpdateSettings}
             onSyncNow={handleSyncNow}
             onAuthChanged={refreshAuth}

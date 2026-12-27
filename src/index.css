@@ -5,6 +5,8 @@
   body,
   #root {
     min-height: 100dvh;
+    width: 100%;
+    overflow-x: clip;
     background-color: var(--color-slate-950);
     color: var(--color-slate-100);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Roboto", "Inter", "Segoe UI", sans-serif;
@@ -636,4 +638,13 @@ input[type="range"].progress-slider {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Prevent iOS Safari & Mobile PWA auto-zoom when focusing inputs/selects/textareas (< 16px triggers forced zoom) */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
