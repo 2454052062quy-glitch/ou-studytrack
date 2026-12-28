@@ -97,7 +97,7 @@ export const SEASONAL_PREVIEW_OPTIONS: {
   label: string;
 }[] = [
   { id: 'new_year', emoji: '🎆', label: 'Năm mới' },
-  { id: 'tet', emoji: '🌼', label: 'Tết Mai vàng' },
+  { id: 'tet', emoji: '🌼', label: 'Tết Nguyên Đán' },
   { id: 'mid_autumn', emoji: '🏮', label: 'Trung Thu' },
   { id: 'christmas', emoji: '🎄', label: 'Giáng Sinh' },
   { id: 'womens_day', emoji: '🌸', label: '8/3 & 20/10' },
@@ -257,7 +257,7 @@ export function buildSeasonalThemeSpec(
       return {
         id: 'tet',
         name: `Tết Nguyên Đán ${tetYear}`,
-        shortLabel: 'Tết Mai vàng',
+        shortLabel: 'Tết Nguyên Đán',
         emoji: '🌼',
         badge: `🌼 Chúc Mừng Năm Mới ${tetYear}`,
         headline: 'An khang thịnh vượng — Vạn sự như ý!',
