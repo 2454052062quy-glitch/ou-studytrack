@@ -102,7 +102,7 @@ export const TET_LUCKY_CARDS: TetLuckyCard[] = [
   {
     badge: 'Quẻ Đại Cát • Học tập',
     title: 'Lộc A+ Nguyên Học Kỳ',
-    wish: 'Mở bát năm mới rực rỡ: học đâu hiểu đó, môn nào cũng thẳng tiến 8.5–10 và kéo GPA vọt lên đúng mục tiêu!',
+    wish: 'Mở bát năm mới rực rỡ: Học đâu hiểu đó, môn nào cũng thẳng tiến 8.5–10 và kéo GPA vọt lên đúng mục tiêu!',
   },
   {
     badge: 'Quẻ Đại Cát • Thi cử',

@@ -106,5 +106,20 @@ describe('seasonalTheme (Vietnamese holiday calendar & preference resolver)', ()
     );
     expect(xmasSplash.luckyCard).toBeUndefined();
     expect(xmasSplash.ctaOpenLabel).toContain('Giáng Sinh');
+
+    // Never leave a lowercase Vietnamese letter immediately after a colon in any greeting/lucky card
+    const lowercaseAfterColon = /:\s+[a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/;
+    for (const card of TET_LUCKY_CARDS) {
+      expect(card.wish).not.toMatch(lowercaseAfterColon);
+      expect(card.title).not.toMatch(lowercaseAfterColon);
+    }
+    for (const id of ['new_year', 'tet', 'mid_autumn', 'christmas', 'reunification', 'national_day', 'womens_day', 'teachers_day'] as const) {
+      const spec = buildSeasonalThemeSpec(id, new Date(2026, 11, 28));
+      expect(spec.headline).not.toMatch(lowercaseAfterColon);
+      expect(spec.greeting).not.toMatch(lowercaseAfterColon);
+      const sp = getSeasonalSplashConfig(spec, 0);
+      expect(sp.openedHeadline).not.toMatch(lowercaseAfterColon);
+      expect(sp.openedMessage).not.toMatch(lowercaseAfterColon);
+    }
   });
 });

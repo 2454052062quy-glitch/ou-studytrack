@@ -18,6 +18,7 @@ import {
   playSeasonalSound,
   saveSeasonalSoundMuted,
 } from '../lib/seasonalAudio';
+import { SeasonalFireworksCanvas } from './SeasonalFireworksCanvas';
 
 interface SeasonalSplashModalProps {
   theme: SeasonalThemeSpec | null;
@@ -239,7 +240,6 @@ function FestiveEnvelopeIllustration({ id }: { id: SeasonalThemeId }) {
 export function SeasonalSplashModal({
   theme,
   open,
-  isPreview = false,
   onClose,
 }: SeasonalSplashModalProps) {
   const [opened, setOpened] = useState(false);
@@ -297,9 +297,22 @@ export function SeasonalSplashModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md"
+      style={{
+        background:
+          theme.id === 'tet' || theme.id === 'reunification' || theme.id === 'national_day'
+            ? 'radial-gradient(circle at 50% 20%, rgba(45, 10, 18, 0.84) 0%, rgba(6, 7, 16, 0.94) 100%)'
+            : 'radial-gradient(circle at 50% 20%, rgba(15, 23, 52, 0.84) 0%, rgba(3, 6, 18, 0.94) 100%)',
+      }}
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 backdrop-blur-md"
       onClick={onClose}
     >
+      {/* Full-Screen 60fps Fireworks & Festive Light Show */}
+      <SeasonalFireworksCanvas
+        themeId={theme.id}
+        salvoKey={burstKey}
+        active={open}
+      />
+
       <div
         role="dialog"
         aria-modal="true"
@@ -308,8 +321,9 @@ export function SeasonalSplashModal({
         style={{
           background: palette.bg,
           borderColor: palette.border,
+          boxShadow: `0 25px 60px -12px rgba(0,0,0,0.75), 0 0 42px -8px ${palette.ring}`,
         }}
-        className="ou-splash-dialog relative w-full max-w-md rounded-3xl border shadow-2xl overflow-hidden p-5 sm:p-6 text-center"
+        className="ou-splash-dialog relative z-[115] w-full max-w-md rounded-3xl border overflow-hidden p-5 sm:p-6 text-center"
       >
         {/* Top Utility Bar: Audio Toggle + Instant Skip */}
         <div className="relative z-20 flex items-center justify-between gap-2 mb-3">
@@ -439,7 +453,7 @@ export function SeasonalSplashModal({
             <div className="space-y-1.5 px-1">
               <h2
                 id="ou-seasonal-splash-title"
-                className="ou-splash-text-white text-lg sm:text-xl font-extrabold tracking-tight leading-snug"
+                className="ou-splash-text-white text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-balance"
               >
                 {splash.openedHeadline}
               </h2>
@@ -486,20 +500,24 @@ export function SeasonalSplashModal({
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
-              {(isPreview || theme.id === 'tet') && (
-                <button
-                  type="button"
-                  onClick={handleRedraw}
-                  style={{
-                    backgroundColor: 'rgba(255,255,255,0.09)',
-                    borderColor: 'rgba(255,255,255,0.18)',
-                  }}
-                  className="ou-splash-text-soft w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-semibold border hover:opacity-90 transition cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  <span>{theme.id === 'tet' ? 'Rút thử quẻ lộc khác' : 'Xem lại hiệu ứng pháo hoa'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleRedraw}
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.09)',
+                  borderColor: 'rgba(255,255,255,0.18)',
+                }}
+                className="ou-splash-text-soft w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl text-xs font-semibold border hover:opacity-90 transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {theme.id === 'tet'
+                    ? 'Rút quẻ khác & bắn pháo hoa lại'
+                    : theme.id === 'christmas'
+                      ? 'Phát lại hiệu ứng & nhạc Noel'
+                      : 'Bắn pháo hoa lại lần nữa'}
+                </span>
+              </button>
             </div>
           </div>
         )}
