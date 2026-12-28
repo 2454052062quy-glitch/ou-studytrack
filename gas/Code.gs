@@ -127,6 +127,16 @@ function runScheduledSync() {
     Logger.log('LMS link expiry check warning: ' + err.message);
   }
 
+  try {
+    var holidayStats = checkSeasonalHolidayPush_(cfg, false);
+    if (holidayStats.sent > 0) {
+      summaryParts.push('Lời chúc lễ: ' + holidayStats.sent);
+      detailLines.push(holidayStats.summary);
+    }
+  } catch (err) {
+    Logger.log('Seasonal holiday push warning: ' + err.message);
+  }
+
   var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
   writeSyncLog_(cfg, hasError ? 'error' : 'ok', summary, detailLines.join('\n'));
   Logger.log(summary + (detailLines.length ? '\n' + detailLines.join('\n') : ''));
@@ -164,6 +174,15 @@ function testWeatherAlert() {
   var cfg = loadConfig_();
   var res = checkPreClassWeatherAlerts_(cfg, true);
   Logger.log(res.summary || 'Đã gửi thử cảnh báo thời tiết!');
+}
+
+/**
+ * Chạy HÀM NÀY thủ công để gửi thử Thông báo chúc mừng mùa lễ lên App ngay lập tức!
+ */
+function testHolidayPush() {
+  var cfg = loadConfig_();
+  var res = checkSeasonalHolidayPush_(cfg, true);
+  Logger.log(res.summary || 'Đã gửi thử lời chúc dịp lễ!');
 }
 
 /**
@@ -2514,6 +2533,195 @@ function checkLmsLinkExpiryPush_(cfg) {
   return {
     sent: sent,
     summary: sent > 0 ? 'Đã nhắc cập nhật link LMS cho ' + sent + ' tài khoản.' : '',
+  };
+}
+
+// ============================================================================
+// Seasonal Holiday Push Greetings (8 dịp lễ lớn tại VN, chuẩn Âm lịch GMT+7)
+// ============================================================================
+
+var VN_TET_DATES_GAS_ = {
+  2025: '2025-01-29',
+  2026: '2026-02-17',
+  2027: '2027-02-06',
+  2028: '2028-01-26',
+  2029: '2029-02-13',
+  2030: '2030-02-02',
+  2031: '2031-01-23',
+  2032: '2032-02-11',
+  2033: '2033-01-31',
+  2034: '2034-02-19',
+  2035: '2035-02-08',
+};
+
+var VN_MID_AUTUMN_DATES_GAS_ = {
+  2025: '2025-10-06',
+  2026: '2026-09-25',
+  2027: '2027-09-15',
+  2028: '2028-10-03',
+  2029: '2029-09-22',
+  2030: '2030-09-12',
+  2031: '2031-10-01',
+  2032: '2032-09-19',
+  2033: '2033-09-08',
+  2034: '2034-09-27',
+  2035: '2035-09-16',
+};
+
+/**
+ * Xác định lời chúc Push đúng ngày lễ (tiêu đề <= 24 ký tự để không bị cụt trên iPhone).
+ * Lễ ban ngày gửi từ 08:00+; Đêm Noel (24/12) & Rằm Trung Thu gửi từ 18:00+.
+ */
+function getHolidayPushForDateGas_(ymd, nowHour) {
+  var parts = String(ymd || '').split('-');
+  if (parts.length !== 3) return null;
+  var year = Number(parts[0]);
+  var month = Number(parts[1]);
+  var day = Number(parts[2]);
+
+  if (VN_TET_DATES_GAS_[year] === ymd && nowHour >= 8) {
+    return {
+      id: 'tet',
+      year: year,
+      title: '🌼 Chúc Mừng Tết ' + year,
+      body: 'Chúc mừng năm mới! OUMate chúc bạn cùng gia đình năm mới an khang, lì xì rủng rỉnh, sang kỳ mới học nhẹ nhàng mà bảng điểm vẫn toàn A nhé!',
+    };
+  }
+
+  if (VN_MID_AUTUMN_DATES_GAS_[year] === ymd && nowHour >= 18) {
+    return {
+      id: 'mid_autumn',
+      year: year,
+      title: '🏮 Trung Thu ấm áp nhé!',
+      body: 'Đêm Rằm tháng 8 thật vui nhé! Nhớ thưởng thức bánh ngon, dạo phố xả hơi cùng bạn bè sau những ngày chạy deadline căng thẳng nha!',
+    };
+  }
+
+  if (month === 1 && day === 1 && nowHour >= 8) {
+    return {
+      id: 'new_year',
+      year: year,
+      title: '🎆 Năm mới ' + year + '!',
+      body: 'Chúc mừng năm mới ' + year + '! Chúc bạn một năm thật rực rỡ tại OU: GPA tăng vù vù, ĐRL tròn đầy và mọi dự định đều thành công nhé!',
+    };
+  }
+
+  if (month === 3 && day === 8 && nowHour >= 8) {
+    return {
+      id: 'womens_day_0308',
+      year: year,
+      title: '🌸 Chúc mừng ngày 8/3!',
+      body: 'Chúc một nửa thế giới tại OU một ngày Quốc tế Phụ nữ thật rạng rỡ, tự tin, nhiều niềm vui và luôn đạt kết quả học tập thật xuất sắc nhé!',
+    };
+  }
+
+  if (month === 4 && day === 30 && nowHour >= 8) {
+    return {
+      id: 'reunification',
+      year: year,
+      title: '🇻🇳 Nghỉ lễ 30/4 - 1/5!',
+      body: 'Chúc bạn kỳ nghỉ lễ 30/4 – 1/5 thật vui vẻ! Tranh thủ nạp lại năng lượng, đi chơi thoải mái hoặc ngủ bù cho thật đã nhé!',
+    };
+  }
+
+  if (month === 9 && day === 2 && nowHour >= 8) {
+    return {
+      id: 'national_day',
+      year: year,
+      title: '⭐ Quốc khánh 2/9 vui!',
+      body: 'Chúc mừng lễ Quốc khánh 2/9! Chúc bạn có kỳ nghỉ lễ thật trọn vẹn và khởi đầu năm học mới tại OU thật nhiều năng lượng nhé!',
+    };
+  }
+
+  if (month === 10 && day === 20 && nowHour >= 8) {
+    return {
+      id: 'womens_day_1020',
+      year: year,
+      title: '🌸 Chúc mừng 20/10 nhé!',
+      body: 'Chúc các bạn nữ OU ngày Phụ nữ Việt Nam 20/10 luôn xinh tươi, hạnh phúc, học tốt và gặp thật nhiều điều may mắn nhé!',
+    };
+  }
+
+  if (month === 11 && day === 20 && nowHour >= 8) {
+    return {
+      id: 'teachers_day',
+      year: year,
+      title: '💐 Tri ân 20/11!',
+      body: 'Chúc mừng Ngày Nhà giáo Việt Nam 20/11! Kính chúc quý Thầy Cô OU luôn mạnh khỏe và chúc bạn có một ngày tri ân thật ý nghĩa nhé!',
+    };
+  }
+
+  if (month === 12 && day === 24 && nowHour >= 18) {
+    return {
+      id: 'christmas',
+      year: year,
+      title: '🎄 Giáng Sinh an lành!',
+      body: 'Merry Christmas! Chúc bạn một đêm Noel thật ấm áp bên người thương & bạn bè, giữ gìn sức khỏe và vượt qua mùa thi cuối kỳ thật nhẹ nhàng nhé!',
+    };
+  }
+
+  return null;
+}
+
+function checkSeasonalHolidayPush_(cfg, forceTest) {
+  var props = PropertiesService.getScriptProperties();
+  var now = new Date();
+  var todayYmd = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
+  var nowHour = Number(Utilities.formatDate(now, TIMEZONE, 'H'));
+  var holiday = getHolidayPushForDateGas_(todayYmd, forceTest ? 18 : nowHour);
+
+  if (forceTest && !holiday) {
+    var nextYear = Number(todayYmd.slice(0, 4)) + (todayYmd.slice(5, 7) === '12' ? 1 : 0);
+    holiday = {
+      id: 'new_year_preview',
+      year: nextYear,
+      title: '🎆 Năm mới ' + nextYear + '!',
+      body: 'Thử nghiệm lời chúc mùa lễ từ OUMate! Đúng dịp Tết, Trung Thu, Giáng Sinh, 8/3, 30/4, 2/9, 20/10, 20/11 & Năm mới, hệ thống sẽ tự gửi lời chúc lên App cho mọi người dùng.',
+    };
+  }
+
+  if (!holiday) {
+    return { sent: 0, summary: '' };
+  }
+
+  var userIds = forceTest ? [cfg.supabaseUserId] : getPushTargetUserIds_(cfg);
+  var sent = 0;
+
+  for (var u = 0; u < userIds.length; u++) {
+    var targetUserId = userIds[u];
+    var dedupKey =
+      'HOLIDAY_PUSH_' +
+      String(targetUserId).slice(0, 10) +
+      '_' +
+      holiday.year +
+      '_' +
+      holiday.id;
+    if (!forceTest && props.getProperty(dedupKey)) continue;
+
+    try {
+      notifyAllChannels_(cfg, {
+        targetUserId: targetUserId,
+        skipEmail: true,
+        title: holiday.title,
+        body: holiday.body,
+        url: cfg.appUrl || '',
+        tag: 'holiday-' + holiday.year + '-' + holiday.id,
+      });
+      if (!forceTest) {
+        props.setProperty(dedupKey, now.toISOString());
+      }
+      sent++;
+    } catch (err) {
+      Logger.log('checkSeasonalHolidayPush_ user ' + targetUserId + ' error: ' + err.message);
+    }
+  }
+
+  return {
+    sent: sent,
+    summary:
+      sent > 0
+        ? 'Đã gửi lời chúc "' + holiday.title + '" cho ' + sent + ' tài khoản.'
+        : '',
   };
 }
 

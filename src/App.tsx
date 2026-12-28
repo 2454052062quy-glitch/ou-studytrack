@@ -87,7 +87,14 @@ import {
   type SessionMarkerKind,
 } from './lib/studyExtras';
 import { toLocalDateKey } from './lib/dateUtils';
+import {
+  loadSeasonalPreference,
+  resolveSeasonalTheme,
+  subscribeSeasonalPreference,
+  type SeasonalPreference,
+} from './lib/seasonalTheme';
 import { Layout, type NavTab } from './components/Layout';
+import { SeasonalAmbientLayer } from './components/SeasonalOverlay';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { ExamImportModal } from './components/ExamImportModal';
 import { FocusModeModal } from './components/FocusModeModal';
@@ -234,6 +241,9 @@ export function App() {
   } | null>(null);
   const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() =>
     resolveEffectiveTheme(getSavedThemeMode()),
+  );
+  const [seasonalPref, setSeasonalPref] = useState<SeasonalPreference>(() =>
+    loadSeasonalPreference(),
   );
 
   const rawTasks = useLiveQuery(() => db.tasks.toArray(), []);
@@ -600,6 +610,7 @@ export function App() {
     const unsubAtt = subscribeAttendance((next) => setAttendanceMap(next));
     const unsubNotes = subscribeCourseNotes((next) => setCourseNotes(next));
     const unsubLmsAt = subscribeLmsUrlUpdatedAt((next) => setLmsUrlUpdatedAt(next));
+    const unsubSeasonal = subscribeSeasonalPreference((next) => setSeasonalPref(next));
     return () => {
       unsubHome();
       unsubExams();
@@ -607,6 +618,7 @@ export function App() {
       unsubAtt();
       unsubNotes();
       unsubLmsAt();
+      unsubSeasonal();
     };
   }, []);
 
@@ -634,6 +646,12 @@ export function App() {
     });
   }, [weatherForecast, activeCampus, sessions, homeAddress, now]);
 
+  const seasonalTheme = useMemo(
+    () => resolveSeasonalTheme(now, seasonalPref),
+    [now, seasonalPref],
+  );
+  const isSeasonalPreview = seasonalPref !== 'auto' && seasonalPref !== 'off';
+
   const inAppNotifications = useMemo(
     () =>
       buildInAppNotifications({
@@ -641,12 +659,23 @@ export function App() {
         sessions,
         exams,
         weather: weatherInsight,
+        seasonalTheme,
         lmsIcsUrl: settings.lmsIcsUrl,
         lmsUrlUpdatedAt,
         semesterKey: settings.semesterKey,
         now,
       }),
-    [tasks, sessions, exams, weatherInsight, settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey, now],
+    [
+      tasks,
+      sessions,
+      exams,
+      weatherInsight,
+      seasonalTheme,
+      settings.lmsIcsUrl,
+      lmsUrlUpdatedAt,
+      settings.semesterKey,
+      now,
+    ],
   );
 
   // Auto-recover exams from synced `oumate-exam-*` tasks when exam storage is empty and never explicitly cleared
@@ -1151,11 +1180,13 @@ export function App() {
 
   return (
     <>
+      <SeasonalAmbientLayer theme={seasonalTheme} paused={focusModalOpen} />
       <Layout
         activeTab={activeTab}
         onChangeTab={navigateTab}
         effectiveTheme={effectiveTheme}
         onToggleTheme={() => void handleToggleTheme()}
+        seasonalTheme={seasonalTheme}
         isOnline={isOnline}
         isLoggedIn={isLoggedInForUi}
         isSyncing={isSyncing}
@@ -1176,6 +1207,8 @@ export function App() {
             tasks={tasks}
             exams={exams}
             sessionMarkers={sessionMarkers}
+            seasonalTheme={seasonalTheme}
+            isSeasonalPreview={isSeasonalPreview}
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}

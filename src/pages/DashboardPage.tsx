@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -51,8 +51,14 @@ import {
 } from '../lib/campusWeather';
 import { formatExamCountdown, type ExamRecord } from '../lib/ouExamParser';
 import { SESSION_MARKER_META, type SessionMarker } from '../lib/studyExtras';
+import {
+  dismissSeasonalBanner,
+  isSeasonalBannerDismissed,
+  type SeasonalThemeSpec,
+} from '../lib/seasonalTheme';
 import { CampusWeatherCard } from '../components/CampusWeatherCard';
 import { CompanionBanner } from '../components/CompanionBanner';
+import { SeasonalGreetingBanner } from '../components/SeasonalOverlay';
 import { TaskCard } from '../components/TaskCard';
 
 interface DashboardPageProps {
@@ -61,6 +67,8 @@ interface DashboardPageProps {
   tasks: TaskItem[];
   exams: ExamRecord[];
   sessionMarkers: Record<string, SessionMarker>;
+  seasonalTheme?: SeasonalThemeSpec | null;
+  isSeasonalPreview?: boolean;
   semesterKey: string;
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
@@ -108,6 +116,8 @@ export function DashboardPage({
   tasks,
   exams,
   sessionMarkers,
+  seasonalTheme,
+  isSeasonalPreview = false,
   semesterKey,
   courseLinks,
   lastSyncedAt,
@@ -143,6 +153,28 @@ export function DashboardPage({
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() =>
     isOnboardingDismissed(),
   );
+  const [seasonalDismissed, setSeasonalDismissed] = useState<boolean>(() =>
+    seasonalTheme && !isSeasonalPreview
+      ? isSeasonalBannerDismissed(seasonalTheme.dismissKey)
+      : false,
+  );
+
+  useEffect(() => {
+    if (!seasonalTheme) {
+      setSeasonalDismissed(false);
+      return;
+    }
+    setSeasonalDismissed(
+      isSeasonalPreview ? false : isSeasonalBannerDismissed(seasonalTheme.dismissKey),
+    );
+  }, [seasonalTheme?.dismissKey, isSeasonalPreview]);
+
+  const handleDismissSeasonal = () => {
+    setSeasonalDismissed(true);
+    if (seasonalTheme && !isSeasonalPreview) {
+      dismissSeasonalBanner(seasonalTheme.dismissKey);
+    }
+  };
   const hasAnySessions = sessions.some((s) => !s.deletedAt);
   // Wait for both IndexedDB & Auth hydration before showing the onboarding card so returning users NEVER see a startup jump!
   const showOnboardingCard =
@@ -759,6 +791,14 @@ export function DashboardPage({
             </button>
           </div>
         </section>
+      )}
+
+      {/* Seasonal Holiday Greeting Card (placed below urgent exam cards on exam days, top of Today otherwise) */}
+      {seasonalTheme && !seasonalDismissed && (
+        <SeasonalGreetingBanner
+          theme={seasonalTheme}
+          onDismiss={handleDismissSeasonal}
+        />
       )}
 
       {/* Today's Classes (hidden on exam days with 0 regular sessions so no contradictory "chill / trống lịch" card appears) */}

@@ -654,3 +654,70 @@ input[type="range"].progress-slider {
     line-height: 1.45;
   }
 }
+
+/* ============================================================================
+   Seasonal Ambient Effects & Swaying Ornaments (pure GPU transform, 0đ offline)
+   ============================================================================ */
+@keyframes ou-seasonal-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--ou-sway, 18px), 52vh, 0) rotate(170deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--ou-sway, 18px) * -0.5), 112vh, 0) rotate(350deg);
+  }
+}
+
+@keyframes ou-seasonal-sway {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes ou-seasonal-twinkle {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.12) rotate(8deg);
+    opacity: 1;
+  }
+}
+
+.ou-seasonal-particle {
+  position: absolute;
+  top: -28px;
+  will-change: transform;
+  animation-name: ou-seasonal-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.ou-seasonal-sway {
+  animation: ou-seasonal-sway 4.4s ease-in-out infinite;
+}
+
+.ou-seasonal-sway-gentle {
+  animation: ou-seasonal-sway 5.2s ease-in-out infinite;
+}
+
+.ou-seasonal-twinkle {
+  animation: ou-seasonal-twinkle 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ou-seasonal-ambient {
+    display: none !important;
+  }
+  .ou-seasonal-sway,
+  .ou-seasonal-sway-gentle,
+  .ou-seasonal-twinkle {
+    animation: none !important;
+  }
+}

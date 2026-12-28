@@ -34,6 +34,15 @@ import {
   type PersonalizationConfig,
 } from '../lib/personalization';
 import { sendTestPushNotification } from '../lib/pushClient';
+import {
+  buildSeasonalThemeSpec,
+  detectAutoSeasonalTheme,
+  loadSeasonalPreference,
+  saveSeasonalPreference,
+  SEASONAL_PREVIEW_OPTIONS,
+  subscribeSeasonalPreference,
+  type SeasonalPreference,
+} from '../lib/seasonalTheme';
 import { AvatarCropModal } from './AvatarCropModal';
 
 interface PersonalizationSectionProps {
@@ -42,6 +51,9 @@ interface PersonalizationSectionProps {
 
 export function PersonalizationSection({ hasSignedInUser }: PersonalizationSectionProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
+  const [seasonalPref, setSeasonalPref] = useState<SeasonalPreference>(() =>
+    loadSeasonalPreference(),
+  );
   const [expanded, setExpanded] = useState(false);
   const [bgStatus, setBgStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -64,9 +76,11 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
     void preloadLocalVoices();
     const unsubCfg = subscribePersonalization((next) => setCfg(next));
     const unsubMedia = subscribeLocalMedia(() => setMediaTick((n) => n + 1));
+    const unsubSeasonal = subscribeSeasonalPreference((next) => setSeasonalPref(next));
     return () => {
       unsubCfg();
       unsubMedia();
+      unsubSeasonal();
     };
   }, []);
 
@@ -334,6 +348,7 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
       bgVersion: Date.now(),
       avatarVersion: Date.now(),
     });
+    setSeasonalPref(saveSeasonalPreference('auto'));
     await Promise.allSettled([
       deleteLocalMedia('bg_image'),
       deleteLocalMedia('companion_avatar'),
@@ -347,6 +362,20 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
 
   const activeFeatureCount =
     (cfg.bgEnabled && bgMedia ? 1 : 0) + (cfg.companionEnabled ? 1 : 0);
+  const todayAutoSeasonId = detectAutoSeasonalTheme(new Date());
+  const activeSeasonSpec =
+    seasonalPref === 'off'
+      ? null
+      : seasonalPref === 'auto'
+        ? todayAutoSeasonId
+          ? buildSeasonalThemeSpec(todayAutoSeasonId)
+          : null
+        : buildSeasonalThemeSpec(seasonalPref);
+  const isSeasonalPreview = seasonalPref !== 'auto' && seasonalPref !== 'off';
+
+  const handleSelectSeasonalPref = (next: SeasonalPreference) => {
+    setSeasonalPref(saveSeasonalPreference(next));
+  };
 
   return (
     <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
@@ -362,18 +391,24 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <h3 className="text-sm font-bold text-white truncate">
-                Cá nhân hóa &amp; Voice
+                Cá nhân hóa &amp; Mùa lễ
               </h3>
-              {activeFeatureCount > 0 && (
+              {activeFeatureCount > 0 ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 shrink-0">
                   Đang bật ({activeFeatureCount})
                 </span>
-              )}
+              ) : activeSeasonSpec ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 shrink-0">
+                  {activeSeasonSpec.emoji} {activeSeasonSpec.shortLabel}
+                </span>
+              ) : null}
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-              {activeFeatureCount > 0
-                ? 'Hình nền / Avatar / Voice lưu riêng trên máy này'
-                : 'Tùy chọn • Hình nền, avatar cắt khung & file .mp3/.m4a'}
+              {isSeasonalPreview && activeSeasonSpec
+                ? `Đang xem thử mùa lễ: ${activeSeasonSpec.name}`
+                : activeFeatureCount > 0
+                  ? 'Trang trí mùa lễ, hình nền / Avatar / Voice lưu cục bộ'
+                  : 'Trang trí tự động dịp lễ VN • Hình nền, avatar & voice'}
             </p>
           </div>
         </div>
@@ -386,6 +421,90 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
 
       {expanded && (
         <div className="px-4 pb-4 pt-3 border-t border-slate-800/80 space-y-4 text-xs">
+          {/* PART 0: Automatic Seasonal Holiday Themes & Live Preview */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sm text-white flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                0. Trang trí mùa lễ &amp; Lời chúc (Tự động)
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
+                  seasonalPref === 'off'
+                    ? 'bg-slate-800 text-slate-400'
+                    : isSeasonalPreview
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                {seasonalPref === 'off'
+                  ? 'Đã tắt'
+                  : isSeasonalPreview && activeSeasonSpec
+                    ? `Xem thử: ${activeSeasonSpec.shortLabel}`
+                    : activeSeasonSpec
+                      ? `Tự động • ${activeSeasonSpec.shortLabel}`
+                      : 'Tự động theo lịch VN'}
+              </span>
+            </div>
+
+            <p className="text-[11.5px] text-slate-400 leading-relaxed">
+              Tự bật hiệu ứng nhẹ (hoa mai vàng, đèn lồng Trung Thu, tuyết Noel, pháo hoa Năm mới...), gắn phụ kiện lên logo OUMate và hiện lời chúc đúng 8 dịp lễ lớn tại Việt Nam. Tự tạm dừng khi mở Pomodoro để không gây phân tâm.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleSelectSeasonalPref('auto')}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  seasonalPref === 'auto'
+                    ? 'bg-sky-600 text-white border-sky-500'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700/80'
+                }`}
+              >
+                Tự động theo lịch
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectSeasonalPref('off')}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  seasonalPref === 'off'
+                    ? 'bg-slate-700 text-white border-slate-500'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700/80'
+                }`}
+              >
+                Tắt hiệu ứng lễ
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-medium text-slate-400">
+                Xem thử ngay các mùa lễ (bấm lại để về Tự động):
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {SEASONAL_PREVIEW_OPTIONS.map((opt) => {
+                  const selected = seasonalPref === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        handleSelectSeasonalPref(selected ? 'auto' : opt.id)
+                      }
+                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap transition cursor-pointer ${
+                        selected
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                          : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border-slate-800'
+                      }`}
+                    >
+                      <span>{opt.emoji}</span>
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {/* PART A: Custom Background Image */}
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">

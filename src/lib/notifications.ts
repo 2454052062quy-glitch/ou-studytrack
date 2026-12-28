@@ -4,6 +4,7 @@ import { formatDateTimeVN, formatTimeHHMM, toLocalDateKey } from './dateUtils';
 import { buildEveningReport } from './eveningReport';
 import { formatExamCountdown, type ExamRecord } from './ouExamParser';
 import { evaluateLmsLinkHealth } from './lmsLinkHealth';
+import type { SeasonalThemeSpec } from './seasonalTheme';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
 import {
@@ -67,6 +68,7 @@ export function buildInAppNotifications(params: {
   sessions: ClassSession[];
   exams?: ExamRecord[];
   weather: CampusWeatherInsight | null;
+  seasonalTheme?: SeasonalThemeSpec | null;
   lmsIcsUrl?: string;
   lmsUrlUpdatedAt?: string;
   semesterKey?: string;
@@ -77,6 +79,7 @@ export function buildInAppNotifications(params: {
     sessions,
     exams = [],
     weather,
+    seasonalTheme,
     lmsIcsUrl,
     lmsUrlUpdatedAt,
     semesterKey,
@@ -321,6 +324,21 @@ export function buildInAppNotifications(params: {
             : isMajorMilestone
               ? 24
               : 35,
+    });
+  }
+
+  // 3B. Seasonal Holiday Greeting (below urgent exams/deadlines, above evening briefing)
+  if (seasonalTheme) {
+    items.push({
+      id: `seasonal-${seasonalTheme.dismissKey}`,
+      category: 'briefing',
+      severity: 'info',
+      title: seasonalTheme.headline,
+      body: seasonalTheme.greeting,
+      badge: seasonalTheme.badge,
+      actionTab: 'dashboard',
+      actionLabel: 'Về Hôm nay',
+      sortWeight: 62,
     });
   }
 

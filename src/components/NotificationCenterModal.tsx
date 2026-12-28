@@ -73,6 +73,9 @@ export function NotificationCenterModal({
     if (item.id.startsWith('post-exam-')) {
       return <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />;
     }
+    if (item.id.startsWith('seasonal-')) {
+      return <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />;
+    }
     if (item.highlightKind === 'final_exam') {
       return <GraduationCap className="w-4 h-4 ou-exam-accent shrink-0 mt-0.5" />;
     }
@@ -201,9 +204,12 @@ export function NotificationCenterModal({
             visible.map((item) => {
               const unread = !readIds.has(item.id);
               const isPostExam = item.id.startsWith('post-exam-');
+              const isSeasonal = item.id.startsWith('seasonal-');
               const badgeCls = isPostExam
                 ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/35'
-                : item.highlightKind === 'final_exam' || item.highlightKind === 'midterm'
+                : isSeasonal
+                  ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/35'
+                  : item.highlightKind === 'final_exam' || item.highlightKind === 'midterm'
                   ? 'ou-task-badge-exam'
                   : item.highlightKind === 'presentation'
                     ? 'ou-task-badge-presentation'

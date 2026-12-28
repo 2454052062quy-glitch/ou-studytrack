@@ -21,6 +21,14 @@ interface GasContext {
     semesterKey: string,
     now: Date,
   ) => { stage: string; title: string; body: string } | null;
+  getHolidayPushForDateGas_: (
+    ymd: string,
+    nowHour: number,
+  ) => { id: string; year: number; title: string; body: string } | null;
+  checkSeasonalHolidayPush_: (
+    cfg: Record<string, unknown>,
+    forceTest: boolean,
+  ) => { sent: number; summary: string };
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
   dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
   supabaseRequest_: (...args: unknown[]) => unknown;
@@ -381,5 +389,44 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     );
     expect(mismatch?.stage).toBe('mismatch_261_262');
     expect(mismatch?.title.length).toBeLessThanOrEqual(24);
+  });
+
+  it('triggers seasonal Vietnamese holiday Push greetings at proper hours with iPhone-safe titles (<= 24 chars)', () => {
+    const gas = loadGasSandbox();
+
+    // New Year morning 08:00+ (blocked before 08:00 so it never wakes students)
+    expect(gas.getHolidayPushForDateGas_('2027-01-01', 6)).toBeNull();
+    const ny = gas.getHolidayPushForDateGas_('2027-01-01', 8);
+    expect(ny?.id).toBe('new_year');
+    expect(ny?.title).toBe('🎆 Năm mới 2027!');
+    expect(ny!.title.length).toBeLessThanOrEqual(24);
+
+    // Exact VN Lunar Tết 2027 = 2027-02-06
+    const tet = gas.getHolidayPushForDateGas_('2027-02-06', 9);
+    expect(tet?.id).toBe('tet');
+    expect(tet?.title).toBe('🌼 Chúc Mừng Tết 2027');
+    expect(tet!.title.length).toBeLessThanOrEqual(24);
+
+    // Exact VN Lunar Mid-Autumn 2027 = 2027-09-15 (evening 18:00+ only)
+    expect(gas.getHolidayPushForDateGas_('2027-09-15', 14)).toBeNull();
+    const mid = gas.getHolidayPushForDateGas_('2027-09-15', 18);
+    expect(mid?.id).toBe('mid_autumn');
+    expect(mid!.title.length).toBeLessThanOrEqual(24);
+
+    // Christmas Eve 24/12 (evening 18:00+ only)
+    expect(gas.getHolidayPushForDateGas_('2026-12-24', 10)).toBeNull();
+    const xmas = gas.getHolidayPushForDateGas_('2026-12-24', 18);
+    expect(xmas?.id).toBe('christmas');
+    expect(xmas!.title.length).toBeLessThanOrEqual(24);
+
+    // All remaining fixed holidays have titles <= 24 chars
+    for (const ymd of ['2027-03-08', '2027-04-30', '2027-09-02', '2027-10-20', '2027-11-20']) {
+      const h = gas.getHolidayPushForDateGas_(ymd, 8);
+      expect(h).not.toBeNull();
+      expect(h!.title.length).toBeLessThanOrEqual(24);
+    }
+
+    // Regular day -> null
+    expect(gas.getHolidayPushForDateGas_('2027-06-10', 10)).toBeNull();
   });
 });
