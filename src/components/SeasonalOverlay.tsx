@@ -273,51 +273,131 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   }
 
   if (theme.id === 'christmas') {
-    // Festive swaying frosted pine bough with glowing red/gold ornaments & star!
-    return (
+    // Cozy illustrated 3-tier Snow-Capped Christmas Tree with warm fairy lights, star & mini gift box
+    // (No awkward dangling pine branches!)
+    const renderCozyTreeSvg = (className: string, gradPrefix: string) => (
       <svg
-        viewBox="0 0 210 160"
+        viewBox="0 0 120 148"
         fill="none"
         aria-hidden="true"
-        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[120px] sm:w-[158px] lg:w-[112px] 2xl:w-[205px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
+        className={className}
       >
-        <path d="M210 6C174 22 138 36 86 44" stroke="#14532d" strokeWidth="5" strokeLinecap="round" />
-        <path d="M180 22C168 48 156 72 136 96" stroke="#166534" strokeWidth="4" strokeLinecap="round" />
-        {/* Layered pine needles */}
+        <defs>
+          <linearGradient id={`${gradPrefix}T1`} x1="60" y1="18" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#4ade80" />
+            <stop offset="1" stopColor="#16a34a" />
+          </linearGradient>
+          <linearGradient id={`${gradPrefix}T2`} x1="60" y1="40" x2="60" y2="92" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#22c55e" />
+            <stop offset="1" stopColor="#15803d" />
+          </linearGradient>
+          <linearGradient id={`${gradPrefix}T3`} x1="60" y1="66" x2="60" y2="124" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#16a34a" />
+            <stop offset="1" stopColor="#14532d" />
+          </linearGradient>
+        </defs>
+
+        {/* Soft starlight halo */}
+        <circle cx="60" cy="17" r="15" fill="#fde047" opacity="0.22" className="ou-seasonal-twinkle" />
+
+        {/* Wooden trunk */}
+        <rect x="52" y="118" width="16" height="19" rx="4" fill="#92400e" />
+        <rect x="52" y="118" width="6" height="19" rx="3" fill="#b45309" opacity="0.55" />
+
+        {/* Tier 3 (Bottom lush pine foliage) */}
         <path
-          d="M198 14l-14 20M184 18l-16 24M166 24l-14 22M148 30l-14 22M128 36l-12 20M108 40l-12 18M196 8l-20 4M172 14l-22 6M146 22l-20 6M122 28l-18 6"
-          stroke="#15803d"
-          strokeWidth="3.4"
-          strokeLinecap="round"
+          d="M60 66C41 84 22 104 16 116C14 120.5 18.5 123.5 25 122.5C37 120.5 48 124 60 124C72 124 83 120.5 95 122.5C101.5 123.5 106 120.5 104 116C98 104 79 84 60 66Z"
+          fill={`url(#${gradPrefix}T3)`}
         />
+        {/* Soft snow drape on Tier 3 */}
         <path
-          d="M174 36l22 14M166 52l22 14M156 68l20 12M146 82l18 10M168 42l-18 12M158 58l-18 12M148 74l-16 10"
-          stroke="#22c55e"
+          d="M23 117C32 114 40 119 50 117C60 115 68 119 78 117C86 115 92 118 97 116"
+          stroke="#e0f2fe"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          opacity="0.88"
+        />
+
+        {/* Tier 2 (Middle pine foliage) */}
+        <path
+          d="M60 40C44 57 29 73 24 84C22 88.5 26.5 91.5 33 90.5C43 89 51 92 60 92C69 92 77 89 87 90.5C93.5 91.5 98 88.5 96 84C91 73 76 57 60 40Z"
+          fill={`url(#${gradPrefix}T2)`}
+        />
+        {/* Soft snow drape on Tier 2 */}
+        <path
+          d="M31 85C39 82 46 87 55 85C65 83 72 87 82 85C86 84 89 85 90 85"
+          stroke="#f0f9ff"
           strokeWidth="2.8"
           strokeLinecap="round"
+          opacity="0.9"
         />
-        {/* Snow highlights on pine tips */}
-        <circle cx="96" cy="54" r="3" fill="#e0f2fe" />
-        <circle cx="136" cy="96" r="3.2" fill="#bae6fd" />
-        <circle cx="188" cy="66" r="2.6" fill="#e0f2fe" />
-        {/* Hanging red & gold Christmas baubles */}
-        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '132px 40px' }}>
-          <line x1="132" y1="40" x2="132" y2="58" stroke="#fde047" strokeWidth="1.6" />
-          <circle cx="132" cy="70" r="12" fill="#dc2626" stroke="#fca5a5" strokeWidth="1.3" />
-          <circle cx="128" cy="66" r="3.2" fill="#ffffff" opacity="0.45" />
-        </g>
-        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '182px 44px' }}>
-          <line x1="182" y1="44" x2="182" y2="68" stroke="#fde047" strokeWidth="1.6" />
-          <circle cx="182" cy="79" r="10.5" fill="#f59e0b" stroke="#fef08a" strokeWidth="1.3" />
-          <circle cx="178.5" cy="75.5" r="2.6" fill="#ffffff" opacity="0.5" />
-        </g>
-        {/* Twinkling gold star */}
+
+        {/* Tier 1 (Top pine crown) */}
         <path
-          d="M84 44l2.8 6.4 7 .6-5.3 4.6 1.6 6.8L84 58.8l-6.1 3.6 1.6-6.8-5.3-4.6 7-.6L84 44Z"
-          fill="#fde047"
-          className="ou-seasonal-twinkle"
+          d="M60 19C49 33 38 46 34 55C32 59 36 62 42 61C49 59.8 54 62 60 62C66 62 71 59.8 78 61C84 62 88 59 86 55C82 46 71 33 60 19Z"
+          fill={`url(#${gradPrefix}T1)`}
         />
+        <path
+          d="M41 55C47 53 53 56 60 55C67 54 73 56 79 55"
+          stroke="#ffffff"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          opacity="0.9"
+        />
+
+        {/* Delicate golden fairy-light garlands swept across the tree */}
+        <path d="M40 50C51 55 67 54 78 48" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
+        <path d="M31 77C47 84 71 83 88 75" stroke="#fde047" strokeWidth="1.6" strokeLinecap="round" opacity="0.75" />
+        <path d="M24 106C45 114 75 113 95 104" stroke="#fde047" strokeWidth="1.7" strokeLinecap="round" opacity="0.75" />
+
+        {/* Tucked-in glossy round ornaments nestled cleanly on the tree */}
+        <circle cx="52" cy="46" r="4.2" fill="#ef4444" />
+        <circle cx="50.7" cy="44.7" r="1.2" fill="#ffffff" opacity="0.7" />
+        <circle cx="69" cy="52" r="3.6" fill="#facc15" />
+
+        <circle cx="43" cy="74" r="4.5" fill="#facc15" />
+        <circle cx="41.7" cy="72.7" r="1.2" fill="#ffffff" opacity="0.7" />
+        <circle cx="63" cy="78" r="4.8" fill="#ef4444" />
+        <circle cx="61.5" cy="76.5" r="1.3" fill="#ffffff" opacity="0.7" />
+        <circle cx="79" cy="73" r="4" fill="#38bdf8" />
+        <circle cx="77.8" cy="71.8" r="1.1" fill="#ffffff" opacity="0.7" />
+
+        <circle cx="37" cy="103" r="5" fill="#ef4444" />
+        <circle cx="35.5" cy="101.5" r="1.4" fill="#ffffff" opacity="0.7" />
+        <circle cx="57" cy="108" r="4.4" fill="#38bdf8" />
+        <circle cx="55.8" cy="106.8" r="1.2" fill="#ffffff" opacity="0.7" />
+        <circle cx="78" cy="104" r="5" fill="#facc15" />
+        <circle cx="76.5" cy="102.5" r="1.4" fill="#ffffff" opacity="0.7" />
+
+        {/* Warm twinkling fairy-light dots */}
+        <g fill="#fef08a" className="ou-seasonal-twinkle">
+          <circle cx="61" cy="37" r="1.8" />
+          <circle cx="54" cy="69" r="1.9" />
+          <circle cx="71" cy="84" r="1.8" />
+          <circle cx="47" cy="96" r="2" />
+          <circle cx="68" cy="112" r="1.9" />
+        </g>
+
+        {/* Brilliant golden topper star */}
+        <path
+          d="M60 4l2.9 6.6 7.2.6-5.5 4.7 1.7 7L60 19.2l-6.3 3.7 1.7-7-5.5-4.7 7.2-.6L60 4Z"
+          fill="#facc15"
+          stroke="#fef08a"
+          strokeWidth="1"
+          strokeLinejoin="round"
+        />
+
+        {/* Mini red & gold gift box nestled neatly beside trunk */}
+        <rect x="74" y="121" width="21" height="16" rx="3" fill="#dc2626" />
+        <rect x="83" y="121" width="3.5" height="16" fill="#facc15" />
+        <rect x="74" y="127.5" width="21" height="3" fill="#facc15" />
+        <path d="M84.5 121c-2.5-3.5-6-2.5-4.8 0M84.8 121c2.5-3.5 6-2.5 4.8 0" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
+    );
+
+    return renderCozyTreeSvg(
+      'fixed bottom-[64px] md:bottom-2 right-1.5 md:right-3 z-[16] w-[62px] sm:w-[74px] lg:w-[112px] xl:w-[132px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-92 drop-shadow-md',
+      'ouTreeCorner',
     );
   }
 
@@ -684,22 +764,32 @@ export function SeasonalCornerOrnament({
   }
 
   if (kind === 'snow_pine') {
-    // Christmas pine twig + red bauble + snowflake
+    // Cozy illustrated Christmas Wreath with crimson ribbon bow & golden lights (clean, zero dangling wires!)
     return (
       <svg
-        width="64"
-        height="48"
-        viewBox="0 0 64 48"
+        width="50"
+        height="50"
+        viewBox="0 0 56 56"
         fill="none"
         aria-hidden="true"
-        className={`pointer-events-none select-none ou-seasonal-sway origin-top-right ${className}`}
+        className={`pointer-events-none select-none ou-seasonal-sway-gentle origin-center ${className}`}
       >
-        <path d="M62 4C48 9 36 14 20 14" stroke="#15803d" strokeWidth="3" strokeLinecap="round" />
-        <path d="M46 9l-5-6M36 12l-5-6M28 14l-5-5M42 11l-4 7M30 14l-4 7" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" />
-        <line x1="36" y1="13" x2="36" y2="23" stroke="#e2e8f0" strokeWidth="1.4" />
-        <circle cx="36" cy="29" r="7.5" fill="#dc2626" />
-        <circle cx="33.5" cy="26.5" r="2" fill="#fca5a5" opacity="0.7" />
-        <path d="M14 26v10M9 31h10M10.5 27.5l7 7M17.5 27.5l-7 7" stroke="#7dd3fc" strokeWidth="1.6" strokeLinecap="round" />
+        {/* Plush layered green wreath ring */}
+        <circle cx="28" cy="29" r="15.5" stroke="#15803d" strokeWidth="7.5" />
+        <circle cx="28" cy="29" r="15.5" stroke="#22c55e" strokeWidth="4" strokeDasharray="6 4" strokeLinecap="round" />
+        {/* Warm golden fairy lights + ruby holly berries */}
+        <circle cx="16" cy="20" r="2.1" fill="#fde047" />
+        <circle cx="40" cy="20" r="2.1" fill="#fde047" />
+        <circle cx="13" cy="31" r="2.3" fill="#ef4444" />
+        <circle cx="43" cy="31" r="2.3" fill="#ef4444" />
+        <circle cx="21" cy="43" r="2" fill="#fde047" />
+        <circle cx="35" cy="43" r="2" fill="#fde047" />
+        <circle cx="28" cy="44.5" r="2.3" fill="#ef4444" />
+        {/* Crisp crimson satin bow perched on top */}
+        <path d="M28 14C22 8 15 11 18 16C20 19 25 17 28 14Z" fill="#ef4444" />
+        <path d="M28 14C34 8 41 11 38 16C36 19 31 17 28 14Z" fill="#ef4444" />
+        <path d="M25.5 16l-3.5 7M30.5 16l3.5 7" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="28" cy="14.5" r="3" fill="#b91c1c" stroke="#fca5a5" strokeWidth="0.9" />
       </svg>
     );
   }
