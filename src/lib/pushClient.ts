@@ -2,6 +2,15 @@ import { updateSettings } from '../db/localDb';
 import { getAccessToken, getCurrentUser, supabase } from './supabaseClient';
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+const LAST_PUSH_ENDPOINT_KEY = 'ou-track-push-endpoint-v1';
+
+export interface RegisteredPushDevice {
+  id: string;
+  endpoint: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastUsedAt: string;
+}
 
 export function isPushSupported(): boolean {
   return (
@@ -36,14 +45,57 @@ export function isIosNeedsInstallForPush(): boolean {
   return isIosDevice() && !isStandalonePwa();
 }
 
-export async function hasLocalPushSubscription(): Promise<boolean> {
-  if (!isPushSupported()) return false;
-  if (Notification.permission !== 'granted') return false;
+export async function getCurrentBrowserPushEndpoint(): Promise<string | null> {
+  if (!isPushSupported()) return null;
+  if (Notification.permission !== 'granted') return null;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
-    if (!registration?.pushManager) return false;
+    if (!registration?.pushManager) return null;
     const sub = await registration.pushManager.getSubscription();
-    return Boolean(sub?.endpoint);
+    return sub?.endpoint ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function hasLocalPushSubscription(): Promise<boolean> {
+  return Boolean(await getCurrentBrowserPushEndpoint());
+}
+
+export async function listRegisteredPushDevices(): Promise<RegisteredPushDevice[]> {
+  if (!supabase) return [];
+  const user = await getCurrentUser();
+  if (!user) return [];
+  try {
+    const { data, error } = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, device_label, created_at, last_used_at')
+      .eq('user_id', user.id)
+      .order('last_used_at', { ascending: false });
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row) => ({
+      id: String(row.id),
+      endpoint: String(row.endpoint),
+      deviceLabel: String(row.device_label || 'Thiết bị'),
+      createdAt: String(row.created_at || ''),
+      lastUsedAt: String(row.last_used_at || row.created_at || ''),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function removeRegisteredPushDevice(id: string): Promise<boolean> {
+  if (!supabase || !id) return false;
+  const user = await getCurrentUser();
+  if (!user) return false;
+  try {
+    const { error } = await supabase
+      .from('push_subscriptions')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', user.id);
+    return !error;
   } catch {
     return false;
   }
@@ -61,15 +113,24 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function detectBrowserName(ua: string): string {
+  if (/edg\//i.test(ua)) return 'Edge';
+  if (/firefox|fxios/i.test(ua)) return 'Firefox';
+  if (/chrome|crios/i.test(ua)) return 'Chrome';
+  if (/safari/i.test(ua)) return 'Safari';
+  return 'Web';
+}
+
 function detectDeviceLabel(): string {
   const ua = navigator.userAgent;
   const standalone = isStandalonePwa();
-  if (/iphone/i.test(ua)) return standalone ? 'iPhone (App)' : 'iPhone';
-  if (/ipad/i.test(ua)) return standalone ? 'iPad (App)' : 'iPad';
-  if (/android/i.test(ua)) return standalone ? 'Android (App)' : 'Android (Trình duyệt)';
-  if (/macintosh|mac os x/i.test(ua)) return 'MacBook';
-  if (/windows/i.test(ua)) return 'Windows';
-  return 'Trình duyệt Web';
+  const browser = detectBrowserName(ua);
+  if (/iphone/i.test(ua)) return standalone ? 'iPhone (App)' : `iPhone (${browser})`;
+  if (/ipad/i.test(ua)) return standalone ? 'iPad (App)' : `iPad (${browser})`;
+  if (/android/i.test(ua)) return standalone ? 'Android (App)' : `Android (${browser})`;
+  if (/macintosh|mac os x/i.test(ua)) return standalone ? 'MacBook (App)' : `MacBook (${browser})`;
+  if (/windows/i.test(ua)) return standalone ? 'Windows (App)' : `Windows (${browser})`;
+  return `Trình duyệt (${browser})`;
 }
 
 export async function subscribeWebPush(): Promise<{ ok: boolean; message: string }> {
@@ -152,6 +213,21 @@ export async function subscribeWebPush(): Promise<{ ok: boolean; message: string
     );
 
     if (error) throw error;
+
+    // Auto-clean rotated endpoint from this exact browser so re-subscribing never leaves duplicates
+    try {
+      const prevEndpoint = window.localStorage.getItem(LAST_PUSH_ENDPOINT_KEY);
+      if (prevEndpoint && prevEndpoint !== subJson.endpoint) {
+        await supabase
+          .from('push_subscriptions')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('endpoint', prevEndpoint);
+      }
+      window.localStorage.setItem(LAST_PUSH_ENDPOINT_KEY, subJson.endpoint);
+    } catch {
+      // Ignore storage / cleanup errors
+    }
 
     await updateSettings({ pushEnabled: true });
 

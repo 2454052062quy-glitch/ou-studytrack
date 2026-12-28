@@ -48,10 +48,13 @@ import {
   supabaseDebugInfo,
 } from '../lib/supabaseClient';
 import {
-  hasLocalPushSubscription,
+  getCurrentBrowserPushEndpoint,
   isIosNeedsInstallForPush,
+  listRegisteredPushDevices,
+  removeRegisteredPushDevice,
   sendTestPushNotification,
   subscribeWebPush,
+  type RegisteredPushDevice,
 } from '../lib/pushClient';
 import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
 import {
@@ -155,16 +158,30 @@ export function SettingsPage({
 
   const [pushStatus, setPushStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
-  const [localPushReady, setLocalPushReady] = useState<boolean | null>(null);
+  const [localPushEndpoint, setLocalPushEndpoint] = useState<string | null>(null);
+  const [pushDevices, setPushDevices] = useState<RegisteredPushDevice[]>([]);
+  const [pushDevicesLoading, setPushDevicesLoading] = useState(false);
+  const [pushDevicesOpen, setPushDevicesOpen] = useState(false);
+  const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null);
+  const localPushReady = Boolean(localPushEndpoint);
+
+  const refreshPushDevices = async () => {
+    setPushDevicesLoading(true);
+    try {
+      const [ep, devices] = await Promise.all([
+        getCurrentBrowserPushEndpoint(),
+        user ? listRegisteredPushDevices() : Promise.resolve([]),
+      ]);
+      setLocalPushEndpoint(ep);
+      setPushDevices(devices);
+    } finally {
+      setPushDevicesLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    void hasLocalPushSubscription().then((ready) => {
-      if (active) setLocalPushReady(ready);
-    });
-    return () => {
-      active = false;
-    };
+    void refreshPushDevices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, settings.pushEnabled]);
 
   const [lmsStatus, setLmsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -528,7 +545,7 @@ export function SettingsPage({
     try {
       const res = await subscribeWebPush();
       setPushStatus({ ok: res.ok, msg: res.message });
-      if (res.ok) setLocalPushReady(true);
+      if (res.ok) await refreshPushDevices();
     } finally {
       setPushBusy(false);
     }
@@ -540,8 +557,28 @@ export function SettingsPage({
     try {
       const res = await sendTestPushNotification();
       setPushStatus({ ok: res.ok, msg: res.message });
+      await refreshPushDevices();
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleRemovePushDevice = async (dev: RegisteredPushDevice) => {
+    setRemovingDeviceId(dev.id);
+    try {
+      const ok = await removeRegisteredPushDevice(dev.id);
+      if (ok) {
+        setPushDevices((prev) => prev.filter((d) => d.id !== dev.id));
+        if (dev.endpoint === localPushEndpoint) {
+          setLocalPushEndpoint(null);
+        }
+        setPushStatus({
+          ok: true,
+          msg: `Đã xóa thiết bị "${dev.deviceLabel}" khỏi danh sách nhận Push.`,
+        });
+      }
+    } finally {
+      setRemovingDeviceId(null);
     }
   };
 
@@ -753,7 +790,7 @@ export function SettingsPage({
                       value={lmsUrlInput}
                       onChange={(e) => setLmsUrlInput(e.target.value)}
                       placeholder="https://lms.ou.edu.vn/262/calendar/export_execute.php?userid=...&authtoken=..."
-                      className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500"
+                      className="ou-compact-input flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500"
                     />
                     <button
                       type="submit"
@@ -1025,6 +1062,111 @@ export function SettingsPage({
               >
                 {pushStatus.msg}
               </p>
+            )}
+
+            {/* Registered Push Devices Manager (clean up stale / duplicate browser registrations) */}
+            {user && (
+              <div className="rounded-xl bg-slate-950/70 border border-slate-800 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPushDevicesOpen((v) => !v)}
+                  className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/70 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <Smartphone className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="font-semibold text-slate-200 truncate">
+                      Thiết bị đang nhận Push ({pushDevices.length})
+                    </span>
+                    {pushDevices.length > 3 && (
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-300 shrink-0">
+                        Có thể dư máy cũ
+                      </span>
+                    )}
+                  </div>
+                  {pushDevicesOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+
+                {pushDevicesOpen && (
+                  <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        Mỗi lần cài lại App hoặc bật Push trên trình duyệt khác sẽ tạo 1 dòng riêng — xóa bớt thiết bị cũ để khỏi gửi dư.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={pushDevicesLoading}
+                        onClick={() => void refreshPushDevices()}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${pushDevicesLoading ? 'animate-spin text-sky-400' : ''}`} />
+                        Tải lại
+                      </button>
+                    </div>
+
+                    {pushDevices.length === 0 ? (
+                      <p className="text-[11px] text-slate-500 py-1">
+                        Chưa có thiết bị nào đăng ký Push cho tài khoản này.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {pushDevices.map((dev) => {
+                          const isCurrent = Boolean(
+                            localPushEndpoint && dev.endpoint === localPushEndpoint,
+                          );
+                          const isMobileLabel = /iphone|ipad|android/i.test(dev.deviceLabel);
+                          return (
+                            <div
+                              key={dev.id}
+                              className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                                isCurrent
+                                  ? 'bg-emerald-500/8 border-emerald-500/30'
+                                  : 'bg-slate-900/70 border-slate-800'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {isMobileLabel ? (
+                                  <Smartphone className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                ) : (
+                                  <Monitor className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-slate-100 truncate">
+                                      {dev.deviceLabel}
+                                    </span>
+                                    {isCurrent && (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
+                                        Máy này
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10.5px] text-slate-500 font-mono">
+                                    Đăng ký: {formatDateTimeVN(dev.lastUsedAt || dev.createdAt)}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={removingDeviceId === dev.id}
+                                onClick={() => void handleRemovePushDevice(dev)}
+                                title={`Xóa thiết bị ${dev.deviceLabel}`}
+                                aria-label={`Xóa thiết bị ${dev.deviceLabel}`}
+                                className="p-1.5 rounded-lg bg-slate-950 hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-slate-800 shrink-0 cursor-pointer disabled:opacity-40"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="pt-3 border-t border-slate-800 space-y-2">
