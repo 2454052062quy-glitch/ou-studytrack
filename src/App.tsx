@@ -126,6 +126,16 @@ const VALID_GRADES_SUBTABS: GradesSubTab[] = ['overview', 'stats', 'simulator', 
 const VALID_SCHEDULE_SECTIONS: ScheduleSectionTab[] = ['official', 'exams', 'planner'];
 const EMPTY_TASKS: TaskItem[] = [];
 const EMPTY_SESSIONS: ClassSession[] = [];
+const FIRST_VISIT_STORAGE_KEY = 'ou-track-visited-v1';
+
+function readHasVisitedBefore(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(FIRST_VISIT_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function getInitialNavTab(): NavTab {
   if (typeof window === 'undefined') return 'dashboard';
@@ -239,7 +249,9 @@ export function App() {
   const [transcriptModalOpen, setTranscriptModalOpen] = useState(false);
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
   const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
+  const [selectedScheduleSemester, setSelectedScheduleSemester] = useState<string | null>(null);
   const [selectedDrlSemester, setSelectedDrlSemester] = useState<string>('');
+  const [hasVisitedBefore] = useState<boolean>(() => readHasVisitedBefore());
   const [editingCourseLink, setEditingCourseLink] = useState<{
     courseCode: string;
     courseName: string;
@@ -659,14 +671,43 @@ export function App() {
   );
   const isSeasonalPreview = seasonalPref !== 'auto' && seasonalPref !== 'off';
 
-  // Auto-open the interactive holiday greeting splash ONCE per eligible holiday/year after hydration finishes
+  // Mark device as visited so future opens know this is a returning user
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FIRST_VISIT_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  // Auto-open the interactive holiday greeting splash ONCE per eligible holiday/year after hydration finishes.
+  // Skip on a brand-new user's very first empty visit so the popup never covers the "Bắt đầu nhanh" onboarding card!
   useEffect(() => {
     if (!dataReady || !authReady) return;
     if (seasonalPref !== 'auto' || !seasonalTheme) return;
     if (!isSeasonalSplashEligible(seasonalTheme.id)) return;
     if (hasSeenSeasonalSplash(seasonalTheme.dismissKey)) return;
+    const hasUserContext =
+      hasVisitedBefore ||
+      isLoggedInForUi ||
+      sessions.some((s) => !s.deletedAt) ||
+      tasks.some((t) => !t.deletedAt) ||
+      gradeRecords.some((g) => !g.deletedAt) ||
+      exams.length > 0;
+    if (!hasUserContext) return;
     setSplashAutoOpen(true);
-  }, [dataReady, authReady, seasonalPref, seasonalTheme]);
+  }, [
+    dataReady,
+    authReady,
+    seasonalPref,
+    seasonalTheme,
+    hasVisitedBefore,
+    isLoggedInForUi,
+    sessions,
+    tasks,
+    gradeRecords,
+    exams.length,
+  ]);
 
   const handleCloseSeasonalSplash = useCallback(() => {
     if (splashPreviewTheme) {
@@ -827,7 +868,7 @@ export function App() {
     const prevExams = exams;
     setConfirmDialog({
       title: 'Xóa toàn bộ lịch thi?',
-      message: `Bạn sắp xóa ${prevExams.length} lịch thi đã lưu. Thao tác này không thể tự động khôi phục sau khi đồng bộ.`,
+      message: `Bạn sắp xóa ${prevExams.length} lịch thi đã lưu khỏi máy và Cloud. Bạn vẫn có thể bấm Hoàn tác ngay sau khi xóa hoặc nhập lại từ file Excel lịch thi.`,
       confirmLabel: `Xóa ${prevExams.length} lịch thi`,
       onConfirm: () => {
         saveExams([]);
@@ -1074,14 +1115,28 @@ export function App() {
       result.semesterKey,
       result.sessions,
     );
+    const hasNewerOrCurrentSessions =
+      Boolean(settings.semesterKey) &&
+      result.semesterKey < settings.semesterKey &&
+      sessions.some(
+        (s) =>
+          !s.deletedAt &&
+          Boolean(s.semesterKey) &&
+          (s.semesterKey > result.semesterKey || s.semesterKey === settings.semesterKey),
+      );
+
     await updateSettings({
       campusPreset: preset,
-      semesterKey: result.semesterKey,
+      ...(hasNewerOrCurrentSessions ? {} : { semesterKey: result.semesterKey }),
     });
+    // View the newly imported semester right away while preserving active semesterKey if older
+    setSelectedScheduleSemester(hasNewerOrCurrentSessions ? result.semesterKey : null);
     showToast(
-      `Đã nhập ${inserted} buổi học (${result.courses.length} môn, HK ${result.semesterKey})!`,
+      hasNewerOrCurrentSessions
+        ? `Đã nhập ${inserted} buổi học (${result.courses.length} môn, HK ${result.semesterKey}) — giữ nguyên kỳ hiện tại ${settings.semesterKey}!`
+        : `Đã nhập ${inserted} buổi học (${result.courses.length} môn, HK ${result.semesterKey})!`,
     );
-    setActiveTab('schedule');
+    navigateTab('schedule', 'official');
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -1289,6 +1344,8 @@ export function App() {
             customHours={settings.customHours}
             customCampuses={settings.customCampuses ?? []}
             semesterKey={settings.semesterKey || '20261'}
+            selectedSemester={selectedScheduleSemester}
+            onSelectSemester={setSelectedScheduleSemester}
             courseLinks={settings.courseLinks ?? {}}
             timetablePalette={settings.timetablePalette}
             initialSectionTab={scheduleSectionTab}

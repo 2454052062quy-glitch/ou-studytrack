@@ -8,7 +8,7 @@ web
 
 ## Users
 
-- **Primary user:** Cá nhân một sinh viên Đại học Mở TP.HCM (OU), sử dụng hằng ngày trên MacBook (Chrome/Safari) và iPhone (iOS Safari PWA cài đặt tại màn hình chính).
+- **Primary user:** Sinh viên Đại học Mở TP.HCM (OU), sử dụng hằng ngày trên MacBook/PC (Chrome/Safari), iPhone (iOS Safari PWA) và Android PWA cài đặt tại màn hình chính.
 - **Situation & job:** Quản lý toàn bộ lịch học, lịch thi, deadline LMS, điểm số, điểm rèn luyện (ĐRL) và phiên tập trung học tập trong một ứng dụng riêng tư, hoạt động tức thì kể cả khi ngoại tuyến.
 
 ## Product Purpose
@@ -17,7 +17,7 @@ web
 
 ## Positioning
 
-- **0đ/tháng & tự làm chủ dữ liệu:** Tự host cá nhân trên Vercel + Supabase (1 tài khoản duy nhất, tắt đăng ký công khai) kết hợp Google Apps Script chạy 24/7 trên tài khoản `@ou.edu.vn`.
+- **0đ/tháng & riêng tư theo tài khoản:** Tự host trên Vercel + Supabase Free (hỗ trợ đăng ký tài khoản miễn phí, mỗi sinh viên tách biệt dữ liệu hoàn toàn bằng Supabase RLS `user_id = auth.uid()`) kết hợp Google Apps Script chạy 24/7.
 - **Offline-first PWA + đồng bộ đa kênh:** Lưu trữ cục bộ bằng IndexedDB (Dexie) để chạy ngay không cần mạng, đồng bộ đám mây qua Supabase, gửi Web Push (VAPID) tới màn hình khóa iPhone/Mac, đồng bộ 2 lịch Google Calendar (`TKB OU`, `LMS & Deadlines OU`) và gửi cảnh báo deadline qua Gmail.
 
 ## Operating Context
@@ -30,7 +30,7 @@ web
 - **Ngôn ngữ:** Giao diện hoàn toàn bằng tiếng Việt.
 - **Đa thiết bị PWA:** Phải hoạt động ổn định và tối ưu thao tác cho cả iPhone (iOS Safari PWA, safe-area, màn hình nhỏ) và MacBook (desktop).
 - **Offline-first:** Mọi thao tác cốt lõi (xem TKB, quản lý task, xem điểm/ĐRL) hoạt động từ dữ liệu local (Dexie) ngay cả khi chưa kết nối Supabase.
-- **Bảo mật cá nhân:** Chỉ phục vụ 1 tài khoản Supabase duy nhất; không có luồng đăng ký công khai.
+- **Bảo mật & tách biệt dữ liệu:** Hỗ trợ dùng 100% Offline không cần tài khoản, hoặc đăng ký/đăng nhập Supabase để đồng bộ đa thiết bị; mỗi người dùng được cách ly dữ liệu riêng bằng RLS (có thể giới hạn qua biến `VITE_ALLOW_SIGNUP=false` nếu muốn đóng đăng ký).
 
 ## Brand Commitments
 

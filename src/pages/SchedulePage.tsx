@@ -78,6 +78,8 @@ interface SchedulePageProps {
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
   semesterKey: string;
+  selectedSemester?: string | null;
+  onSelectSemester?: (semester: string | null) => void;
   courseLinks: Record<string, string>;
   timetablePalette?: TimetablePalette;
   initialSectionTab?: ScheduleSectionTab;
@@ -136,6 +138,8 @@ export function SchedulePage({
   customHours,
   customCampuses = [],
   semesterKey,
+  selectedSemester,
+  onSelectSemester,
   courseLinks,
   timetablePalette,
   initialSectionTab,
@@ -169,7 +173,16 @@ export function SchedulePage({
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
   const [showEvening, setShowEvening] = useState<boolean>(false);
-  const [manualSemester, setManualSemester] = useState<string | null>(null);
+  const [localManualSemester, setLocalManualSemester] = useState<string | null>(null);
+  const manualSemester =
+    selectedSemester !== undefined ? selectedSemester : localManualSemester;
+  const updateManualSemester = (nextSem: string | null) => {
+    if (onSelectSemester) {
+      onSelectSemester(nextSem);
+    } else {
+      setLocalManualSemester(nextSem);
+    }
+  };
 
   const allNonDeleted = useMemo(
     () => sessions.filter((s) => !s.deletedAt),
@@ -187,9 +200,9 @@ export function SchedulePage({
   const prevSemesterKeyRef = useRef(semesterKey);
 
   useEffect(() => {
-    setManualSemester(null);
     if (prevSemesterKeyRef.current !== semesterKey && semesterKey) {
       prevSemesterKeyRef.current = semesterKey;
+      updateManualSemester(null);
       const newSemDates = allNonDeleted
         .filter((s) => s.semesterKey === semesterKey && s.date)
         .map((s) => s.date)
@@ -200,7 +213,8 @@ export function SchedulePage({
         setAnchorDate(parseYmdToLocalDate(upcoming ?? newSemDates[0]));
       }
     }
-  }, [semesterKey, allNonDeleted]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [semesterKey]);
 
   const effectiveSemester = useMemo(() => {
     if (manualSemester && availableSemesters.includes(manualSemester)) {
@@ -211,6 +225,23 @@ export function SchedulePage({
     }
     return availableSemesters[0] ?? semesterKey;
   }, [manualSemester, availableSemesters, semesterKey]);
+
+  // Jump anchor week when switching into a manually chosen/imported semester (without overriding normal "today" on initial mount or resetting during background syncs)
+  const prevEffectiveSemRef = useRef<string | null>(
+    manualSemester ? null : effectiveSemester || null,
+  );
+  useEffect(() => {
+    if (!effectiveSemester || prevEffectiveSemRef.current === effectiveSemester) return;
+    const semDates = allNonDeleted
+      .filter((s) => s.semesterKey === effectiveSemester && s.date)
+      .map((s) => s.date)
+      .sort();
+    if (semDates.length === 0) return;
+    prevEffectiveSemRef.current = effectiveSemester;
+    const todayKey = toLocalDateKey(new Date());
+    const upcoming = semDates.find((d) => d >= todayKey);
+    setAnchorDate(parseYmdToLocalDate(upcoming ?? semDates[0]));
+  }, [effectiveSemester, allNonDeleted]);
 
   const defaultLmsUrl = useMemo(
     () => getDefaultLmsUrl(effectiveSemester),
@@ -444,7 +475,7 @@ export function SchedulePage({
   };
 
   const handleSelectSemester = (nextSem: string) => {
-    setManualSemester(nextSem);
+    updateManualSemester(nextSem);
     const semDates = allNonDeleted
       .filter((s) => s.semesterKey === nextSem && s.date)
       .map((s) => s.date)

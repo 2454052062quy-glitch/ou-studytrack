@@ -173,7 +173,9 @@ export function GradesPage({
     () => loadPersistedSimState().customCourses,
   );
   const [targetGpa, setTargetGpa] = useState<number>(3.85);
+  const [targetGpaInput, setTargetGpaInput] = useState<string>('3.85');
   const [totalProgramCredits, setTotalProgramCredits] = useState<number>(125);
+  const [totalCreditsInput, setTotalCreditsInput] = useState<string>('125');
 
   useEffect(() => {
     try {
@@ -1549,12 +1551,31 @@ export function GradesPage({
                       GPA mục tiêu (Hệ 4.0)
                     </label>
                     <input
-                      type="number"
-                      step="0.05"
-                      min="2.0"
-                      max="4.0"
-                      value={targetGpa}
-                      onChange={(e) => setTargetGpa(Math.min(4, Math.max(0, Number(e.target.value))))}
+                      type="text"
+                      inputMode="decimal"
+                      value={targetGpaInput}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(',', '.');
+                        if (!/^\d*\.?\d{0,2}$/.test(raw)) return;
+                        setTargetGpaInput(raw);
+                        if (raw !== '' && raw !== '.') {
+                          const parsed = Number(raw);
+                          if (Number.isFinite(parsed)) {
+                            setTargetGpa(Math.min(4, Math.max(0, parsed)));
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number(targetGpaInput);
+                        if (!targetGpaInput.trim() || !Number.isFinite(parsed)) {
+                          setTargetGpaInput(String(targetGpa));
+                          return;
+                        }
+                        const clamped = Math.round(Math.min(4, Math.max(0, parsed)) * 100) / 100;
+                        setTargetGpa(clamped);
+                        setTargetGpaInput(String(clamped));
+                      }}
+                      placeholder="3.85"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-bold text-sky-300"
                     />
                     <div className="flex flex-wrap gap-1.5 mt-2">
@@ -1567,7 +1588,10 @@ export function GradesPage({
                         <button
                           key={p.val}
                           type="button"
-                          onClick={() => setTargetGpa(p.val)}
+                          onClick={() => {
+                            setTargetGpa(p.val);
+                            setTargetGpaInput(String(p.val));
+                          }}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
                             targetGpa === p.val
                               ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
@@ -1585,11 +1609,31 @@ export function GradesPage({
                       Tổng số tín chỉ toàn khóa (không tính GDQP/GDTC/Miễn)
                     </label>
                     <input
-                      type="number"
-                      min={Math.max(10, goalPlan.currentCredits)}
-                      max={200}
-                      value={totalProgramCredits}
-                      onChange={(e) => setTotalProgramCredits(Math.max(1, Number(e.target.value)))}
+                      type="text"
+                      inputMode="numeric"
+                      value={totalCreditsInput}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (!/^\d{0,3}$/.test(raw)) return;
+                        setTotalCreditsInput(raw);
+                        if (raw !== '') {
+                          const parsed = Number(raw);
+                          if (Number.isFinite(parsed) && parsed >= 1) {
+                            setTotalProgramCredits(Math.min(200, Math.round(parsed)));
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number(totalCreditsInput);
+                        if (!totalCreditsInput.trim() || !Number.isFinite(parsed)) {
+                          setTotalCreditsInput(String(totalProgramCredits));
+                          return;
+                        }
+                        const clamped = Math.min(200, Math.max(1, Math.round(parsed)));
+                        setTotalProgramCredits(clamped);
+                        setTotalCreditsInput(String(clamped));
+                      }}
+                      placeholder="125"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-bold text-white"
                     />
                     <p className="text-[11px] text-slate-500 mt-1.5">
