@@ -30,6 +30,7 @@ import {
   type PersonalizationConfig,
 } from '../lib/personalization';
 import type { SeasonalThemeSpec } from '../lib/seasonalTheme';
+import { OumateLogo } from './OumateLogo';
 import { SeasonalLogoBadge } from './SeasonalOverlay';
 
 export type NavTab = 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'drl' | 'settings';
@@ -219,15 +220,8 @@ export function Layout({
             aria-label="Về trang Tổng quan OUMate"
             className="flex items-center gap-3 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-slate-800/50 active:scale-95 transition cursor-pointer"
           >
-            <div
-              className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 flex items-center justify-center shadow-lg shadow-sky-900/40 shrink-0"
-              style={
-                seasonalTheme
-                  ? { boxShadow: `0 0 0 2px ${seasonalTheme.accentHex}55` }
-                  : undefined
-              }
-            >
-              <CheckSquare className="w-5 h-5 text-white" />
+            <div className="relative w-10 h-10 shrink-0">
+              <OumateLogo className="w-full h-full block" />
               <SeasonalLogoBadge theme={seasonalTheme ?? null} />
             </div>
             <div className="min-w-0">
@@ -396,15 +390,8 @@ export function Layout({
             aria-label="Về trang Tổng quan OUMate"
             className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer min-w-0"
           >
-            <div
-              className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-sm"
-              style={
-                seasonalTheme
-                  ? { boxShadow: `0 0 0 2px ${seasonalTheme.accentHex}55` }
-                  : undefined
-              }
-            >
-              <CheckSquare className="w-4 h-4 text-white" />
+            <div className="relative w-9 h-9 shrink-0">
+              <OumateLogo className="w-full h-full block" />
               <SeasonalLogoBadge theme={seasonalTheme ?? null} />
             </div>
             <div className="flex flex-col justify-center min-w-0">
