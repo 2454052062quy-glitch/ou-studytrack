@@ -134,20 +134,24 @@ function ParticleGlyph({ kind, size, variant }: { kind: SeasonalParticleKind; si
 }
 
 /**
- * Grounded, storybook-quality seasonal miniature anchored cleanly to the bottom-right corner
- * (resting right above the mobile bottom bar and at the bottom-right floor on Desktop/MacBook).
- * NEVER floats over top header buttons or scrolled content — 100% pointer-events-none.
+ * Reusable, storybook-quality seasonal miniature illustration for all 8 Vietnamese holidays.
+ * Uses `idPrefix` so multiple responsive instances never collide on SVG gradient IDs in Safari/iOS.
  */
-function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
-  const cornerCls =
-    'fixed bottom-[64px] md:bottom-2 right-1.5 md:right-3 z-[16] w-[64px] sm:w-[76px] lg:w-[114px] xl:w-[132px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-95 drop-shadow-md';
-
+export function SeasonalCornerArt({
+  theme,
+  className = '',
+  idPrefix = 'sc',
+}: {
+  theme: SeasonalThemeSpec;
+  className?: string;
+  idPrefix?: string;
+}) {
   if (theme.id === 'tet') {
     // Potted Southern Vietnamese Golden Hoa Mai Tree (Chậu Mai Vàng Ngày Tết) with lucky red ceramic pot & mini Bao Lì Xì!
     return (
-      <svg viewBox="0 0 132 152" fill="none" aria-hidden="true" className={cornerCls}>
+      <svg viewBox="0 0 132 152" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <linearGradient id="ouMaiPot" x1="66" y1="104" x2="66" y2="146" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}MaiPot`} x1="66" y1="104" x2="66" y2="146" gradientUnits="userSpaceOnUse">
             <stop stopColor="#ef4444" />
             <stop offset="1" stopColor="#991b1b" />
           </linearGradient>
@@ -210,7 +214,7 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
         {/* Traditional Crimson & Gold Vietnamese Ceramic Pot */}
         <ellipse cx="66" cy="109" rx="28" ry="5.5" fill="#451a03" />
         <path d="M36 108C36 105 40 103 44 103H88C92 103 96 105 96 108L94 114H38L36 108Z" fill="#dc2626" stroke="#facc15" strokeWidth="1.8" />
-        <path d="M40 114H92L86 142C85 145 82 147 78 147H54C50 147 47 145 46 142L40 114Z" fill="url(#ouMaiPot)" stroke="#facc15" strokeWidth="1.8" />
+        <path d="M40 114H92L86 142C85 145 82 147 78 147H54C50 147 47 145 46 142L40 114Z" fill={`url(#${idPrefix}MaiPot)`} stroke="#facc15" strokeWidth="1.8" />
         {/* Gold diamond emblem on the pot */}
         <rect x="60.5" y="123.5" width="11" height="11" rx="1.8" transform="rotate(45 66 129)" fill="#facc15" stroke="#fef08a" strokeWidth="1" />
         <circle cx="66" cy="129" r="2.4" fill="#b91c1c" />
@@ -221,17 +225,17 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   if (theme.id === 'christmas') {
     // Cozy illustrated 3-tier Snow-Capped Christmas Tree with warm fairy lights, star & mini gift box
     return (
-      <svg viewBox="0 0 120 148" fill="none" aria-hidden="true" className={cornerCls}>
+      <svg viewBox="0 0 120 148" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <linearGradient id="ouTreeCornerT1" x1="60" y1="18" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}TreeT1`} x1="60" y1="18" x2="60" y2="62" gradientUnits="userSpaceOnUse">
             <stop stopColor="#4ade80" />
             <stop offset="1" stopColor="#16a34a" />
           </linearGradient>
-          <linearGradient id="ouTreeCornerT2" x1="60" y1="40" x2="60" y2="92" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}TreeT2`} x1="60" y1="40" x2="60" y2="92" gradientUnits="userSpaceOnUse">
             <stop stopColor="#22c55e" />
             <stop offset="1" stopColor="#15803d" />
           </linearGradient>
-          <linearGradient id="ouTreeCornerT3" x1="60" y1="66" x2="60" y2="124" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}TreeT3`} x1="60" y1="66" x2="60" y2="124" gradientUnits="userSpaceOnUse">
             <stop stopColor="#16a34a" />
             <stop offset="1" stopColor="#14532d" />
           </linearGradient>
@@ -243,7 +247,7 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
 
         <path
           d="M60 66C41 84 22 104 16 116C14 120.5 18.5 123.5 25 122.5C37 120.5 48 124 60 124C72 124 83 120.5 95 122.5C101.5 123.5 106 120.5 104 116C98 104 79 84 60 66Z"
-          fill="url(#ouTreeCornerT3)"
+          fill={`url(#${idPrefix}TreeT3)`}
         />
         <path
           d="M23 117C32 114 40 119 50 117C60 115 68 119 78 117C86 115 92 118 97 116"
@@ -255,7 +259,7 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
 
         <path
           d="M60 40C44 57 29 73 24 84C22 88.5 26.5 91.5 33 90.5C43 89 51 92 60 92C69 92 77 89 87 90.5C93.5 91.5 98 88.5 96 84C91 73 76 57 60 40Z"
-          fill="url(#ouTreeCornerT2)"
+          fill={`url(#${idPrefix}TreeT2)`}
         />
         <path
           d="M31 85C39 82 46 87 55 85C65 83 72 87 82 85C86 84 89 85 90 85"
@@ -267,7 +271,7 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
 
         <path
           d="M60 19C49 33 38 46 34 55C32 59 36 62 42 61C49 59.8 54 62 60 62C66 62 71 59.8 78 61C84 62 88 59 86 55C82 46 71 33 60 19Z"
-          fill="url(#ouTreeCornerT1)"
+          fill={`url(#${idPrefix}TreeT1)`}
         />
         <path
           d="M41 55C47 53 53 56 60 55C67 54 73 56 79 55"
@@ -326,49 +330,36 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   if (theme.id === 'reunification' || theme.id === 'national_day') {
     // Authentic proud waving Vietnamese National Flag (Cờ Đỏ Sao Vàng) on a golden flagpole & pedestal!
     return (
-      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <linearGradient id="ouVnFlagCloth" x1="28" y1="22" x2="118" y2="78" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}VnFlag`} x1="28" y1="22" x2="118" y2="78" gradientUnits="userSpaceOnUse">
             <stop stopColor="#ef4444" />
             <stop offset="0.48" stopColor="#dc2626" />
             <stop offset="0.76" stopColor="#b91c1c" />
             <stop offset="1" stopColor="#dc2626" />
           </linearGradient>
-          <linearGradient id="ouVnPole" x1="22" y1="16" x2="28" y2="16" gradientUnits="userSpaceOnUse">
+          <linearGradient id={`${idPrefix}VnPole`} x1="22" y1="16" x2="28" y2="16" gradientUnits="userSpaceOnUse">
             <stop stopColor="#fde047" />
             <stop offset="0.5" stopColor="#eab308" />
             <stop offset="1" stopColor="#a16207" />
           </linearGradient>
         </defs>
 
-        {/* Ground pedestal base */}
         <path d="M12 140C12 136 16 133 25 133C34 133 38 136 38 140V143H12V140Z" fill="#ca8a04" stroke="#fde047" strokeWidth="1.4" />
         <rect x="17" y="129" width="16" height="5" rx="2" fill="#eab308" />
 
-        {/* Golden flagpole & finial ball */}
-        <rect x="22.5" y="18" width="5" height="113" rx="2.5" fill="url(#ouVnPole)" />
+        <rect x="22.5" y="18" width="5" height="113" rx="2.5" fill={`url(#${idPrefix}VnPole)`} />
         <circle cx="25" cy="15" r="5.2" fill="#facc15" stroke="#fef08a" strokeWidth="1.2" />
 
-        {/* Waving red flag fabric (authentic 3:2 proportion with gentle cloth folds!) */}
         <path
           d="M27.5 23C46 16 66 30 88 23C101 19 112 20 120 24V80C111 76 100 75 88 79C66 86 46 72 27.5 79V23Z"
-          fill="url(#ouVnFlagCloth)"
+          fill={`url(#${idPrefix}VnFlag)`}
           stroke="#991b1b"
           strokeWidth="1"
         />
-        {/* Sunlit fold highlight + shadow crease for realistic waving cloth depth */}
-        <path
-          d="M44 21.5C52 21.5 58 24 64 25.5V79.5C58 78 52 76 44 76V21.5Z"
-          fill="#ffffff"
-          opacity="0.12"
-        />
-        <path
-          d="M84 24C90 22.5 96 21 102 21V77C96 77 90 78.5 84 80V24Z"
-          fill="#7f1d1d"
-          opacity="0.22"
-        />
+        <path d="M44 21.5C52 21.5 58 24 64 25.5V79.5C58 78 52 76 44 76V21.5Z" fill="#ffffff" opacity="0.12" />
+        <path d="M84 24C90 22.5 96 21 102 21V77C96 77 90 78.5 84 80V24Z" fill="#7f1d1d" opacity="0.22" />
 
-        {/* Authentic centered 5-point Golden Star */}
         <path
           d="M73 35L77.1 46.8L89.6 47.1L79.7 54.6L83.3 66.6L73 59.5L62.7 66.6L66.3 54.6L56.4 47.1L68.9 46.8L73 35Z"
           fill="#facc15"
@@ -377,7 +368,6 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           strokeLinejoin="round"
         />
 
-        {/* Delicate golden celebration sparkles */}
         <path d="M114 96l1.8 4.4 4.4 1.8-4.4 1.8-1.8 4.4-1.8-4.4-4.4-1.8 4.4-1.8 1.8-4.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
         <circle cx="96" cy="96" r="2.2" fill="#facc15" opacity="0.85" />
       </svg>
@@ -387,22 +377,20 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   if (theme.id === 'mid_autumn') {
     // Iconic Vietnamese Mid-Autumn Scene: Glowing Full Moon + 5-point Red-Gold Star Lantern (Đèn Ông Sao) + Soft Clouds
     return (
-      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <radialGradient id="ouMoonHalo" cx="0.5" cy="0.5" r="0.5">
+          <radialGradient id={`${idPrefix}MoonHalo`} cx="0.5" cy="0.5" r="0.5">
             <stop stopColor="#fef08a" stopOpacity="0.95" />
             <stop offset="0.65" stopColor="#facc15" stopOpacity="0.5" />
             <stop offset="1" stopColor="#facc15" stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        {/* Radiant Full Moon (Trăng Rằm) halo */}
-        <circle cx="68" cy="52" r="46" fill="url(#ouMoonHalo)" />
+        <circle cx="68" cy="52" r="46" fill={`url(#${idPrefix}MoonHalo)`} />
         <circle cx="68" cy="52" r="28" fill="#fef08a" />
         <circle cx="58" cy="44" r="5" fill="#fde047" opacity="0.65" />
         <circle cx="78" cy="60" r="3.5" fill="#fde047" opacity="0.6" />
 
-        {/* Classic Vietnamese 5-point Star Lantern (Đèn Ông Sao) */}
         <g transform="translate(68 78)">
           <circle cx="0" cy="0" r="28" stroke="#facc15" strokeWidth="2.4" fill="rgba(220,38,38,0.16)" />
           <path
@@ -412,15 +400,12 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
             strokeWidth="2.2"
             strokeLinejoin="round"
           />
-          {/* Inner glowing warm lantern core */}
           <circle cx="0" cy="1" r="7.5" fill="#fef08a" opacity="0.9" className="ou-seasonal-twinkle" />
-          {/* Wooden handle & silk tassel */}
           <rect x="-2.2" y="28" width="4.4" height="24" rx="2" fill="#b45309" />
           <line x1="0" y1="28" x2="-9" y2="44" stroke="#facc15" strokeWidth="2" strokeLinecap="round" />
           <line x1="0" y1="28" x2="9" y2="44" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" />
         </g>
 
-        {/* Soft dreamy clouds grounding the scene */}
         <path
           d="M22 134C22 128 27 124 33 124C36 118 44 116 50 120C54 116 62 117 65 122C71 122 76 127 76 134H22Z"
           fill="#fef3c7"
@@ -436,21 +421,19 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   }
 
   if (theme.id === 'new_year') {
-    // Festive Champagne & Neon Firework Emblem rising cleanly from bottom-right
+    // Festive Champagne & Neon Firework Emblem
     return (
-      <svg viewBox="0 0 132 144" fill="none" aria-hidden="true" className={cornerCls}>
+      <svg viewBox="0 0 132 144" fill="none" aria-hidden="true" className={className}>
         <defs>
-          <radialGradient id="ouNyGlow" cx="0.5" cy="0.5" r="0.5">
+          <radialGradient id={`${idPrefix}NyGlow`} cx="0.5" cy="0.5" r="0.5">
             <stop stopColor="#fde047" stopOpacity="0.65" />
             <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.22" />
             <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        {/* Soft firework bloom glow */}
-        <circle cx="68" cy="54" r="46" fill="url(#ouNyGlow)" />
+        <circle cx="68" cy="54" r="46" fill={`url(#${idPrefix}NyGlow)`} />
 
-        {/* Layered chrysanthemum firework burst */}
         <g transform="translate(68 54)">
           {Array.from({ length: 12 }, (_, idx) => {
             const deg = idx * 30;
@@ -479,11 +462,9 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           <circle cx="0" cy="0" r="3.8" fill="#ffffff" />
         </g>
 
-        {/* Secondary crisp 4-point sparkles */}
         <path d="M24 38l2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="#38bdf8" className="ou-seasonal-twinkle" />
         <path d="M108 92l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2 2-5.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
 
-        {/* Cute festive golden party popper / firework base grounding the bottom */}
         <path d="M46 136L60 96L76 136H46Z" fill="#1d4ed8" stroke="#facc15" strokeWidth="2.2" strokeLinejoin="round" />
         <path d="M53 116H69M49.5 126H72.5" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
       </svg>
@@ -493,15 +474,12 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   if (theme.id === 'teachers_day') {
     // Warm Vietnamese 20/11 Tribute Sunflower Bouquet (Bó Hoa Hướng Dương Tri Ân)
     return (
-      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
-        {/* Bouquet kraft wrap cone */}
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={className}>
         <path d="M36 74L66 140L96 74L66 64L36 74Z" fill="#fef3c7" stroke="#d97706" strokeWidth="2" strokeLinejoin="round" />
         <path d="M42 78L66 134L90 78" fill="#fde68a" opacity="0.7" />
-        {/* Sage leaves behind blooms */}
         <ellipse cx="42" cy="60" rx="12" ry="5.5" transform="rotate(-38 42 60)" fill="#16a34a" />
         <ellipse cx="90" cy="60" rx="12" ry="5.5" transform="rotate(38 90 60)" fill="#22c55e" />
 
-        {/* Primary Radiant Golden Sunflower */}
         <g transform="translate(66 52)">
           {Array.from({ length: 12 }, (_, idx) => (
             <ellipse
@@ -519,7 +497,6 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           <circle cx="3.5" cy="1.5" r="1.5" fill="#f59e0b" opacity="0.6" />
         </g>
 
-        {/* Two companion warm blossoms */}
         <g transform="translate(40 68) scale(0.75)">
           <circle cx="0" cy="-7" r="5.5" fill="#fb7185" />
           <circle cx="6.6" cy="-2.2" r="5.5" fill="#fda4af" />
@@ -537,7 +514,6 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           <circle cx="0" cy="0" r="3.5" fill="#fde047" />
         </g>
 
-        {/* Warm crimson ribbon bow tying bouquet */}
         <path d="M66 106C56 100 49 104 53 110C56 113 62 110 66 106Z" fill="#dc2626" />
         <path d="M66 106C76 100 83 104 79 110C76 113 70 110 66 106Z" fill="#dc2626" />
         <circle cx="66" cy="106" r="3.5" fill="#facc15" />
@@ -547,16 +523,13 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
 
   // 8/3 & 20/10 (womens_day): Soft Aesthetic Pastel Pink Rose Bouquet (Bó Hoa Pastel)
   return (
-    <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
-      {/* Soft cream-blush bouquet paper cone */}
+    <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={className}>
       <path d="M36 74L66 140L96 74L66 64L36 74Z" fill="#fdf2f8" stroke="#f472b6" strokeWidth="2" strokeLinejoin="round" />
       <path d="M43 79L66 133L89 79" fill="#fce7f3" opacity="0.85" />
-      {/* Delicate sage leaves */}
       <ellipse cx="38" cy="56" rx="12" ry="5" transform="rotate(-40 38 56)" fill="#4ade80" />
       <ellipse cx="94" cy="56" rx="12" ry="5" transform="rotate(40 94 56)" fill="#22c55e" />
       <ellipse cx="66" cy="30" rx="7" ry="12" fill="#4ade80" />
 
-      {/* Three plush layered pastel pink blossoms */}
       {[
         [66, 52, 1.1],
         [44, 66, 0.88],
@@ -573,11 +546,24 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
         </g>
       ))}
 
-      {/* Satin pink bow */}
       <path d="M66 106C56 100 49 104 53 110C56 113 62 110 66 106Z" fill="#ec4899" />
       <path d="M66 106C76 100 83 104 79 110C76 113 70 110 66 106Z" fill="#ec4899" />
       <circle cx="66" cy="106" r="3.4" fill="#fbcfe8" />
     </svg>
+  );
+}
+
+/**
+ * Desktop-only grounded bottom-right seasonal art (mobile renders `SeasonalCornerArt` inline
+ * beside "Tổng quan hôm nay" on DashboardPage so it NEVER overlaps nav bars or scrolled cards!).
+ */
+function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
+  return (
+    <SeasonalCornerArt
+      theme={theme}
+      idPrefix="desk"
+      className="hidden lg:block fixed bottom-2 right-3 z-[16] w-[112px] xl:w-[130px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-95 drop-shadow-md"
+    />
   );
 }
 

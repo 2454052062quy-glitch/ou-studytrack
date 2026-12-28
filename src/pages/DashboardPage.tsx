@@ -58,7 +58,7 @@ import {
 } from '../lib/seasonalTheme';
 import { CampusWeatherCard } from '../components/CampusWeatherCard';
 import { CompanionBanner } from '../components/CompanionBanner';
-import { SeasonalGreetingBanner } from '../components/SeasonalOverlay';
+import { SeasonalCornerArt, SeasonalGreetingBanner } from '../components/SeasonalOverlay';
 import { TaskCard } from '../components/TaskCard';
 
 interface DashboardPageProps {
@@ -509,21 +509,32 @@ export function DashboardPage({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
-            {todayFormatted}
-          </p>
-          <h2 className="text-2xl font-bold text-white tracking-tight mt-0.5">
-            Tổng quan hôm nay
-          </h2>
-          {lastSyncedAt && (
-            <p className="text-xs text-slate-400 mt-1">
-              Đồng bộ gần nhất:{' '}
-              {new Date(lastSyncedAt).toLocaleTimeString('vi-VN', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+              {todayFormatted}
             </p>
+            <h2 className="text-2xl font-bold text-white tracking-tight mt-0.5">
+              Tổng quan hôm nay
+            </h2>
+            {lastSyncedAt && (
+              <p className="text-xs text-slate-400 mt-1">
+                Đồng bộ gần nhất:{' '}
+                {new Date(lastSyncedAt).toLocaleTimeString('vi-VN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
+          </div>
+
+          {/* Inline Seasonal Art beside Today's heading on Mobile/Tablet (never overlaps top buttons or bottom nav bar!) */}
+          {seasonalTheme && (
+            <SeasonalCornerArt
+              theme={seasonalTheme}
+              idPrefix="hdr"
+              className="lg:hidden w-[66px] sm:w-[78px] h-auto shrink-0 -my-2 pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom drop-shadow-sm"
+            />
           )}
         </div>
 
