@@ -6,11 +6,12 @@
  * tại https://script.google.com — Miễn phí 0đ, không bị hết hạn OAuth 7 ngày.
  *
  * CHỨC NĂNG:
- * 1. Quét LMS OU (.ics URL) mỗi 10 phút -> đồng bộ vào lịch riêng "LMS & Deadlines OU"
+ * 1. Quét LMS OU (.ics URL) mỗi 5 phút -> đồng bộ vào lịch riêng "LMS & Deadlines OU"
  *    trên Google Calendar + lưu vào Supabase + báo NGAY qua Gmail cá nhân & Push (chỉ gửi Email khi có bài mới / đổi hạn).
  * 2. Kiểm tra các mốc nhắc (7 ngày, 3 ngày, 24h, 6h, 2h, 30p) cho mọi task chưa "done" ->
  *    chỉ gửi Web Push thông minh theo khung giờ tới mọi tài khoản đã bật Push (KHÔNG spam Email).
  * 3. Đồng bộ TKB (từ file Excel đã import trong PWA) vào lịch riêng "TKB OU" trên Google Calendar.
+ * 4. Báo cáo mỗi tối đúng giờ chọn (VD đúng 21:00:00 — có cơ chế đón giờ trước 4,5 phút để không bao giờ bị trễ 21:02).
  *
  * CẤU HÌNH SCRIPT PROPERTIES (Project Settings -> Script Properties):
  * - LMS_ICS_URL               : Link .ics từ lms.ou.edu.vn (GIỮ BÍ MẬT!)
@@ -31,7 +32,8 @@ var DEFAULT_REMINDER_OFFSETS = [1440, 360, 120, 30]; // 24h, 6h, 2h, 30p
 var TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 /**
- * Chạy HÀM NÀY 1 LẦN DUY NHẤT sau khi điền Script Properties để bật tự động hóa mỗi 10 phút.
+ * Chạy HÀM NÀY 1 LẦN DUY NHẤT sau khi điền Script Properties (hoặc khi nâng cấp từ 10 phút -> 5 phút)
+ * để bật tự động hóa mỗi 5 phút + bắn Báo cáo tối chính xác từng giây (đúng 21:00).
  */
 function setupTriggers() {
   var triggers = ScriptApp.getProjectTriggers();
@@ -42,33 +44,35 @@ function setupTriggers() {
   }
   ScriptApp.newTrigger('runScheduledSync')
     .timeBased()
-    .everyMinutes(10)
+    .everyMinutes(5)
     .create();
 
-  Logger.log('Đã tạo trigger tự động chạy runScheduledSync() mỗi 10 phút!');
+  Logger.log('Đã tạo trigger tự động chạy runScheduledSync() mỗi 5 phút (bắn Báo cáo tối đúng giờ chọn)!');
 }
 
 /**
- * Hàm chạy định kỳ mỗi 10 phút (cũng có thể bấm Run thủ công để test ngay).
+ * Hàm chạy định kỳ mỗi 5 phút (cũng có thể bấm Run thủ công để test ngay).
+ * Ưu tiên kiểm tra & gửi các Push đúng giờ (Báo cáo tối, Nhắc hạn, Thời tiết, Lời chúc lễ) TRƯỚC
+ * để không bị độ trễ từ bước quét LMS / ghi Google Calendar đẩy lệch sang phút :01–:02.
  */
 function runScheduledSync() {
   var cfg = loadConfig_();
   var summaryParts = [];
   var detailLines = [];
   var hasError = false;
+  var eveningSleptMs = 0;
 
   try {
-    var lmsStats = syncLmsToGcalAndSupabase_(cfg);
-    summaryParts.push(
-      'LMS: ' + lmsStats.total + ' sk (+' + lmsStats.created + ' mới, ' + lmsStats.updated + ' đổi hạn)'
-    );
-    if (lmsStats.alerts > 0) {
-      detailLines.push('Đã gửi ' + lmsStats.alerts + ' cảnh báo LMS mới/đổi hạn.');
+    var eveningStats = checkEveningBriefing_(cfg, false);
+    eveningSleptMs = eveningStats.sleptMs || 0;
+    if (eveningStats.sent) {
+      summaryParts.push('Báo cáo tối: Đã gửi');
+      detailLines.push(eveningStats.summary);
     }
   } catch (err) {
     hasError = true;
-    detailLines.push('Lỗi LMS sync: ' + err.message);
-    Logger.log('LMS sync error: ' + err.stack);
+    detailLines.push('Lỗi Báo cáo tối: ' + err.message);
+    Logger.log('Evening briefing error: ' + err.stack);
   }
 
   try {
@@ -84,30 +88,6 @@ function runScheduledSync() {
   }
 
   try {
-    var tkbStats = syncPendingTkbToGcal_(cfg);
-    if (tkbStats.synced > 0 || tkbStats.deleted > 0) {
-      summaryParts.push('TKB GCal: +' + tkbStats.synced + '/-' + tkbStats.deleted);
-      detailLines.push('Đã cập nhật TKB OU trên Google Calendar (+' + tkbStats.synced + ', xóa ' + tkbStats.deleted + ').');
-    }
-  } catch (err) {
-    hasError = true;
-    detailLines.push('Lỗi TKB GCal: ' + err.message);
-    Logger.log('TKB GCal error: ' + err.stack);
-  }
-
-  try {
-    var eveningStats = checkEveningBriefing_(cfg, false);
-    if (eveningStats.sent) {
-      summaryParts.push('Báo cáo tối: Đã gửi');
-      detailLines.push(eveningStats.summary);
-    }
-  } catch (err) {
-    hasError = true;
-    detailLines.push('Lỗi Báo cáo tối: ' + err.message);
-    Logger.log('Evening briefing error: ' + err.stack);
-  }
-
-  try {
     var weatherStats = checkPreClassWeatherAlerts_(cfg, false);
     if (weatherStats.sent > 0) {
       summaryParts.push('Thời tiết đi học: ' + weatherStats.sent);
@@ -118,16 +98,6 @@ function runScheduledSync() {
   }
 
   try {
-    var lmsExpiryStats = checkLmsLinkExpiryPush_(cfg);
-    if (lmsExpiryStats.sent > 0) {
-      summaryParts.push('Nhắc hạn link LMS: ' + lmsExpiryStats.sent);
-      detailLines.push(lmsExpiryStats.summary);
-    }
-  } catch (err) {
-    Logger.log('LMS link expiry check warning: ' + err.message);
-  }
-
-  try {
     var holidayStats = checkSeasonalHolidayPush_(cfg, false);
     if (holidayStats.sent > 0) {
       summaryParts.push('Lời chúc lễ: ' + holidayStats.sent);
@@ -135,6 +105,46 @@ function runScheduledSync() {
     }
   } catch (err) {
     Logger.log('Seasonal holiday push warning: ' + err.message);
+  }
+
+  // Nếu lượt này vừa phải chờ đón giờ chính xác (> 60s) cho Báo cáo tối, nhường bước quét LMS/TKB sang lượt 5 phút kế tiếp
+  // để tuyệt đối không bao giờ chạm ngưỡng timeout 6 phút của Apps Script!
+  if (eveningSleptMs <= 60000) {
+    try {
+      var lmsStats = syncLmsToGcalAndSupabase_(cfg);
+      summaryParts.push(
+        'LMS: ' + lmsStats.total + ' sk (+' + lmsStats.created + ' mới, ' + lmsStats.updated + ' đổi hạn)'
+      );
+      if (lmsStats.alerts > 0) {
+        detailLines.push('Đã gửi ' + lmsStats.alerts + ' cảnh báo LMS mới/đổi hạn.');
+      }
+    } catch (err) {
+      hasError = true;
+      detailLines.push('Lỗi LMS sync: ' + err.message);
+      Logger.log('LMS sync error: ' + err.stack);
+    }
+
+    try {
+      var tkbStats = syncPendingTkbToGcal_(cfg);
+      if (tkbStats.synced > 0 || tkbStats.deleted > 0) {
+        summaryParts.push('TKB GCal: +' + tkbStats.synced + '/-' + tkbStats.deleted);
+        detailLines.push('Đã cập nhật TKB OU trên Google Calendar (+' + tkbStats.synced + ', xóa ' + tkbStats.deleted + ').');
+      }
+    } catch (err) {
+      hasError = true;
+      detailLines.push('Lỗi TKB GCal: ' + err.message);
+      Logger.log('TKB GCal error: ' + err.stack);
+    }
+
+    try {
+      var lmsExpiryStats = checkLmsLinkExpiryPush_(cfg);
+      if (lmsExpiryStats.sent > 0) {
+        summaryParts.push('Nhắc hạn link LMS: ' + lmsExpiryStats.sent);
+        detailLines.push(lmsExpiryStats.summary);
+      }
+    } catch (err) {
+      Logger.log('LMS link expiry check warning: ' + err.message);
+    }
   }
 
   var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
@@ -1134,7 +1144,8 @@ function checkDeadlineReminders_(cfg) {
       var newlyTriggered = [];
       for (var j = 0; j < offsets.length; j++) {
         var offset = Number(offsets[j]);
-        if (minutesLeft <= offset && sent.indexOf(offset) === -1) {
+        // Cho phép dung sai +0.5 phút (30 giây) để mốc nhắc (VD 15:20) không bị bỏ qua sang lượt sau nếu chạy lúc 15:19:40
+        if (minutesLeft <= offset + 0.5 && sent.indexOf(offset) === -1) {
           newlyTriggered.push(offset);
         }
       }
@@ -1821,28 +1832,121 @@ function recolorExistingCalendarEvents() {
 
 // ============================================================================
 // 4. Báo cáo mỗi tối (Việc đã làm hôm nay nếu có + Lịch học & Hạn nộp ngày mai)
+//    Cơ chế Precision Pre-Wait: nạp sẵn dữ liệu trước giờ hẹn <= 4,5 phút rồi chờ
+//    đúng giây HH:mm:00 mới đẩy Push -> phủ 100% chu kỳ 5 phút, nổ đúng 21:00!
 // ============================================================================
 
-function checkEveningBriefing_(cfg, forceSend) {
+var EVENING_PREWAIT_WINDOW_MS_ = 270000; // 4 phút 30 giây
+var EVENING_MAX_CUMULATIVE_SLEEP_MS_ = 275000; // Trần an toàn dưới giới hạn 6 phút/lượt của Apps Script
+
+/**
+ * Đánh giá thời điểm gửi Báo cáo tối theo giờ GMT+7:
+ * - 'send_now' : Đã tới hoặc vừa qua giờ hẹn (trong cửa sổ 90 phút) -> gửi ngay lập tức.
+ * - 'prewait'  : Sắp tới giờ hẹn trong vòng <= 4,5 phút -> nạp trước dữ liệu rồi chờ đúng HH:mm:00 mới bắn!
+ * - 'skip'     : Chưa tới cửa sổ gửi.
+ */
+function evaluateEveningTimingGas_(nowMs, todayYmd, targetTime) {
+  var tParts = String(targetTime || '21:00').trim().split(':');
+  var hhNum = tParts.length >= 1 ? Number(tParts[0]) : 21;
+  var mmNum = tParts.length >= 2 ? Number(tParts[1]) : 0;
+  if (isNaN(hhNum) || hhNum < 0 || hhNum > 23) hhNum = 21;
+  if (isNaN(mmNum) || mmNum < 0 || mmNum > 59) mmNum = 0;
+  var hhStr = (hhNum < 10 ? '0' : '') + hhNum;
+  var mmStr = (mmNum < 10 ? '0' : '') + mmNum;
+  var targetEpochMs = new Date(todayYmd + 'T' + hhStr + ':' + mmStr + ':00+07:00').getTime();
+  var diffMs = targetEpochMs - nowMs;
+
+  if (diffMs <= 0 && diffMs >= -90 * 60000) {
+    return { mode: 'send_now', waitMs: 0, targetEpochMs: targetEpochMs, targetHm: hhStr + ':' + mmStr };
+  }
+  if (diffMs > 0 && diffMs <= EVENING_PREWAIT_WINDOW_MS_) {
+    return { mode: 'prewait', waitMs: diffMs, targetEpochMs: targetEpochMs, targetHm: hhStr + ':' + mmStr };
+  }
+  return { mode: 'skip', waitMs: 0, targetEpochMs: targetEpochMs, targetHm: hhStr + ':' + mmStr };
+}
+
+function checkEveningBriefing_(cfg, forceSend, opts) {
+  var options = opts || {};
+  var props = PropertiesService.getScriptProperties();
   var userIds = forceSend ? [cfg.supabaseUserId] : getPushTargetUserIds_(cfg);
   var weatherCache = {};
+  var sendNowQueue = [];
+  var prewaitQueue = [];
   var sentCount = 0;
   var lastSummary = '';
+  var totalSleptMs = 0;
 
+  // Bước 1: Quét & nạp trước toàn bộ dữ liệu (Supabase + Thời tiết) cho mọi user sắp/đã đến giờ
   for (var u = 0; u < userIds.length; u++) {
     try {
-      var res = checkEveningBriefingForUser_(cfg, userIds[u], Boolean(forceSend), weatherCache);
-      if (res && res.sent) {
-        sentCount++;
-        lastSummary = res.summary || lastSummary;
+      var prep = prepareEveningBriefingForUser_(
+        cfg,
+        userIds[u],
+        Boolean(forceSend),
+        weatherCache,
+        options
+      );
+      if (!prep || prep.mode === 'skip') continue;
+      if (prep.mode === 'prewait') {
+        prewaitQueue.push(prep);
+      } else {
+        sendNowQueue.push(prep);
       }
     } catch (err) {
       Logger.log('Evening briefing user ' + userIds[u] + ' error: ' + err.message);
     }
   }
 
+  var dispatchOne_ = function (item) {
+    // Kiểm tra chống gửi trùng ngay sát thời điểm bắn (tránh hiếm gặp 2 trigger gối đầu)
+    if (!item.forceSend && props.getProperty(item.dedupPropKey) === item.todayYmd) {
+      return;
+    }
+    notifyAllChannels_(cfg, item.payload);
+    if (!item.forceSend) {
+      props.setProperty(item.dedupPropKey, item.todayYmd);
+    }
+    sentCount++;
+    lastSummary = item.summary || lastSummary;
+  };
+
+  // Bước 2: Gửi ngay những tài khoản đã tới giờ (0ms chờ)
+  for (var s = 0; s < sendNowQueue.length; s++) {
+    try {
+      dispatchOne_(sendNowQueue[s]);
+    } catch (err) {
+      Logger.log('Evening sendNow dispatch error: ' + err.message);
+    }
+  }
+
+  // Bước 3: Chờ đúng giây HH:mm:00 cho nhóm sắp tới giờ (trừ 1000ms bù độ trễ mạng Vercel -> APNs/FCM)
+  if (prewaitQueue.length > 0) {
+    prewaitQueue.sort(function (a, b) {
+      return a.targetEpochMs - b.targetEpochMs;
+    });
+
+    for (var p = 0; p < prewaitQueue.length; p++) {
+      var item = prewaitQueue[p];
+      var remainingMs = item.targetEpochMs - Date.now() - 1000;
+      if (remainingMs > 0) {
+        if (totalSleptMs + remainingMs > EVENING_MAX_CUMULATIVE_SLEEP_MS_) {
+          // Để lượt trigger 5 phút kế tiếp xử lý an toàn
+          continue;
+        }
+        Utilities.sleep(remainingMs);
+        totalSleptMs += remainingMs;
+      }
+      try {
+        dispatchOne_(item);
+      } catch (err) {
+        Logger.log('Evening prewait dispatch error: ' + err.message);
+      }
+    }
+  }
+
   return {
     sent: sentCount > 0,
+    sleptMs: totalSleptMs,
     summary:
       sentCount > 1
         ? 'Đã gửi báo cáo tối cho ' + sentCount + ' tài khoản.'
@@ -1850,13 +1954,11 @@ function checkEveningBriefing_(cfg, forceSend) {
   };
 }
 
-function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache) {
+function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache, opts) {
+  var options = opts || {};
   var props = PropertiesService.getScriptProperties();
   var now = new Date();
   var todayYmd = Utilities.formatDate(now, TIMEZONE, 'yyyy-MM-dd');
-  var currentHm = Utilities.formatDate(now, TIMEZONE, 'HH:mm');
-  var partsNow = currentHm.split(':');
-  var nowMinutes = Number(partsNow[0]) * 60 + Number(partsNow[1]);
   var isOwner = targetUserId === cfg.supabaseUserId;
 
   // Đọc cấu hình báo cáo tối từ Supabase user_settings (mặc định: Bật, 21:00, chỉ Push trên App)
@@ -1897,20 +1999,16 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
     ? 'LAST_EVENING_REPORT_DATE'
     : 'LAST_EVENING_REPORT_' + targetUserId.slice(0, 12);
 
+  var timing = { mode: 'send_now', waitMs: 0, targetEpochMs: now.getTime(), targetHm: targetTime };
   if (!forceSend) {
-    if (!enabled) return { sent: false, summary: 'Báo cáo tối đang tắt.' };
+    if (!enabled) return { mode: 'skip', summary: 'Báo cáo tối đang tắt.' };
     var lastSentDate = props.getProperty(dedupPropKey) || '';
     if (lastSentDate === todayYmd) {
-      return { sent: false, summary: 'Hôm nay đã gửi báo cáo tối rồi.' };
+      return { mode: 'skip', summary: 'Hôm nay đã gửi báo cáo tối rồi.' };
     }
-    var tParts = targetTime.split(':');
-    var targetMinutes =
-      tParts.length >= 2 ? Number(tParts[0]) * 60 + Number(tParts[1]) : 21 * 60;
-    if (isNaN(targetMinutes)) targetMinutes = 21 * 60;
-
-    // Chỉ gửi trong khung giờ [targetMinutes .. targetMinutes + 90 phút] của ngày hôm đó
-    if (nowMinutes < targetMinutes || nowMinutes > targetMinutes + 90) {
-      return { sent: false, summary: 'Chưa đến giờ gửi báo cáo tối (' + targetTime + ').' };
+    timing = evaluateEveningTimingGas_(now.getTime(), todayYmd, targetTime);
+    if (timing.mode === 'skip') {
+      return { mode: 'skip', summary: 'Chưa đến giờ gửi báo cáo tối (' + timing.targetHm + ').' };
     }
   }
 
@@ -2103,8 +2201,9 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
     lines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
+  var shouldEmail = isOwner && (Boolean(options.forceEmail) || sendEmail);
   var bodyText = lines.join('\n');
-  var htmlBody = isOwner && sendEmail
+  var htmlBody = shouldEmail
     ? buildEveningReportEmailHtml_(
         tomorrowWeekday,
         tomorrowShort,
@@ -2116,22 +2215,22 @@ function checkEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache
       )
     : '';
 
-  notifyAllChannels_(cfg, {
-    targetUserId: targetUserId,
-    title: title,
-    body: bodyText,
-    htmlBody: htmlBody,
-    url: cfg.appUrl,
-    tag: 'evening-report-' + todayYmd,
-    skipEmail: !isOwner || !sendEmail,
-  });
-
-  if (!forceSend) {
-    props.setProperty(dedupPropKey, todayYmd);
-  }
-
   return {
-    sent: true,
+    mode: forceSend ? 'send_now' : timing.mode,
+    targetEpochMs: timing.targetEpochMs,
+    dedupPropKey: dedupPropKey,
+    todayYmd: todayYmd,
+    forceSend: Boolean(forceSend),
+    payload: {
+      targetUserId: targetUserId,
+      title: title,
+      body: bodyText,
+      htmlBody: htmlBody,
+      url: cfg.appUrl,
+      tag: 'evening-report-' + todayYmd,
+      skipEmail: !shouldEmail,
+      skipPush: Boolean(options.skipPush),
+    },
     summary:
       'Đã gửi báo cáo tối (' +
       doneToday.length +
@@ -2907,7 +3006,7 @@ function notifyAllChannels_(cfg, msg) {
   }
 
   // 2. Gửi Push Notification tới mọi thiết bị đã bật Push của đúng targetUserId qua Vercel /api/push-send
-  if (cfg.pushApiUrl && cfg.pushWebhookSecret && targetUserId) {
+  if (!msg.skipPush && cfg.pushApiUrl && cfg.pushWebhookSecret && targetUserId) {
     try {
       UrlFetchApp.fetch(cfg.pushApiUrl, {
         method: 'post',

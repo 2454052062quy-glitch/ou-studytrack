@@ -1735,7 +1735,7 @@ export function SettingsPage({
           <div className="px-4 pb-4 pt-3 border-t border-slate-800/80">
             {syncLogs.length === 0 ? (
               <p className="text-xs text-slate-500">
-                Chưa có nhật ký đồng bộ nào. Sau khi cài <code className="text-sky-300">gas/Code.gs</code> trên <code className="text-sky-300">script.google.com</code>, lịch sử quét LMS &amp; gửi Email/Push mỗi 10 phút sẽ hiện tại đây.
+                Chưa có nhật ký đồng bộ nào. Sau khi cài <code className="text-sky-300">gas/Code.gs</code> trên <code className="text-sky-300">script.google.com</code>, lịch sử quét LMS &amp; gửi Email/Push mỗi 5 phút sẽ hiện tại đây.
               </p>
             ) : (
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">

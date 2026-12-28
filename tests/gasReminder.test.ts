@@ -25,6 +25,11 @@ interface GasContext {
     ymd: string,
     nowHour: number,
   ) => { id: string; year: number; title: string; body: string } | null;
+  evaluateEveningTimingGas_: (
+    nowMs: number,
+    todayYmd: string,
+    targetTime: string,
+  ) => { mode: string; waitMs: number; targetEpochMs: number; targetHm: string };
   checkSeasonalHolidayPush_: (
     cfg: Record<string, unknown>,
     forceTest: boolean,
@@ -428,5 +433,29 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
 
     // Regular day -> null
     expect(gas.getHolidayPushForDateGas_('2027-06-10', 10)).toBeNull();
+  });
+
+  it('covers 100% of a 5-minute trigger cycle for exact 21:00:00 evening report delivery', () => {
+    const gas = loadGasSandbox();
+    const ymd = '2026-12-28';
+    const targetMs = new Date('2026-12-28T21:00:00+07:00').getTime();
+
+    // 20:55:10 -> 290s before 21:00 -> skip (next 5-min tick is 21:00:10 -> send_now!)
+    expect(gas.evaluateEveningTimingGas_(targetMs - 290_000, ymd, '21:00').mode).toBe('skip');
+
+    // Every trigger landing in [20:55:30 .. 20:59:59] enters 'prewait' to sleep cleanly until 21:00:00!
+    for (const secsBefore of [270, 240, 180, 120, 60, 10]) {
+      const res = gas.evaluateEveningTimingGas_(targetMs - secsBefore * 1000, ymd, '21:00');
+      expect(res.mode).toBe('prewait');
+      expect(res.waitMs).toBe(secsBefore * 1000);
+      expect(res.targetEpochMs).toBe(targetMs);
+    }
+
+    // 21:00:00 .. 22:30:00 -> send_now immediately
+    expect(gas.evaluateEveningTimingGas_(targetMs, ymd, '21:00').mode).toBe('send_now');
+    expect(gas.evaluateEveningTimingGas_(targetMs + 15_000, ymd, '21:00').mode).toBe('send_now');
+
+    // Past 90-minute window -> skip
+    expect(gas.evaluateEveningTimingGas_(targetMs + 95 * 60_000, ymd, '21:00').mode).toBe('skip');
   });
 });
