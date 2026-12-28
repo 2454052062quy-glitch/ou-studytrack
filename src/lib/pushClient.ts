@@ -36,6 +36,19 @@ export function isIosNeedsInstallForPush(): boolean {
   return isIosDevice() && !isStandalonePwa();
 }
 
+export async function hasLocalPushSubscription(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+  if (Notification.permission !== 'granted') return false;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.pushManager) return false;
+    const sub = await registration.pushManager.getSubscription();
+    return Boolean(sub?.endpoint);
+  } catch {
+    return false;
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -172,17 +185,28 @@ export async function sendTestPushNotification(customPayload?: {
     };
   }
 
-  try {
-    const res = await fetch('/api/push-test', {
+  const doPost = (jwt: string) =>
+    fetch('/api/push-test', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${jwt}`,
         'Content-Type': 'application/json',
       },
-      body: customPayload ? JSON.stringify(customPayload) : undefined,
+      body: JSON.stringify(customPayload ?? {}),
     });
+
+  try {
+    let res = await doPost(token);
+    // Auto-refresh expired JWT once and retry seamlessly
+    if (res.status === 401) {
+      const freshToken = await getAccessToken(true);
+      if (freshToken && freshToken !== token) {
+        res = await doPost(freshToken);
+      }
+    }
+
     const rawText = await res.text();
-    let data: { message?: string; error?: string } = {};
+    let data: { ok?: boolean; message?: string; error?: string } = {};
     try {
       data = rawText ? (JSON.parse(rawText) as typeof data) : {};
     } catch {
@@ -191,7 +215,7 @@ export async function sendTestPushNotification(customPayload?: {
         message: `Server trả lỗi (HTTP ${res.status}): ${rawText.slice(0, 140)}`,
       };
     }
-    if (!res.ok) {
+    if (!res.ok || data.ok === false) {
       return { ok: false, message: data.error || data.message || `HTTP ${res.status}` };
     }
     return {
@@ -199,6 +223,16 @@ export async function sendTestPushNotification(customPayload?: {
       message: data.message || 'Đã gửi Thông báo thử nghiệm tới các thiết bị đã đăng ký!',
     };
   } catch (err) {
+    const isOldDomain =
+      typeof window !== 'undefined' &&
+      window.location.hostname.toLowerCase() === 'ou-studytrack.vercel.app';
+    if (isOldDomain) {
+      return {
+        ok: false,
+        message:
+          'Bạn đang mở app ở tên miền cũ ou-studytrack.vercel.app. Hãy mở https://oumate.vercel.app, đăng nhập lại rồi bấm Bật Push trên máy này nhé!',
+      };
+    }
     return {
       ok: false,
       message: err instanceof Error ? err.message : 'Không gọi được /api/push-test.',

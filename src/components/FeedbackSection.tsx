@@ -57,6 +57,7 @@ export function FeedbackSection({
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminItems, setAdminItems] = useState<FeedbackItem[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [adminFilter, setAdminFilter] = useState<'open' | 'all' | 'resolved'>('open');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
@@ -64,13 +65,19 @@ export function FeedbackSection({
     if (!userId) {
       setIsAdmin(false);
       setAdminItems([]);
+      setAdminError(null);
       return;
     }
     setAdminLoading(true);
     try {
       const res = await fetchAdminFeedback();
-      setIsAdmin(res.isAdmin);
-      setAdminItems(res.items);
+      if (res.error) {
+        setAdminError(res.error);
+      } else {
+        setAdminError(null);
+        setIsAdmin(res.isAdmin);
+        setAdminItems(res.items);
+      }
     } finally {
       setAdminLoading(false);
     }
@@ -79,6 +86,13 @@ export function FeedbackSection({
   useEffect(() => {
     void loadAdminInbox();
   }, [loadAdminInbox]);
+
+  // Also refresh automatically whenever the user expands the Feedback section
+  useEffect(() => {
+    if (expanded && userId) {
+      void loadAdminInbox();
+    }
+  }, [expanded, userId, loadAdminInbox]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -258,6 +272,20 @@ export function FeedbackSection({
               </p>
             )}
           </form>
+
+          {adminError && userId && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between gap-2">
+              <span className="leading-snug">{adminError}</span>
+              <button
+                type="button"
+                disabled={adminLoading}
+                onClick={() => void loadAdminInbox()}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 font-semibold whitespace-nowrap cursor-pointer shrink-0"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
 
           {/* Owner-Only Admin Feedback Inbox */}
           {isAdmin && (

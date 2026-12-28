@@ -99,6 +99,10 @@ export function Layout({
   );
   const [bgMediaTick, setBgMediaTick] = useState(0);
   const [bgObjectUrl, setBgObjectUrl] = useState<string | null>(null);
+  const [legacyDomainBannerDismissed, setLegacyDomainBannerDismissed] = useState(false);
+  const isLegacyStudyTrackDomain =
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase() === 'ou-studytrack.vercel.app';
 
   useEffect(() => {
     return subscribePwaInstall(() => {
@@ -333,7 +337,7 @@ export function Layout({
           ) : (
             <button
               type="button"
-              onClick={() => onOpenAuth('signup')}
+              onClick={() => onOpenAuth('login')}
               className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5 shrink-0" />
@@ -454,8 +458,8 @@ export function Layout({
             ) : (
               <button
                 type="button"
-                onClick={() => onOpenAuth('signup')}
-                aria-label="Đăng nhập hoặc tạo tài khoản"
+                onClick={() => onOpenAuth('login')}
+                aria-label="Đăng nhập tài khoản OUMate"
                 className="min-h-[42px] inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
@@ -481,6 +485,29 @@ export function Layout({
       {/* Main Content (min-w-0 prevents wide tables from stretching flex layout on 1024px Mac; NO z-index so modals never trap!) */}
       <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8 flex flex-col">
         <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+          {isLegacyStudyTrackDomain && !legacyDomainBannerDismissed && (
+            <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+              <span className="leading-snug">
+                OUMate đã chuyển sang địa chỉ mới{' '}
+                <strong className="text-white">oumate.vercel.app</strong>. Hãy đồng bộ Cloud rồi mở địa chỉ mới để Push &amp; Góp ý chạy ổn định nhé!
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={`https://oumate.vercel.app${typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'}`}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold whitespace-nowrap"
+                >
+                  Mở oumate.vercel.app
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLegacyDomainBannerDismissed(true)}
+                  className="px-2 py-1 rounded-lg text-amber-300/80 hover:text-white cursor-pointer"
+                >
+                  Ẩn
+                </button>
+              </div>
+            </div>
+          )}
           {children}
           <footer className="md:hidden mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
             Ứng dụng được phát triển bởi{' '}

@@ -170,11 +170,28 @@ export async function fetchAdminFeedback(): Promise<{
     const token = await getAccessToken();
     if (!token) return { isAdmin: false, items: [] };
 
-    const res = await fetch('/api/feedback', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return { isAdmin: false, items: [] };
+    const doGet = (jwt: string) =>
+      fetch('/api/feedback', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${jwt}` },
+      });
+
+    let res = await doGet(token);
+    if (res.status === 401) {
+      const freshToken = await getAccessToken(true);
+      if (freshToken && freshToken !== token) {
+        res = await doGet(freshToken);
+      }
+    }
+
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      return {
+        isAdmin: false,
+        items: [],
+        error: errData.error || `Không tải được hộp thư góp ý (HTTP ${res.status}).`,
+      };
+    }
     const data = (await res.json()) as {
       ok?: boolean;
       isAdmin?: boolean;
@@ -188,7 +205,7 @@ export async function fetchAdminFeedback(): Promise<{
     return {
       isAdmin: false,
       items: [],
-      error: err instanceof Error ? err.message : undefined,
+      error: err instanceof Error ? err.message : 'Lỗi kết nối khi tải hộp thư góp ý.',
     };
   }
 }
@@ -201,14 +218,23 @@ export async function setAdminFeedbackResolved(
     const token = await getAccessToken();
     if (!token) return { ok: false, error: 'Chưa đăng nhập.' };
 
-    const res = await fetch('/api/feedback', {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ id, resolved }),
-    });
+    const doPatch = (jwt: string) =>
+      fetch('/api/feedback', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id, resolved }),
+      });
+
+    let res = await doPatch(token);
+    if (res.status === 401) {
+      const freshToken = await getAccessToken(true);
+      if (freshToken && freshToken !== token) {
+        res = await doPatch(freshToken);
+      }
+    }
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
     return { ok: Boolean(res.ok && data.ok), error: data.error };
   } catch (err) {
@@ -223,14 +249,23 @@ export async function deleteAdminFeedback(
     const token = await getAccessToken();
     if (!token) return { ok: false, error: 'Chưa đăng nhập.' };
 
-    const res = await fetch('/api/feedback', {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ id }),
-    });
+    const doDelete = (jwt: string) =>
+      fetch('/api/feedback', {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ id }),
+      });
+
+    let res = await doDelete(token);
+    if (res.status === 401) {
+      const freshToken = await getAccessToken(true);
+      if (freshToken && freshToken !== token) {
+        res = await doDelete(freshToken);
+      }
+    }
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
     return { ok: Boolean(res.ok && data.ok), error: data.error };
   } catch (err) {

@@ -79,11 +79,27 @@ export async function getCurrentUser(): Promise<User | null> {
   }
 }
 
-export async function getAccessToken(): Promise<string | null> {
+export async function getAccessToken(forceRefresh = false): Promise<string | null> {
   if (!supabase) return null;
   try {
     const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? null;
+    const session = data.session;
+    if (!session) return null;
+
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const expiresAtMs = (session.expires_at ?? 0) * 1000;
+    const needsRefresh =
+      online &&
+      (forceRefresh || (expiresAtMs > 0 && expiresAtMs <= Date.now() + 90_000));
+
+    if (needsRefresh) {
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      if (!refreshErr && refreshed.session?.access_token) {
+        return refreshed.session.access_token;
+      }
+    }
+
+    return session.access_token ?? null;
   } catch {
     return null;
   }

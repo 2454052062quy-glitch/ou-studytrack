@@ -485,7 +485,7 @@ export function App() {
     if (!liveUser) {
       showToast('Bạn chưa đăng nhập Cloud Sync.', {
         label: 'Đăng nhập / Đăng ký',
-        onAction: () => handleOpenAuth('signup'),
+        onAction: () => handleOpenAuth('login'),
       });
       return;
     }

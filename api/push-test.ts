@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { sendPushToUser, verifyUserJwt } from './_shared.js';
+import { applyApiCors, sendPushToUser, verifyUserJwt } from './_shared.js';
 
 /**
  * Authenticated endpoint triggered from PWA Settings to test Push on Mac & iPhone.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (applyApiCors(req, res)) return;
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -12,12 +13,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const user = await verifyUserJwt(req);
     if (!user) {
-      return res.status(401).json({ error: 'Chưa đăng nhập hợp lệ.' });
+      return res.status(401).json({ error: 'Phiên đăng nhập đã hết hạn. Vui lòng thử lại hoặc đăng nhập lại.' });
     }
 
+    let rawBody: unknown = {};
+    try {
+      rawBody = req.body;
+    } catch {
+      rawBody = {};
+    }
     const body =
-      req.body && typeof req.body === 'object'
-        ? (req.body as {
+      rawBody && typeof rawBody === 'object'
+        ? (rawBody as {
             title?: string;
             body?: string;
             url?: string;
@@ -95,10 +102,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (result.sent === 0) {
+      if (result.failed > 0) {
+        const detail = result.lastStatusCode
+          ? `HTTP ${result.lastStatusCode}`
+          : result.lastError || 'lỗi kết nối Push';
+        const cleanedHint =
+          result.removed > 0
+            ? ` (đã tự dọn ${result.removed} thiết bị hết hạn)`
+            : '';
+        return res.status(200).json({
+          ok: false,
+          message: `Không gửi được Push tới ${result.failed} thiết bị đã lưu (${detail})${cleanedHint}. Hãy bấm "Bật / Đăng ký lại Push trên máy này" rồi gửi thử lại nhé!${emailNote}`,
+          ...result,
+        });
+      }
+
       return res.status(200).json({
-        ok: emailOk,
+        ok: false,
         message:
-          'Chưa có thiết bị nào đăng ký Push (hãy bấm "Bật Push trên thiết bị này" trước).' +
+          'Chưa có thiết bị nào đăng ký Push trên tên miền này — hãy bấm "Bật Push trên máy này" trước rồi gửi thử lại nhé!' +
           emailNote,
         ...result,
       });

@@ -1,5 +1,30 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
-import type { VercelRequest } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+
+const ALLOWED_ORIGINS = new Set([
+  'https://oumate.vercel.app',
+  'https://ou-studytrack.vercel.app',
+]);
+
+/**
+ * Applies safe CORS headers for OUMate origins (including legacy ou-studytrack.vercel.app -> oumate.vercel.app redirects)
+ * and responds to OPTIONS preflight requests with 204. Returns true if the request was handled as OPTIONS.
+ */
+export function applyApiCors(req: VercelRequest, res: VercelResponse): boolean {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return true;
+  }
+  return false;
+}
 
 export function getSupabaseAdmin(): SupabaseClient {
   const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -41,10 +66,17 @@ export interface WebPushPayload {
 export async function sendPushToUser(
   userId: string,
   payload: WebPushPayload,
-): Promise<{ sent: number; failed: number; removed: number }> {
+): Promise<{
+  total: number;
+  sent: number;
+  failed: number;
+  removed: number;
+  lastError?: string;
+  lastStatusCode?: number;
+}> {
   const vapidPublic = process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY;
   const vapidPrivate = process.env.VAPID_PRIVATE_KEY;
-  const vapidSubject = process.env.VAPID_SUBJECT || 'mailto:alerts@ou-studytrack.local';
+  const vapidSubject = process.env.VAPID_SUBJECT || 'mailto:alerts@oumate.local';
 
   if (!vapidPublic || !vapidPrivate) {
     throw new Error('Missing VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY env vars.');
@@ -62,12 +94,14 @@ export async function sendPushToUser(
 
   if (error) throw error;
   if (!subs || subs.length === 0) {
-    return { sent: 0, failed: 0, removed: 0 };
+    return { total: 0, sent: 0, failed: 0, removed: 0 };
   }
 
   let sent = 0;
   let failed = 0;
   let removed = 0;
+  let lastError: string | undefined;
+  let lastStatusCode: number | undefined;
   const payloadStr = JSON.stringify(payload);
 
   await Promise.all(
@@ -90,7 +124,15 @@ export async function sendPushToUser(
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
-        // Auto-clean expired/uninstalled device subscriptions
+        const errBody =
+          typeof err === 'object' && err !== null && 'body' in err && typeof (err as { body?: unknown }).body === 'string'
+            ? (err as { body: string }).body.trim()
+            : '';
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (statusCode) lastStatusCode = statusCode;
+        lastError = errBody ? `${errMsg} (${errBody.slice(0, 120)})` : errMsg;
+
+        // Auto-clean expired/uninstalled/wrong-VAPID device subscriptions
         if (statusCode === 404 || statusCode === 410) {
           await admin.from('push_subscriptions').delete().eq('id', sub.id);
           removed += 1;
@@ -99,5 +141,5 @@ export async function sendPushToUser(
     }),
   );
 
-  return { sent, failed, removed };
+  return { total: subs.length, sent, failed, removed, lastError, lastStatusCode };
 }

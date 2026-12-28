@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabaseAdmin, verifyUserJwt } from './_shared.js';
+import { applyApiCors, getSupabaseAdmin, verifyUserJwt } from './_shared.js';
 
 interface ParsedEvent {
   uid: string;
@@ -89,6 +89,7 @@ function parseMoodleIcs(icsText: string): ParsedEvent[] {
  * Reads lms_ics_url from Supabase user_settings first, falling back to LMS_ICS_URL env var.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (applyApiCors(req, res)) return;
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

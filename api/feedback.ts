@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSupabaseAdmin, sendPushToUser, verifyUserJwt } from './_shared.js';
+import { applyApiCors, getSupabaseAdmin, sendPushToUser, verifyUserJwt } from './_shared.js';
 
 type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
 
@@ -25,7 +25,7 @@ interface StoredFeedbackDetails {
 
 /**
  * Resolves the single app-owner admin user_id without requiring extra SQL tables or mandatory env vars:
- * 1. Explicit FEEDBACK_ADMIN_USER_ID / SUPABASE_OWNER_USER_ID if configured on Vercel
+ * 1. Explicit FEEDBACK_ADMIN_USER_ID / SUPABASE_OWNER_USER_ID / SUPABASE_USER_ID if configured on Vercel
  * 2. Matching FEEDBACK_ADMIN_EMAIL / OWNER_EMAIL in Supabase Auth
  * 3. Fallback: earliest registered user account in Supabase Auth (the project creator)
  */
@@ -33,6 +33,7 @@ async function resolveOwnerUserId(admin: SupabaseClient): Promise<string | null>
   const explicitId = (
     process.env.FEEDBACK_ADMIN_USER_ID ||
     process.env.SUPABASE_OWNER_USER_ID ||
+    process.env.SUPABASE_USER_ID ||
     ''
   ).trim();
   if (explicitId) return explicitId;
@@ -45,7 +46,7 @@ async function resolveOwnerUserId(admin: SupabaseClient): Promise<string | null>
     .trim()
     .toLowerCase();
 
-  const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 100 });
+  const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   const users = (data?.users ?? []) as Array<{
     id: string;
     email?: string | null;
@@ -105,6 +106,7 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
  * - GET / PATCH / DELETE: Strictly owner-only admin inbox management.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (applyApiCors(req, res)) return;
   try {
     const admin = getSupabaseAdmin();
     const ownerId = await resolveOwnerUserId(admin);
@@ -218,12 +220,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // ------------------------------------------------------------------------
     // Owner-only Admin Inbox endpoints (GET / PATCH / DELETE)
     // ------------------------------------------------------------------------
+    const hasAuthHeader = Boolean(req.headers.authorization?.startsWith('Bearer '));
     const caller = await verifyUserJwt(req);
     if (!caller) {
-      if (req.method === 'GET') {
+      if (req.method === 'GET' && !hasAuthHeader) {
         return res.status(200).json({ ok: true, isAdmin: false, items: [] });
       }
-      return res.status(401).json({ ok: false, error: 'Chưa đăng nhập hợp lệ.' });
+      return res.status(401).json({
+        ok: false,
+        authExpired: hasAuthHeader,
+        isAdmin: false,
+        items: [],
+        error: 'Phiên đăng nhập đã hết hạn — đang tự làm mới.',
+      });
     }
 
     const isAdmin = caller.id === ownerId;

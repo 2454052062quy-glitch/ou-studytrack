@@ -48,6 +48,7 @@ import {
   supabaseDebugInfo,
 } from '../lib/supabaseClient';
 import {
+  hasLocalPushSubscription,
   isIosNeedsInstallForPush,
   sendTestPushNotification,
   subscribeWebPush,
@@ -154,6 +155,17 @@ export function SettingsPage({
 
   const [pushStatus, setPushStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [localPushReady, setLocalPushReady] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void hasLocalPushSubscription().then((ready) => {
+      if (active) setLocalPushReady(ready);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id, settings.pushEnabled]);
 
   const [lmsStatus, setLmsStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [lmsBusy, setLmsBusy] = useState(false);
@@ -516,6 +528,7 @@ export function SettingsPage({
     try {
       const res = await subscribeWebPush();
       setPushStatus({ ok: res.ok, msg: res.message });
+      if (res.ok) setLocalPushReady(true);
     } finally {
       setPushBusy(false);
     }
@@ -976,6 +989,14 @@ export function SettingsPage({
               </div>
             )}
 
+            {user && localPushReady === false && !iosNeedsInstall && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed">
+                <strong>Thiết bị / tên miền này chưa đăng ký Push:</strong> nếu bạn vừa đổi sang{' '}
+                <code className="text-amber-100">oumate.vercel.app</code> hoặc mới cài lại App, hãy bấm{' '}
+                <strong>Bật Push trên máy này</strong> trước rồi mới bấm <strong>Gửi Push thử nghiệm</strong> nhé!
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -986,7 +1007,7 @@ export function SettingsPage({
                 <Bell className="w-3.5 h-3.5 shrink-0" />
                 {pushBusy
                   ? 'Đang đăng ký Push...'
-                  : settings.pushEnabled
+                  : localPushReady
                     ? 'Đăng ký lại Push trên máy này'
                     : 'Bật Push trên máy này'}
               </button>
