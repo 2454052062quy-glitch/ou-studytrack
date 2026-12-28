@@ -120,12 +120,25 @@ export interface CourseSummary {
   offlineSessions: number;
 }
 
+export interface ScheduleSemesterGroup {
+  groupId: string;
+  suggestedSemesterKey: string;
+  startDate: string;
+  endDate: string;
+  courseCodes: string[];
+  sessionCount: number;
+  isJanuaryAmbiguous: boolean;
+  reason: string;
+}
+
 export interface ParsedOuExcelResult {
   sessions: ClassSession[];
   courses: CourseSummary[];
   skippedRows: SkippedExcelRow[];
   warnings: string[];
   semesterKey: string;
+  semesterGroups?: ScheduleSemesterGroup[];
+  hasRowErrors?: boolean;
 }
 
 export interface ParsedIcsEvent {
@@ -209,10 +222,37 @@ export interface DrlActivity {
   dirty?: boolean;
 }
 
+export interface InvalidTranscriptRow {
+  rowNumber: number;
+  courseCode: string;
+  courseName: string;
+  column: string;
+  value: string;
+  reason: string;
+}
+
+export interface TranscriptRowConflict {
+  key: string;
+  courseCode: string;
+  courseName: string;
+  semesterName: string;
+  semesterOrder: number;
+  rowNumbers: number[];
+  kept: GradeRecord;
+  alternate: GradeRecord;
+  requiresManualChoice: boolean;
+  reason: string;
+}
+
 export interface ParsedTranscriptResult {
   grades: GradeRecord[];
   semesters: SemesterSummary[];
   skippedRows: SkippedExcelRow[];
+  invalidRows?: InvalidTranscriptRow[];
+  duplicateCount?: number;
+  conflicts?: TranscriptRowConflict[];
+  hasUnresolvedSemester?: boolean;
+  unresolvedSemesterCount?: number;
 }
 
 export interface ParsedDrlArticleSummary {

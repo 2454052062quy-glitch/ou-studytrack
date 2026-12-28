@@ -1,9 +1,11 @@
 import type {
   GradeRecord,
+  InvalidTranscriptRow,
   LetterGrade,
   ParsedTranscriptResult,
   SemesterSummary,
   SkippedExcelRow,
+  TranscriptRowConflict,
 } from '../types/models';
 
 export interface GradeScaleEntry {
@@ -86,7 +88,8 @@ export function requiredFinalScoreForTarget(
   return null;
 }
 
-export function classifyAcademicGpa4(gpa4: number): string {
+export function classifyAcademicGpa4(gpa4: number | null): string {
+  if (gpa4 === null || !Number.isFinite(gpa4)) return 'Chưa xếp loại';
   if (gpa4 >= 3.6) return 'Xuất sắc';
   if (gpa4 >= 3.2) return 'Giỏi';
   if (gpa4 >= 2.5) return 'Khá';
@@ -100,11 +103,16 @@ function cellStr(v: unknown): string {
   return String(v).normalize('NFC').trim();
 }
 
+function isEmptyOrDash(raw: string): boolean {
+  const t = raw.trim();
+  return t === '' || t === '-' || t === '–' || t === '—' || t === '--';
+}
+
 function cellNum(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
   const s = cellStr(v).replace(',', '.');
-  if (!s) return null;
+  if (isEmptyOrDash(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
@@ -118,7 +126,7 @@ function normalizeText(v: unknown): string {
     .replace(/\s+/g, ' ');
 }
 
-function deterministicUuid(seed: string): string {
+export function deterministicTranscriptUuid(seed: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   let h3 = 0x9e3779b9;
@@ -135,22 +143,79 @@ function deterministicUuid(seed: string): string {
   return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-4${raw.slice(13, 16)}-b${raw.slice(17, 20)}-${raw.slice(20, 32)}`;
 }
 
-function parseSemesterOrder(name: string): number {
-  const norm = normalizeText(name);
-  if (norm.includes('bao luu')) return 0;
-  const match = norm.match(/hoc ky\s*(\d+)\s*[-–]\s*nam hoc\s*(\d{4})/);
-  if (match) {
-    const term = Number(match[1]);
-    const startYear = Number(match[2]);
-    return startYear * 10 + term;
+export function formatCanonicalSemesterName(semesterOrder: number): string {
+  if (semesterOrder === 0) return 'Bảo lưu';
+  if (semesterOrder >= 20001) {
+    const year = Math.floor(semesterOrder / 10);
+    const term = semesterOrder % 10;
+    return `Học kỳ ${term} - Năm học ${year}-${year + 1}`;
   }
-  const yearMatch = norm.match(/(\d{4})/);
-  return yearMatch ? Number(yearMatch[1]) * 10 : 1;
+  return 'Chưa phân học kỳ';
 }
 
-function isSemesterBanner(firstCell: string): boolean {
+export function parseSemesterHeader(firstCell: string): {
+  recognized: boolean;
+  semesterName: string;
+  semesterOrder: number;
+  isUnrecognizedSeparator: boolean;
+} {
   const norm = normalizeText(firstCell);
-  return /^hoc ky\s*\d+\s*[-–]\s*nam hoc/i.test(norm) || norm === 'bao luu';
+  if (!norm) {
+    return { recognized: false, semesterName: '', semesterOrder: 1, isUnrecognizedSeparator: false };
+  }
+  if (norm === 'bao luu' || norm.startsWith('bao luu')) {
+    return { recognized: true, semesterName: 'Bảo lưu', semesterOrder: 0, isUnrecognizedSeparator: false };
+  }
+
+  // Standard OU: "Học kỳ 1 - Năm học 2026-2027" / "Học kỳ 2 năm học 2026 - 2027"
+  const fullMatch = norm.match(/^hoc\s*ky\s*([123]|he)\s*(?:[-–/:]\s*)?(?:nam\s*hoc\s*)?(\d{4})\s*[-–/]\s*(\d{4})/);
+  if (fullMatch) {
+    const term = fullMatch[1] === 'he' ? 3 : Number(fullMatch[1]);
+    const startYear = Number(fullMatch[2]);
+    return {
+      recognized: true,
+      semesterName: formatCanonicalSemesterName(startYear * 10 + term),
+      semesterOrder: startYear * 10 + term,
+      isUnrecognizedSeparator: false,
+    };
+  }
+
+  // Compact / shorthand OU: "HK2 2026-2027", "HK 2 - 2026-2027", "HK3/2025-2026", "HK Hè 2025-2026"
+  const shortMatch = norm.match(/^(?:hk|ky)\s*([123]|he)\s*(?:[-–/:]\s*)?(?:nam\s*hoc\s*)?(\d{4})\s*[-–/]\s*(\d{4})/);
+  if (shortMatch) {
+    const term = shortMatch[1] === 'he' ? 3 : Number(shortMatch[1]);
+    const startYear = Number(shortMatch[2]);
+    return {
+      recognized: true,
+      semesterName: formatCanonicalSemesterName(startYear * 10 + term),
+      semesterOrder: startYear * 10 + term,
+      isUnrecognizedSeparator: false,
+    };
+  }
+
+  // 5-digit semester code e.g. "HK 20262" or "Học kỳ 20262"
+  const codeMatch = norm.match(/^(?:hoc\s*ky|hk|ky)\s*(20\d{2})([123])\b/);
+  if (codeMatch) {
+    const startYear = Number(codeMatch[1]);
+    const term = Number(codeMatch[2]);
+    return {
+      recognized: true,
+      semesterName: formatCanonicalSemesterName(startYear * 10 + term),
+      semesterOrder: startYear * 10 + term,
+      isUnrecognizedSeparator: false,
+    };
+  }
+
+  // Looks like a semester separator line we couldn't parse cleanly -> MUST break inheritance (G10)!
+  const looksLikeBanner =
+    !firstCell.startsWith('-') &&
+    /^(hoc\s*ky|hk\b|ky\s*\d|ky\s*he|nam\s*hoc|semester|term\b)/i.test(norm);
+  return {
+    recognized: false,
+    semesterName: firstCell,
+    semesterOrder: 1,
+    isUnrecognizedSeparator: looksLikeBanner,
+  };
 }
 
 function isNonCourseCode(code: string): boolean {
@@ -176,13 +241,114 @@ function normalizeLetterGrade(raw: string): LetterGrade {
   return (valid.includes(up as LetterGrade) ? up : '') as LetterGrade;
 }
 
+export function isGradeFinalized(g: Pick<GradeRecord, 'inProgress' | 'score10' | 'score4' | 'letterGrade' | 'isExempt'>): boolean {
+  if (g.isExempt) return true;
+  return !g.inProgress && (g.score4 !== null || g.score10 !== null || Boolean(g.letterGrade));
+}
+
+function gradesHaveIdenticalAcademicValues(a: GradeRecord, b: GradeRecord): boolean {
+  return (
+    a.semesterOrder === b.semesterOrder &&
+    a.courseCode.toUpperCase() === b.courseCode.toUpperCase() &&
+    a.groupCode.toUpperCase() === b.groupCode.toUpperCase() &&
+    a.courseName === b.courseName &&
+    a.credits === b.credits &&
+    a.processScore === b.processScore &&
+    a.examScore === b.examScore &&
+    a.score10 === b.score10 &&
+    a.score4 === b.score4 &&
+    a.letterGrade === b.letterGrade &&
+    a.isExempt === b.isExempt &&
+    a.isExcludedFromGpa === b.isExcludedFromGpa &&
+    a.inProgress === b.inProgress
+  );
+}
+
+export const UNRESOLVED_SEMESTER_ORDER = -1;
+
+/**
+ * Re-assigns unresolved semester rows (`semesterOrder === -1`) to a user-confirmed OU semester (G10).
+ */
+export function applyTranscriptSemesterOverride(
+  parsed: ParsedTranscriptResult,
+  targetSemesterOrder: number,
+  targetSemesterName?: string,
+): ParsedTranscriptResult {
+  const semName = targetSemesterName?.trim() || formatCanonicalSemesterName(targetSemesterOrder);
+  const updatedGrades = parsed.grades.map((g) => {
+    if (g.semesterOrder !== UNRESOLVED_SEMESTER_ORDER && g.semesterOrder !== 1) return g;
+    return {
+      ...g,
+      semesterName: semName,
+      semesterOrder: targetSemesterOrder,
+      id: deterministicTranscriptUuid(`grade|${targetSemesterOrder}|${g.courseCode}|${g.groupCode}`),
+    };
+  });
+
+  // Deduplicate if re-keying caused an overlap
+  const byId = new Map<string, GradeRecord>();
+  for (const g of updatedGrades) {
+    const prev = byId.get(g.id);
+    if (!prev || (!isGradeFinalized(prev) && isGradeFinalized(g))) {
+      byId.set(g.id, g);
+    }
+  }
+
+  const semMap = new Map<number, SemesterSummary>();
+  for (const s of parsed.semesters) {
+    if (s.semesterOrder === UNRESOLVED_SEMESTER_ORDER || s.semesterOrder === 1) {
+      semMap.set(targetSemesterOrder, {
+        ...s,
+        id: deterministicTranscriptUuid(`sem|${targetSemesterOrder}|${semName}`),
+        semesterOrder: targetSemesterOrder,
+        semesterName: semName,
+      });
+    } else {
+      semMap.set(s.semesterOrder, s);
+    }
+  }
+  if (!semMap.has(targetSemesterOrder)) {
+    semMap.set(targetSemesterOrder, {
+      id: deterministicTranscriptUuid(`sem|${targetSemesterOrder}|${semName}`),
+      semesterName: semName,
+      semesterOrder: targetSemesterOrder,
+      termGpa4: null,
+      termCredits: null,
+      cumGpa4: null,
+      cumCredits: null,
+      drlScore: null,
+      drlRank: '',
+      cumDrlScore: null,
+      academicRank: '',
+      updatedAt: new Date().toISOString(),
+      dirty: true,
+    });
+  }
+
+  return {
+    ...parsed,
+    grades: Array.from(byId.values()),
+    semesters: Array.from(semMap.values())
+      .filter((s) => s.semesterOrder > 0)
+      .sort((a, b) => a.semesterOrder - b.semesterOrder),
+    hasUnresolvedSemester: false,
+    unresolvedSemesterCount: 0,
+  };
+}
+
 /**
  * Pure parser for OU "Xem điểm -> Xuất Excel" (.xlsx) rows.
+ * - Recognizes standard & shorthand semester banners (`G10`), breaks inheritance on unknown banners, flags missing semester
+ * - Rejects out-of-range / malformed score & credit cells (`G09`)
+ * - Deduplicates identical rows and surfaces intra-file key conflicts (`G03`) before preview/save
  */
 export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult {
-  const grades: GradeRecord[] = [];
+  const gradeMap = new Map<string, { record: GradeRecord; rowNumber: number }>();
   const summaryMap = new Map<string, SemesterSummary>();
   const skippedRows: SkippedExcelRow[] = [];
+  const invalidRows: InvalidTranscriptRow[] = [];
+  const conflicts: TranscriptRowConflict[] = [];
+  let duplicateCount = 0;
 
   // Find column indices dynamically from header row
   let headerRowIdx = -1;
@@ -231,14 +397,15 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
   }
 
   let currentSemester = 'Chưa phân học kỳ';
-  let currentOrder = 1;
+  let currentOrder = UNRESOLVED_SEMESTER_ORDER;
   const nowIso = new Date().toISOString();
 
   const ensureSummary = (semName: string, semOrder: number): SemesterSummary => {
-    let existing = summaryMap.get(semName);
+    const key = semOrder > 0 ? String(semOrder) : semName;
+    let existing = summaryMap.get(key);
     if (!existing) {
       existing = {
-        id: deterministicUuid(`sem|${semOrder}|${semName}`),
+        id: deterministicTranscriptUuid(`sem|${semOrder}|${semName}`),
         semesterName: semName,
         semesterOrder: semOrder,
         termGpa4: null,
@@ -252,7 +419,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
         updatedAt: nowIso,
         dirty: true,
       };
-      summaryMap.set(semName, existing);
+      summaryMap.set(key, existing);
     }
     return existing;
   };
@@ -263,13 +430,22 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
 
     const firstCell = cellStr(row[0]);
     const secondCell = cellStr(row[1]);
+    const sttNum = cellNum(row[0]);
 
-    // 1. Semester banner row
-    if (isSemesterBanner(firstCell)) {
-      currentSemester = firstCell;
-      currentOrder = parseSemesterOrder(firstCell);
-      ensureSummary(currentSemester, currentOrder);
-      continue;
+    // 1. Semester banner row (including shorthand "HK2 2026-2027" and breaking inheritance on unrecognized separators)
+    if (sttNum === null && !firstCell.startsWith('-')) {
+      const semInfo = parseSemesterHeader(firstCell);
+      if (semInfo.recognized) {
+        currentSemester = semInfo.semesterName;
+        currentOrder = semInfo.semesterOrder;
+        if (currentOrder > 0) ensureSummary(currentSemester, currentOrder);
+        continue;
+      }
+      if (semInfo.isUnrecognizedSeparator) {
+        currentSemester = 'Chưa phân học kỳ';
+        currentOrder = UNRESOLVED_SEMESTER_ORDER;
+        continue;
+      }
     }
 
     // 2. Semester summary rows (individual key-value or merged line starting with "-")
@@ -277,7 +453,6 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
       const summary = ensureSummary(currentSemester, currentOrder);
       const normFirst = normalizeText(firstCell);
 
-      // Merged single-cell summary banner contains 2+ summary segments (e.g., "- Điểm TB...- Số tín chỉ...")
       const segmentMatches = normFirst.match(/-\s*(diem|so tin chi|xep loai|phan loai)/g);
       if ((segmentMatches?.length ?? 0) >= 2) {
         const grabNum = (pattern: RegExp) => {
@@ -285,17 +460,17 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           return m ? cellNum(m[1]) : null;
         };
         const tGpa = grabNum(/Điểm trung bình học kỳ hệ 4\s*:\s*([0-9.,]+)/i);
-        if (tGpa !== null) summary.termGpa4 = tGpa;
+        if (tGpa !== null && tGpa >= 0 && tGpa <= 4) summary.termGpa4 = tGpa;
         const tCr = grabNum(/Số tín chỉ đạt học kỳ\s*:\s*([0-9.,]+)/i);
-        if (tCr !== null) summary.termCredits = tCr;
+        if (tCr !== null && tCr >= 0) summary.termCredits = tCr;
         const drl = grabNum(/Điểm rèn luyện học kỳ\s*:\s*([0-9.,]+)/i);
-        if (drl !== null) summary.drlScore = drl;
+        if (drl !== null && drl >= 0 && drl <= 100) summary.drlScore = drl;
         const cGpa = grabNum(/Điểm trung bình tích lũy hệ 4\s*:\s*([0-9.,]+)/i);
-        if (cGpa !== null) summary.cumGpa4 = cGpa;
+        if (cGpa !== null && cGpa >= 0 && cGpa <= 4) summary.cumGpa4 = cGpa;
         const cCr = grabNum(/Số tín chỉ tích lũy\s*:\s*([0-9.,]+)/i);
-        if (cCr !== null) summary.cumCredits = cCr;
+        if (cCr !== null && cCr >= 0) summary.cumCredits = cCr;
         const cDrl = grabNum(/Điểm rèn luyện tích lũy\s*:\s*([0-9.,]+)/i);
-        if (cDrl !== null) summary.cumDrlScore = cDrl;
+        if (cDrl !== null && cDrl >= 0 && cDrl <= 100) summary.cumDrlScore = cDrl;
 
         const drlRankM = firstCell.match(/Xếp loại điểm rèn luyện\s*:\s*([^-]+)/i);
         if (drlRankM && drlRankM[1].trim()) summary.drlRank = drlRankM[1].normalize('NFC').trim();
@@ -304,21 +479,20 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
         continue;
       }
 
-      // Individual key-value summary line (label in col A, value in col B)
       const valNum = cellNum(row[1]);
-      if (normFirst.includes('diem trung binh hoc ky he 4') && valNum !== null) {
+      if (normFirst.includes('diem trung binh hoc ky he 4') && valNum !== null && valNum >= 0 && valNum <= 4) {
         summary.termGpa4 = valNum;
-      } else if (normFirst.includes('so tin chi dat hoc ky') && valNum !== null) {
+      } else if (normFirst.includes('so tin chi dat hoc ky') && valNum !== null && valNum >= 0) {
         summary.termCredits = valNum;
-      } else if (normFirst.includes('diem ren luyen hoc ky') && valNum !== null) {
+      } else if (normFirst.includes('diem ren luyen hoc ky') && valNum !== null && valNum >= 0 && valNum <= 100) {
         summary.drlScore = valNum;
       } else if (normFirst.includes('xep loai diem ren luyen') && secondCell) {
         summary.drlRank = secondCell;
-      } else if (normFirst.includes('diem trung binh tich luy he 4') && valNum !== null) {
+      } else if (normFirst.includes('diem trung binh tich luy he 4') && valNum !== null && valNum >= 0 && valNum <= 4) {
         summary.cumGpa4 = valNum;
-      } else if (normFirst.includes('so tin chi tich luy') && valNum !== null) {
+      } else if (normFirst.includes('so tin chi tich luy') && valNum !== null && valNum >= 0) {
         summary.cumCredits = valNum;
-      } else if (normFirst.includes('diem ren luyen tich luy') && valNum !== null) {
+      } else if (normFirst.includes('diem ren luyen tich luy') && valNum !== null && valNum >= 0 && valNum <= 100) {
         summary.cumDrlScore = valNum;
       } else if (normFirst.includes('phan loai diem trung binh') && secondCell) {
         summary.academicRank = secondCell;
@@ -327,15 +501,17 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
     }
 
     // 3. Course grade row (first cell is numeric STT)
-    const sttNum = cellNum(row[0]);
     const courseCode = cellStr(row[colCode]);
     const courseName = cellStr(row[colName]);
     if (sttNum === null || !courseCode) continue;
 
-    const credits = cellNum(row[colCredits]) ?? 0;
+    const rowNumber = i + 1;
+    const rawCreditsStr = cellStr(row[colCredits]);
+    const creditsParsed = cellNum(row[colCredits]);
+
     if (isNonCourseCode(courseCode)) {
       skippedRows.push({
-        rowNumber: i + 1,
+        rowNumber,
         courseCode,
         courseName,
         reason: 'Khoản thu / lịch xếp lớp (không phải môn học)',
@@ -343,18 +519,107 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
       continue;
     }
 
-    const groupCode = cellStr(row[colGroup]);
+    // Validate credits & score bounds (G09: reject out-of-range or malformed scores — never turn errors into 0!)
+    const rowValidationErrors: { column: string; value: string; reason: string }[] = [];
+
+    if (!isEmptyOrDash(rawCreditsStr) && (creditsParsed === null || creditsParsed < 0 || creditsParsed > 30)) {
+      rowValidationErrors.push({
+        column: 'Số tín chỉ',
+        value: rawCreditsStr,
+        reason: 'Số tín chỉ phải nằm trong khoảng 0–30',
+      });
+    }
+
+    const processRaw = cellStr(row[colProcess]);
+    const examRaw = cellStr(row[colExam]);
+    const score10Raw = cellStr(row[colScore10]);
+    const score4RawStr = cellStr(row[colScore4]);
+    const letterRawStr = cellStr(row[colLetter]);
+
     const processScore = cellNum(row[colProcess]);
     const examScore = cellNum(row[colExam]);
-    const score10Raw = cellStr(row[colScore10]);
     const score10 = cellNum(row[colScore10]);
     const score4Raw = cellNum(row[colScore4]);
-    const letterRaw = normalizeLetterGrade(cellStr(row[colLetter]));
+    const letterRaw = normalizeLetterGrade(letterRawStr);
 
     const isExempt =
       currentOrder === 0 ||
       letterRaw === 'M' ||
       score10Raw.toUpperCase() === 'M';
+
+    if (!isExempt) {
+      if (!isEmptyOrDash(processRaw) && processRaw.toUpperCase() !== 'M') {
+        if (processScore === null || processScore < 0 || processScore > 10) {
+          rowValidationErrors.push({
+            column: 'Điểm quá trình',
+            value: processRaw,
+            reason: 'Điểm quá trình phải nằm trong thang 0–10',
+          });
+        }
+      }
+      if (!isEmptyOrDash(examRaw) && examRaw.toUpperCase() !== 'M') {
+        if (examScore === null || examScore < 0 || examScore > 10) {
+          rowValidationErrors.push({
+            column: 'Điểm thi',
+            value: examRaw,
+            reason: 'Điểm thi phải nằm trong thang 0–10',
+          });
+        }
+      }
+      if (!isEmptyOrDash(score10Raw)) {
+        if (score10 === null || score10 < 0 || score10 > 10) {
+          rowValidationErrors.push({
+            column: 'Điểm TK (10)',
+            value: score10Raw,
+            reason: 'Điểm tổng kết hệ 10 phải nằm trong khoảng 0–10',
+          });
+        }
+      }
+      if (!isEmptyOrDash(score4RawStr)) {
+        if (score4Raw === null || score4Raw < 0 || score4Raw > 4) {
+          rowValidationErrors.push({
+            column: 'Điểm TK (4)',
+            value: score4RawStr,
+            reason: 'Điểm tổng kết hệ 4 phải nằm trong khoảng 0–4',
+          });
+        }
+      }
+      if (!isEmptyOrDash(letterRawStr) && !letterRaw) {
+        rowValidationErrors.push({
+          column: 'Điểm TK (C)',
+          value: letterRawStr,
+          reason: `Điểm chữ "${letterRawStr}" không thuộc thang chuẩn OU (A+..F, M)`,
+        });
+      }
+      // Detect severe scale contradiction (e.g., score10 = 9.0 -> 4.0/A, but score4 says 1.0)
+      if (score10 !== null && score4Raw !== null && score10 >= 0 && score10 <= 10 && score4Raw >= 0 && score4Raw <= 4) {
+        const expected = score10ToOuGrade(score10);
+        if (Math.abs(expected.score4 - score4Raw) > 0.6) {
+          rowValidationErrors.push({
+            column: 'Điểm TK (10) / (4)',
+            value: `${score10Raw} vs ${score4RawStr}`,
+            reason: `Mâu thuẫn điểm hệ 10 (${score10}) với hệ 4 (${score4Raw})`,
+          });
+        }
+      }
+    }
+
+    if (rowValidationErrors.length > 0) {
+      for (const err of rowValidationErrors) {
+        invalidRows.push({
+          rowNumber,
+          courseCode,
+          courseName,
+          column: err.column,
+          value: err.value,
+          reason: err.reason,
+        });
+      }
+      continue;
+    }
+
+    const credits = creditsParsed ?? 0;
+    const groupCode = cellStr(row[colGroup]);
 
     let score4 = score4Raw;
     let letterGrade: LetterGrade = letterRaw;
@@ -373,8 +638,9 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
       score4 === null &&
       !letterGrade;
 
-    grades.push({
-      id: deterministicUuid(`grade|${currentOrder}|${courseCode}|${groupCode}`),
+    const id = deterministicTranscriptUuid(`grade|${currentOrder}|${courseCode}|${groupCode}`);
+    const record: GradeRecord = {
+      id,
       semesterName: currentSemester,
       semesterOrder: currentOrder,
       courseCode,
@@ -392,14 +658,80 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
       updatedAt: nowIso,
       deletedAt: null,
       dirty: true,
-    });
+    };
+
+    // Deduplicate & detect intra-file conflicts (G03)
+    const prevEntry = gradeMap.get(id);
+    if (!prevEntry) {
+      gradeMap.set(id, { record, rowNumber });
+    } else if (gradesHaveIdenticalAcademicValues(prevEntry.record, record)) {
+      duplicateCount += 1;
+    } else {
+      const prevFin = isGradeFinalized(prevEntry.record);
+      const nextFin = isGradeFinalized(record);
+      let kept: GradeRecord;
+      let alternate: GradeRecord;
+      let requiresManualChoice = false;
+      let reason = '';
+
+      if (prevFin && !nextFin) {
+        kept = {
+          ...prevEntry.record,
+          processScore: prevEntry.record.processScore ?? record.processScore,
+          examScore: prevEntry.record.examScore ?? record.examScore,
+        };
+        alternate = record;
+        reason = 'Dòng trùng trong file có 1 dòng đã có điểm tổng kết và 1 dòng để trống — tạm giữ dòng có điểm';
+      } else if (!prevFin && nextFin) {
+        kept = {
+          ...record,
+          processScore: record.processScore ?? prevEntry.record.processScore,
+          examScore: record.examScore ?? prevEntry.record.examScore,
+        };
+        alternate = prevEntry.record;
+        reason = 'Dòng trùng trong file có 1 dòng trống và 1 dòng đã có điểm tổng kết — tạm giữ dòng có điểm';
+      } else {
+        kept = prevEntry.record;
+        alternate = record;
+        requiresManualChoice = true;
+        reason = 'Hai dòng trùng mã/kỳ/nhóm trong cùng file nhưng khác điểm số — cần đối chiếu trước khi lưu';
+      }
+
+      gradeMap.set(id, { record: kept, rowNumber: prevEntry.rowNumber });
+      conflicts.push({
+        key: id,
+        courseCode,
+        courseName: kept.courseName || alternate.courseName,
+        semesterName: kept.semesterName,
+        semesterOrder: kept.semesterOrder,
+        rowNumbers: [prevEntry.rowNumber, rowNumber],
+        kept,
+        alternate,
+        requiresManualChoice,
+        reason,
+      });
+    }
   }
+
+  const grades = Array.from(gradeMap.values()).map((e) => e.record);
+  const unresolvedSemesterCount = grades.filter(
+    (g) => g.semesterOrder === UNRESOLVED_SEMESTER_ORDER,
+  ).length;
 
   const semesters = Array.from(summaryMap.values())
     .filter((s) => s.semesterOrder > 0)
     .sort((a, b) => a.semesterOrder - b.semesterOrder);
 
-  return { grades, semesters, skippedRows };
+  return {
+    grades,
+    semesters,
+    skippedRows,
+    invalidRows,
+    duplicateCount,
+    conflicts,
+    hasUnresolvedSemester: unresolvedSemesterCount > 0,
+    unresolvedSemesterCount,
+  };
 }
 
 export async function parseOuTranscriptExcelFile(
@@ -408,6 +740,294 @@ export async function parseOuTranscriptExcelFile(
   const { readSheet } = await import('read-excel-file/browser');
   const rows = await readSheet(file);
   return parseOuTranscriptRows(rows as unknown[][]);
+}
+
+// ============================================================================
+// Transcript Safe Merge Planner (G01, G02, G03 — Single Source of Truth!)
+// ============================================================================
+
+export interface TranscriptScoreConflict {
+  id: string;
+  courseCode: string;
+  courseName: string;
+  semesterName: string;
+  semesterOrder: number;
+  existing: GradeRecord;
+  incoming: GradeRecord;
+  reason: string;
+}
+
+export interface TranscriptMergePlan {
+  mode: 'merge' | 'replace';
+  addedGrades: GradeRecord[];
+  updatedGrades: GradeRecord[];
+  keptGrades: GradeRecord[];
+  protectedFinalGrades: GradeRecord[];
+  scoreConflicts: TranscriptScoreConflict[];
+  removedGrades: GradeRecord[];
+  /** Only the grades that actually changed vs existing DB (avoids redundant dirty sync!) */
+  gradesToWrite: GradeRecord[];
+  /** Full post-merge active grades list (for exact preview GPA/credits!) */
+  mergedActiveGrades: GradeRecord[];
+  /** Only the summaries that actually changed vs existing DB */
+  summariesToWrite: SemesterSummary[];
+  /** Full post-merge semester summaries */
+  mergedSummaries: SemesterSummary[];
+  beforeStats: GpaAnalytics;
+  afterStats: GpaAnalytics;
+}
+
+export interface TranscriptMergeOptions {
+  mode?: 'merge' | 'replace';
+  /** IDs of score-conflict records that the user explicitly confirmed replacing (e.g., phúc khảo) */
+  acceptedScoreConflictIds?: Set<string>;
+  /** Intra-file conflict resolutions: key -> 'kept' | 'alternate' */
+  intraFileChoices?: Record<string, 'kept' | 'alternate'>;
+  nowIso?: string;
+}
+
+function mergeTwoSummaries(
+  existing: SemesterSummary | undefined,
+  incoming: SemesterSummary,
+  nowIso: string,
+): { merged: SemesterSummary; changed: boolean } {
+  if (!existing) {
+    return { merged: { ...incoming, updatedAt: nowIso, dirty: true }, changed: true };
+  }
+  const merged: SemesterSummary = {
+    ...existing,
+    semesterName: existing.semesterName || incoming.semesterName,
+    semesterOrder: existing.semesterOrder || incoming.semesterOrder,
+    termGpa4: incoming.termGpa4 ?? existing.termGpa4,
+    termCredits: incoming.termCredits ?? existing.termCredits,
+    cumGpa4: incoming.cumGpa4 ?? existing.cumGpa4,
+    cumCredits: incoming.cumCredits ?? existing.cumCredits,
+    drlScore: incoming.drlScore ?? existing.drlScore,
+    drlRank: incoming.drlRank || existing.drlRank,
+    cumDrlScore: incoming.cumDrlScore ?? existing.cumDrlScore,
+    academicRank: incoming.academicRank || existing.academicRank,
+  };
+  const changed =
+    merged.termGpa4 !== existing.termGpa4 ||
+    merged.termCredits !== existing.termCredits ||
+    merged.cumGpa4 !== existing.cumGpa4 ||
+    merged.cumCredits !== existing.cumCredits ||
+    merged.drlScore !== existing.drlScore ||
+    merged.drlRank !== existing.drlRank ||
+    merged.cumDrlScore !== existing.cumDrlScore ||
+    merged.academicRank !== existing.academicRank;
+
+  return {
+    merged: changed ? { ...merged, updatedAt: nowIso, dirty: true } : existing,
+    changed,
+  };
+}
+
+/**
+ * Computes an exact, deterministic merge plan between existing local transcript records
+ * and incoming parsed Excel rows.
+ * - Default `'merge'` NEVER deletes courses absent from the file (fixes G01 & K35).
+ * - Never overwrites a finalized official grade with blank/missing values (fixes G02).
+ * - Surfaces score changes on already-finalized courses as explicit conflicts (fúc khảo).
+ * - Never resurrects intentionally soft-deleted records unless explicitly opted in.
+ */
+export function planTranscriptMerge(
+  existingGrades: GradeRecord[],
+  existingSummaries: SemesterSummary[],
+  incoming: ParsedTranscriptResult,
+  options: TranscriptMergeOptions = {},
+): TranscriptMergePlan {
+  const mode = options.mode ?? 'merge';
+  const acceptedConflicts = options.acceptedScoreConflictIds ?? new Set<string>();
+  const intraFileChoices = options.intraFileChoices ?? {};
+  const nowIso = options.nowIso ?? new Date().toISOString();
+
+  // Apply any manual intra-file conflict overrides cleanly
+  const incomingGrades = incoming.grades.map((g) => {
+    const choice = intraFileChoices[g.id];
+    if (choice === 'alternate') {
+      const conflict = (incoming.conflicts ?? []).find((c) => c.key === g.id);
+      if (conflict) return conflict.alternate;
+    }
+    return g;
+  });
+
+  const existingById = new Map<string, GradeRecord>();
+  for (const g of existingGrades) existingById.set(g.id, g);
+
+  const incomingIds = new Set<string>();
+  const addedGrades: GradeRecord[] = [];
+  const updatedGrades: GradeRecord[] = [];
+  const keptGrades: GradeRecord[] = [];
+  const protectedFinalGrades: GradeRecord[] = [];
+  const scoreConflicts: TranscriptScoreConflict[] = [];
+  const gradesToWrite: GradeRecord[] = [];
+  const resultMap = new Map<string, GradeRecord>();
+
+  // Seed active existing records first
+  for (const g of existingGrades) {
+    if (!g.deletedAt) {
+      resultMap.set(g.id, g);
+    }
+  }
+
+  for (const inc of incomingGrades) {
+    incomingIds.add(inc.id);
+    const prev = existingById.get(inc.id);
+
+    // Preserve intentionally soft-deleted record (don't silently resurrect!)
+    if (prev && prev.deletedAt) {
+      continue;
+    }
+
+    if (!prev) {
+      const nextRec: GradeRecord = { ...inc, updatedAt: nowIso, deletedAt: null, dirty: true };
+      addedGrades.push(nextRec);
+      gradesToWrite.push(nextRec);
+      resultMap.set(nextRec.id, nextRec);
+      continue;
+    }
+
+    const prevFin = isGradeFinalized(prev);
+    const incFin = isGradeFinalized(inc);
+
+    // G02: Existing course already finalized, incoming row is blank -> PROTECT existing finalized score!
+    if (prevFin && !incFin) {
+      const enriched: GradeRecord = {
+        ...prev,
+        courseName: prev.courseName || inc.courseName,
+        processScore: prev.processScore ?? inc.processScore,
+        examScore: prev.examScore ?? inc.examScore,
+      };
+      const auxChanged =
+        enriched.processScore !== prev.processScore ||
+        enriched.examScore !== prev.examScore ||
+        enriched.courseName !== prev.courseName;
+      protectedFinalGrades.push(prev);
+      if (auxChanged) {
+        const nextRec = { ...enriched, updatedAt: nowIso, dirty: true };
+        updatedGrades.push(nextRec);
+        gradesToWrite.push(nextRec);
+        resultMap.set(nextRec.id, nextRec);
+      } else {
+        keptGrades.push(prev);
+      }
+      continue;
+    }
+
+    // Both finalized, check if scores differ (e.g., grade review / phúc khảo)
+    if (prevFin && incFin) {
+      const scoreDiffers =
+        prev.score10 !== inc.score10 ||
+        prev.score4 !== inc.score4 ||
+        prev.letterGrade !== inc.letterGrade ||
+        prev.isExempt !== inc.isExempt;
+
+      if (scoreDiffers && !acceptedConflicts.has(prev.id)) {
+        scoreConflicts.push({
+          id: prev.id,
+          courseCode: prev.courseCode,
+          courseName: prev.courseName,
+          semesterName: prev.semesterName,
+          semesterOrder: prev.semesterOrder,
+          existing: prev,
+          incoming: inc,
+          reason: `Điểm thay đổi từ ${prev.score4 ?? prev.letterGrade} sang ${inc.score4 ?? inc.letterGrade} — cần xác nhận trước khi ghi đè`,
+        });
+        keptGrades.push(prev);
+        continue;
+      }
+    }
+
+    // Field-level safe merge (preserve existing non-null QT/Exam scores when incoming omits them)
+    const candidate: GradeRecord = {
+      ...prev,
+      semesterName: inc.semesterName || prev.semesterName,
+      semesterOrder: inc.semesterOrder || prev.semesterOrder,
+      courseCode: inc.courseCode || prev.courseCode,
+      groupCode: inc.groupCode || prev.groupCode,
+      courseName: inc.courseName || prev.courseName,
+      credits: inc.credits > 0 ? inc.credits : prev.credits,
+      processScore: inc.processScore ?? prev.processScore,
+      examScore: inc.examScore ?? prev.examScore,
+      score10: inc.score10 ?? prev.score10,
+      score4: inc.score4 ?? prev.score4,
+      letterGrade: inc.letterGrade || prev.letterGrade,
+      isExempt: inc.isExempt,
+      isExcludedFromGpa: inc.isExcludedFromGpa,
+      inProgress: inc.inProgress,
+      deletedAt: null,
+    };
+
+    // If user explicitly confirmed a score conflict (even decreasing grade after phúc khảo), take incoming scores strictly
+    if (prevFin && incFin && acceptedConflicts.has(prev.id)) {
+      candidate.score10 = inc.score10;
+      candidate.score4 = inc.score4;
+      candidate.letterGrade = inc.letterGrade;
+      candidate.processScore = inc.processScore ?? prev.processScore;
+      candidate.examScore = inc.examScore ?? prev.examScore;
+    }
+
+    if (gradesHaveIdenticalAcademicValues(prev, candidate)) {
+      keptGrades.push(prev);
+    } else {
+      const nextRec: GradeRecord = { ...candidate, updatedAt: nowIso, dirty: true };
+      updatedGrades.push(nextRec);
+      gradesToWrite.push(nextRec);
+      resultMap.set(nextRec.id, nextRec);
+    }
+  }
+
+  // Handle records absent from the incoming file:
+  // - Default 'merge': ALWAYS KEEP (0 deletions!)
+  // - Explicit 'replace': mark removed for preview/confirmation
+  const removedGrades: GradeRecord[] = [];
+  for (const prev of existingGrades) {
+    if (prev.deletedAt || incomingIds.has(prev.id)) continue;
+    if (mode === 'replace') {
+      removedGrades.push(prev);
+      resultMap.delete(prev.id);
+    } else {
+      keptGrades.push(prev);
+    }
+  }
+
+  // Merge semester summaries without wiping existing DRL / GPA fields
+  const existingSemByOrder = new Map<number, SemesterSummary>();
+  for (const s of existingSummaries) existingSemByOrder.set(s.semesterOrder, s);
+
+  const mergedSemMap = new Map<number, SemesterSummary>(existingSemByOrder);
+  const summariesToWrite: SemesterSummary[] = [];
+  for (const incSem of incoming.semesters) {
+    const prevSem = existingSemByOrder.get(incSem.semesterOrder);
+    const { merged, changed } = mergeTwoSummaries(prevSem, incSem, nowIso);
+    mergedSemMap.set(merged.semesterOrder, merged);
+    if (changed) summariesToWrite.push(merged);
+  }
+
+  const mergedActiveGrades = Array.from(resultMap.values());
+  const mergedSummaries = Array.from(mergedSemMap.values()).sort(
+    (a, b) => a.semesterOrder - b.semesterOrder,
+  );
+
+  const beforeStats = computeGpaAnalytics(existingGrades, existingSummaries);
+  const afterStats = computeGpaAnalytics(mergedActiveGrades, mergedSummaries);
+
+  return {
+    mode,
+    addedGrades,
+    updatedGrades,
+    keptGrades,
+    protectedFinalGrades,
+    scoreConflicts,
+    removedGrades,
+    gradesToWrite,
+    mergedActiveGrades,
+    summariesToWrite,
+    mergedSummaries,
+    beforeStats,
+    afterStats,
+  };
 }
 
 // ============================================================================
@@ -425,11 +1045,22 @@ export interface SemesterTrendPoint {
   drlRank: string;
 }
 
+export interface InProgressSemesterBucket {
+  semesterOrder: number;
+  semesterName: string;
+  shortLabel: string;
+  credits: number;
+  count: number;
+}
+
 export interface GpaAnalytics {
-  gpa4: number;
-  gpa10: number;
+  gpa4: number | null;
+  gpa10: number | null;
+  hasGpa: boolean;
+  gradedCredits: number;
   accumulatedCredits: number;
   inProgressCredits: number;
+  inProgressBySemester: InProgressSemesterBucket[];
   exemptCredits: number;
   conditionCredits: number;
   academicRank: string;
@@ -440,7 +1071,7 @@ export interface GpaAnalytics {
   lowestGpaCourses: GradeRecord[];
 }
 
-function formatShortSemesterLabel(semesterOrder: number, fallback: string): string {
+export function formatShortSemesterLabel(semesterOrder: number, fallback: string): string {
   if (semesterOrder >= 20000) {
     const year = Math.floor(semesterOrder / 10);
     const term = semesterOrder % 10;
@@ -453,7 +1084,7 @@ function formatShortSemesterLabel(semesterOrder: number, fallback: string): stri
  * Deduplicates retaken courses by keeping the highest GPA score per courseCode
  * (matches OU credit system regulation).
  */
-function getEffectiveGpaGrades(
+export function getEffectiveGpaGrades(
   grades: GradeRecord[],
   overrides?: Record<string, number>,
 ): { grade: GradeRecord; effectiveScore4: number; effectiveScore10: number }[] {
@@ -475,9 +1106,10 @@ function getEffectiveGpaGrades(
       ? (OU_GRADE_SCALE.find((e) => e.score4 === eff4)?.min10 ?? eff4 * 2.5)
       : (g.score10 ?? eff4 * 2.5);
 
-    const existing = byCourse.get(g.courseCode);
+    const codeKey = g.courseCode.toUpperCase();
+    const existing = byCourse.get(codeKey);
     if (!existing || eff4 > existing.effectiveScore4) {
-      byCourse.set(g.courseCode, {
+      byCourse.set(codeKey, {
         grade: g,
         effectiveScore4: eff4,
         effectiveScore10: eff10,
@@ -497,7 +1129,7 @@ export function computeGpaAnalytics(
 
   let weighted4 = 0;
   let weighted10 = 0;
-  let totalCredits = 0;
+  let gradedCredits = 0;
 
   const letterCounts: Record<Exclude<LetterGrade, '' | 'M'>, number> = {
     'A+': 0,
@@ -516,23 +1148,44 @@ export function computeGpaAnalytics(
     // Failed courses (F / 0.0) don't count toward accumulated credits in OU, but affect GPA if unretaken
     weighted4 += item.effectiveScore4 * cr;
     weighted10 += item.effectiveScore10 * cr;
-    totalCredits += cr;
+    gradedCredits += cr;
     const lg = item.grade.letterGrade;
     if (lg && lg !== 'M' && lg in letterCounts) {
       letterCounts[lg as Exclude<LetterGrade, '' | 'M'>] += 1;
     }
   }
 
-  const gpa4 = totalCredits > 0 ? Math.round((weighted4 / totalCredits) * 100) / 100 : 0;
-  const gpa10 = totalCredits > 0 ? Math.round((weighted10 / totalCredits) * 100) / 100 : 0;
+  // G04: Return null GPA (not 0.00 / "Kém") when denominator (gradedCredits) is 0!
+  const hasGpa = gradedCredits > 0;
+  const gpa4 = hasGpa ? Math.round((weighted4 / gradedCredits) * 100) / 100 : null;
+  const gpa10 = hasGpa ? Math.round((weighted10 / gradedCredits) * 100) / 100 : null;
 
   const passedCredits = effective
     .filter((e) => e.effectiveScore4 > 0)
     .reduce((acc, e) => acc + e.grade.credits, 0);
 
-  const inProgressCredits = active
-    .filter((g) => g.inProgress && !g.isExcludedFromGpa)
-    .reduce((acc, g) => acc + g.credits, 0);
+  // G05: Track in-progress / ungraded credits broken down per semester (never lump two semesters together!)
+  const inProgressBucketMap = new Map<number, InProgressSemesterBucket>();
+  for (const g of active) {
+    if (!g.inProgress || g.isExcludedFromGpa) continue;
+    const existing = inProgressBucketMap.get(g.semesterOrder);
+    if (!existing) {
+      inProgressBucketMap.set(g.semesterOrder, {
+        semesterOrder: g.semesterOrder,
+        semesterName: g.semesterName,
+        shortLabel: formatShortSemesterLabel(g.semesterOrder, g.semesterName),
+        credits: g.credits,
+        count: 1,
+      });
+    } else {
+      existing.credits += g.credits;
+      existing.count += 1;
+    }
+  }
+  const inProgressBySemester = Array.from(inProgressBucketMap.values()).sort(
+    (a, b) => a.semesterOrder - b.semesterOrder,
+  );
+  const inProgressCredits = inProgressBySemester.reduce((acc, b) => acc + b.credits, 0);
 
   const exemptCredits = active
     .filter((g) => g.isExempt)
@@ -542,7 +1195,7 @@ export function computeGpaAnalytics(
     .filter((g) => g.isExcludedFromGpa && !g.isExempt && g.credits > 0)
     .reduce((acc, g) => acc + g.credits, 0);
 
-  // Build chronological semester trends
+  // Build chronological semester trends (G08: cumulative GPA uses SAME best-attempt rule up to each term!)
   const summaryByOrder = new Map(summaries.map((s) => [s.semesterOrder, s]));
   const orders = Array.from(
     new Set([
@@ -551,8 +1204,6 @@ export function computeGpaAnalytics(
     ]),
   ).sort((a, b) => a - b);
 
-  let runningWeighted4 = 0;
-  let runningCredits = 0;
   const semesterTrends: SemesterTrendPoint[] = [];
 
   for (const order of orders) {
@@ -561,7 +1212,10 @@ export function computeGpaAnalytics(
     );
     const semSummary = summaryByOrder.get(order);
     const semName =
-      semSummary?.semesterName || semGrades[0]?.semesterName || `HK ${order}`;
+      semSummary?.semesterName ||
+      semGrades[0]?.semesterName ||
+      active.find((g) => g.semesterOrder === order)?.semesterName ||
+      `HK ${order}`;
 
     const semCredits = semGrades.reduce((a, g) => a + g.credits, 0);
     const semWeighted4 = semGrades.reduce((a, g) => a + (g.score4 ?? 0) * g.credits, 0);
@@ -571,14 +1225,14 @@ export function computeGpaAnalytics(
       termGpa4 = Math.round((semWeighted4 / semCredits) * 100) / 100;
     }
 
-    if (semCredits > 0) {
-      runningWeighted4 += semWeighted4;
-      runningCredits += semCredits;
-    }
+    // Compute cumulative GPA strictly from courses up to `order` using unified retake deduplication (G08)
+    const historyUpToOrder = active.filter((g) => g.semesterOrder > 0 && g.semesterOrder <= order);
+    const effUpToOrder = getEffectiveGpaGrades(historyUpToOrder);
+    const cumCr = effUpToOrder.reduce((acc, e) => acc + e.grade.credits, 0);
+    const cumW4 = effUpToOrder.reduce((acc, e) => acc + e.effectiveScore4 * e.grade.credits, 0);
+    const computedCumGpa4 = cumCr > 0 ? Math.round((cumW4 / cumCr) * 100) / 100 : null;
 
-    const cumGpa4 =
-      semSummary?.cumGpa4 ??
-      (runningCredits > 0 ? Math.round((runningWeighted4 / runningCredits) * 100) / 100 : null);
+    const cumGpa4 = semSummary?.cumGpa4 ?? computedCumGpa4;
 
     semesterTrends.push({
       semesterName: semName,
@@ -607,8 +1261,11 @@ export function computeGpaAnalytics(
   return {
     gpa4,
     gpa10,
+    hasGpa,
+    gradedCredits,
     accumulatedCredits: passedCredits,
     inProgressCredits,
+    inProgressBySemester,
     exemptCredits,
     conditionCredits,
     academicRank: classifyAcademicGpa4(gpa4),
@@ -627,9 +1284,9 @@ export interface ExtraSimulatedCourse {
 }
 
 export interface SimulationResult {
-  baseGpa4: number;
-  simulatedGpa4: number;
-  delta: number;
+  baseGpa4: number | null;
+  simulatedGpa4: number | null;
+  delta: number | null;
   baseCredits: number;
   simulatedCredits: number;
   baseRank: string;
@@ -649,7 +1306,7 @@ export function simulateGpa(
   const baseCredits = baseEff.reduce((a, e) => a + e.grade.credits, 0);
   const baseWeighted = baseEff.reduce((a, e) => a + e.effectiveScore4 * e.grade.credits, 0);
   const baseGpa4 =
-    baseCredits > 0 ? Math.round((baseWeighted / baseCredits) * 100) / 100 : 0;
+    baseCredits > 0 ? Math.round((baseWeighted / baseCredits) * 100) / 100 : null;
 
   let simCredits = 0;
   let simWeighted = 0;
@@ -670,12 +1327,17 @@ export function simulateGpa(
   }
 
   const simulatedGpa4 =
-    simCredits > 0 ? Math.round((simWeighted / simCredits) * 100) / 100 : 0;
+    simCredits > 0 ? Math.round((simWeighted / simCredits) * 100) / 100 : null;
+
+  const delta =
+    baseGpa4 !== null && simulatedGpa4 !== null
+      ? Math.round((simulatedGpa4 - baseGpa4) * 100) / 100
+      : null;
 
   return {
     baseGpa4,
     simulatedGpa4,
-    delta: Math.round((simulatedGpa4 - baseGpa4) * 100) / 100,
+    delta,
     baseCredits,
     simulatedCredits: simCredits,
     baseRank: classifyAcademicGpa4(baseGpa4),
@@ -693,7 +1355,7 @@ export interface RetakeRecommendation {
 }
 
 export interface GoalPlanResult {
-  currentGpa4: number;
+  currentGpa4: number | null;
   currentCredits: number;
   remainingCredits: number;
   requiredAvgGpa4: number | null;
@@ -712,7 +1374,7 @@ export function planGpaGoal(
   const currentCredits = eff.reduce((a, e) => a + e.grade.credits, 0);
   const currentWeighted = eff.reduce((a, e) => a + e.effectiveScore4 * e.grade.credits, 0);
   const currentGpa4 =
-    currentCredits > 0 ? Math.round((currentWeighted / currentCredits) * 100) / 100 : 0;
+    currentCredits > 0 ? Math.round((currentWeighted / currentCredits) * 100) / 100 : null;
 
   const remainingCredits = Math.max(0, totalProgramCredits - currentCredits);
 
@@ -720,7 +1382,7 @@ export function planGpaGoal(
   let status: GoalPlanResult['status'] = 'comfortable';
 
   if (remainingCredits === 0) {
-    status = currentGpa4 >= targetGpa4 ? 'achieved' : 'needs_retake';
+    status = currentGpa4 !== null && currentGpa4 >= targetGpa4 ? 'achieved' : 'needs_retake';
   } else {
     const neededPoints = targetGpa4 * totalProgramCredits - currentWeighted;
     requiredAvgGpa4 = Math.round((neededPoints / remainingCredits) * 100) / 100;
@@ -760,5 +1422,132 @@ export function planGpaGoal(
     requiredAvgGpa4,
     status,
     retakeRecommendations,
+  };
+}
+
+// ============================================================================
+// Simulator Course Reconciliation (G06 & G07 — Never Double-Count or Keep Ghosts)
+// ============================================================================
+
+export interface SimCourseEditLike {
+  credits?: number;
+  processWeight?: number;
+  processScore?: string;
+  finalScore?: string;
+  customWeightOpen?: boolean;
+}
+
+export interface CustomSimCourseLike {
+  id: string;
+  courseCode: string;
+  courseName: string;
+  credits: number;
+  processWeight: number;
+  processScore: string;
+  finalScore: string;
+  customWeightOpen?: boolean;
+  semesterOrder?: number;
+  semesterKey?: string;
+  groupCode?: string;
+  source?: 'tkb' | 'manual';
+}
+
+/**
+ * Reconciles temporary TKB/custom simulator courses against real transcript grades:
+ * - G06: When a TKB-imported custom course now appears as an `inProgress` transcript grade
+ *   in the same semester, migrates any typed scores into `simCourseEdits[grade.id]` and removes the duplicate.
+ * - G07: When a matching course is finalized (`!inProgress && score4 !== null`), removes the
+ *   stale temporary prediction from `customCourses` and clears finalized edits from `simCourseEdits`
+ *   so official GPA is never inflated by old predictions!
+ */
+export function reconcileSimulatorCourses<
+  TCustom extends CustomSimCourseLike,
+  TEdit extends SimCourseEditLike,
+>(
+  customCourses: TCustom[],
+  simCourseEdits: Record<string, TEdit>,
+  activeGrades: GradeRecord[],
+): {
+  customCourses: TCustom[];
+  simCourseEdits: Record<string, TEdit>;
+  changed: boolean;
+} {
+  const active = activeGrades.filter((g) => !g.deletedAt && !g.isExcludedFromGpa);
+  const nextEdits: Record<string, TEdit> = { ...simCourseEdits };
+  const nextCustom: TCustom[] = [];
+  let changed = false;
+
+  // Clean up simCourseEdits for grades that are now finalized (G07)
+  for (const g of active) {
+    if (!g.inProgress && isGradeFinalized(g) && Object.prototype.hasOwnProperty.call(nextEdits, g.id)) {
+      delete nextEdits[g.id];
+      changed = true;
+    }
+  }
+
+  for (const custom of customCourses) {
+    const normCode = custom.courseCode.trim().toUpperCase();
+    if (!normCode) {
+      nextCustom.push(custom);
+      continue;
+    }
+
+    const customOrder =
+      custom.semesterOrder ??
+      (custom.semesterKey && /^\d{5}$/.test(custom.semesterKey)
+        ? Number(custom.semesterKey)
+        : undefined);
+
+    const sameCodeGrades = active.filter(
+      (g) => g.courseCode.trim().toUpperCase() === normCode,
+    );
+
+    // Match strictly by semesterOrder when known; for legacy stored custom courses without semesterOrder,
+    // prefer inProgress grade or latest finalized grade of the same courseCode (unless custom explicitly belongs to another future semester).
+    const matchingGrades =
+      customOrder !== undefined
+        ? sameCodeGrades.filter((g) => g.semesterOrder === customOrder)
+        : sameCodeGrades;
+
+    if (matchingGrades.length === 0) {
+      nextCustom.push(custom);
+      continue;
+    }
+
+    const inProgMatch = matchingGrades.find((g) => g.inProgress);
+    if (inProgMatch) {
+      // G06: Migrate typed prediction onto the official in-progress transcript row & drop duplicate!
+      const prevEdit = nextEdits[inProgMatch.id];
+      const hasUserInput = Boolean(
+        custom.processScore.trim() || custom.finalScore.trim(),
+      );
+      if (hasUserInput && (!prevEdit || (!prevEdit.processScore && !prevEdit.finalScore))) {
+        nextEdits[inProgMatch.id] = {
+          ...(prevEdit ?? {}),
+          credits: custom.credits,
+          processWeight: custom.processWeight,
+          processScore: custom.processScore,
+          finalScore: custom.finalScore,
+          customWeightOpen: custom.customWeightOpen,
+        } as TEdit;
+      }
+      changed = true;
+      continue;
+    }
+
+    const finalizedMatch = matchingGrades.find((g) => isGradeFinalized(g));
+    if (finalizedMatch) {
+      // G07: Course has been officially finalized -> drop obsolete temporary prediction!
+      changed = true;
+      continue;
+    }
+
+    nextCustom.push(custom);
+  }
+
+  return {
+    customCourses: nextCustom,
+    simCourseEdits: nextEdits,
+    changed,
   };
 }

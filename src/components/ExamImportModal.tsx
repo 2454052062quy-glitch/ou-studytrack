@@ -1,7 +1,8 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   CalendarClock,
   CheckCircle2,
   FileSpreadsheet,
@@ -10,19 +11,37 @@ import {
   X,
 } from 'lucide-react';
 import {
+  detectRescheduledExamMatches,
   parseOuExamExcelFile,
+  toggleExamAmbiguousDate,
   type ExamRecord,
   type ParsedExamResult,
 } from '../lib/ouExamParser';
 
+export interface ConfirmExamOptions {
+  /** Maps incoming rescheduled exam.id -> old exam.id to replace (E03) */
+  replaceExamIds?: Record<string, string>;
+}
+
 interface ExamImportModalProps {
   open: boolean;
-  onConfirmExams: (exams: ExamRecord[], createReminderTasks: boolean) => Promise<void> | void;
+  existingExams?: ExamRecord[];
+  onConfirmExams: (
+    exams: ExamRecord[],
+    createReminderTasks: boolean,
+    options?: ConfirmExamOptions,
+  ) => Promise<void> | void;
   onClose: () => void;
+}
+
+function formatYmdVN(ymd: string): string {
+  const [y, m, d] = ymd.split('-');
+  return d && m && y ? `${d}/${m}/${y}` : ymd;
 }
 
 export function ExamImportModal({
   open,
+  existingExams = [],
   onConfirmExams,
   onClose,
 }: ExamImportModalProps) {
@@ -33,6 +52,11 @@ export function ExamImportModal({
   const [createTasks, setCreateTasks] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // E03: Per-rescheduled-match decision ('reschedule' replaces old exam & updates task; 'add_new' keeps both)
+  const [rescheduleChoice, setRescheduleChoice] = useState<
+    Record<string, 'reschedule' | 'add_new'>
+  >({});
+
   // Manual form state
   const [mCode, setMCode] = useState('');
   const [mName, setMName] = useState('');
@@ -42,16 +66,35 @@ export function ExamImportModal({
   const [mRoom, setMRoom] = useState('');
   const [mNote, setMNote] = useState('');
 
+  const parseReqRef = useRef(0);
+
+  const examMatches = useMemo(() => {
+    if (!preview || preview.exams.length === 0) return [];
+    return detectRescheduledExamMatches(existingExams, preview.exams);
+  }, [existingExams, preview]);
+
+  const rescheduledMatches = useMemo(
+    () => examMatches.filter((m) => m.kind === 'rescheduled_date'),
+    [examMatches],
+  );
+  const roomUpdateMatches = useMemo(
+    () => examMatches.filter((m) => m.kind === 'same_slot_update'),
+    [examMatches],
+  );
+
   if (!open) return null;
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
+    const reqId = ++parseReqRef.current;
     setError(null);
     setFileName(file.name);
+    setRescheduleChoice({});
     try {
       const parsed = await parseOuExamExcelFile(file);
+      if (reqId !== parseReqRef.current) return;
       if (parsed.exams.length === 0) {
         setError(
           parsed.warnings[0] ||
@@ -62,6 +105,7 @@ export function ExamImportModal({
         setPreview(parsed);
       }
     } catch (err) {
+      if (reqId !== parseReqRef.current) return;
       setError(err instanceof Error ? err.message : 'Không đọc được file Excel.');
       setPreview(null);
     } finally {
@@ -69,11 +113,29 @@ export function ExamImportModal({
     }
   };
 
+  // E01: Let user toggle ambiguous Excel date cells (DD/MM <-> MM/DD) directly in preview
+  const handleToggleAmbiguousDate = (examId: string) => {
+    setPreview((prev) => {
+      if (!prev) return prev;
+      const nextExams = prev.exams
+        .map((ex) => (ex.id === examId ? toggleExamAmbiguousDate(ex) : ex))
+        .sort((a, b) => a.startAt.localeCompare(b.startAt));
+      return { ...prev, exams: nextExams };
+    });
+  };
+
   const handleConfirmExcel = async () => {
-    if (!preview || preview.exams.length === 0) return;
+    if (!preview || preview.exams.length === 0 || saving) return;
     setSaving(true);
     try {
-      await onConfirmExams(preview.exams, createTasks);
+      const replaceExamIds: Record<string, string> = {};
+      for (const m of rescheduledMatches) {
+        const choice = rescheduleChoice[m.incoming.id] ?? 'reschedule';
+        if (choice === 'reschedule') {
+          replaceExamIds[m.incoming.id] = m.existing.id;
+        }
+      }
+      await onConfirmExams(preview.exams, createTasks, { replaceExamIds });
       onClose();
     } finally {
       setSaving(false);
@@ -82,7 +144,7 @@ export function ExamImportModal({
 
   const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!mName.trim() || !mDate) return;
+    if (!mName.trim() || !mDate || saving) return;
     setSaving(true);
     try {
       const code = mCode.trim().toUpperCase() || 'EXAM';
@@ -126,6 +188,7 @@ export function ExamImportModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại nhập lịch thi"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -170,12 +233,12 @@ export function ExamImportModal({
                 <p className="text-slate-400 leading-relaxed">
                   Vào <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
                   <strong>Xem lịch thi</strong> → bấm <strong>Xuất Excel</strong> rồi chọn file{' '}
-                  <code className="text-slate-200">.xlsx</code> ở bên dưới. OUMate tự xử lý lỗi đảo ngày/tháng Excel của trường!
+                  <code className="text-slate-200">.xlsx</code> ở bên dưới. Nếu file chứa ô ngày Excel có thể đọc theo 2 cách (ngày/tháng), bạn có thể kiểm tra và đổi nhanh ngay ở bước xem trước.
                 </p>
               </div>
 
-              <label className="relative flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border-2 border-dashed border-slate-700 hover:border-rose-500/60 bg-slate-950/60 cursor-pointer transition">
-                <Upload className="w-7 h-7 text-rose-400" />
+              <label className="relative flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-700 hover:border-rose-500/60 bg-slate-950/60 cursor-pointer transition">
+                <Upload className="w-6 h-6 text-rose-400" />
                 <div className="text-sm font-medium text-slate-200 text-center">
                   {fileName ?? 'Nhấn để chọn file Excel Lịch thi (.xlsx)'}
                 </div>
@@ -197,35 +260,142 @@ export function ExamImportModal({
                 </div>
               )}
 
+              {/* E02: Room / location update notice */}
+              {roomUpdateMatches.length > 0 && (
+                <div className="p-3 rounded-xl bg-sky-500/12 border border-sky-500/30 text-xs text-sky-200 space-y-1">
+                  <div className="font-semibold text-sky-300">
+                    Cập nhật thông tin cho {roomUpdateMatches.length} lịch thi đã lưu:
+                  </div>
+                  {roomUpdateMatches.map((m) => (
+                    <div key={m.incoming.id} className="text-[11px] text-sky-200/90">
+                      <strong>{m.incoming.courseCode}</strong> ({formatYmdVN(m.incoming.examDate)}): Phòng{' '}
+                      <span className="line-through opacity-70">{m.existing.room || '—'}</span> →{' '}
+                      <strong className="text-white">{m.incoming.room || '—'}</strong> (sẽ tự cập nhật cả việc nhắc).
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* E03: Rescheduled exam date confirmation */}
+              {rescheduledMatches.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2">
+                  <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Phát hiện {rescheduledMatches.length} môn thi đổi ngày/giờ so với lịch đang lưu
+                  </div>
+                  {rescheduledMatches.map((m) => {
+                    const choice = rescheduleChoice[m.incoming.id] ?? 'reschedule';
+                    return (
+                      <div
+                        key={m.incoming.id}
+                        className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5"
+                      >
+                        <div className="font-semibold text-white">
+                          {m.incoming.courseCode} • {m.incoming.courseName}
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          Lịch cũ: <strong>{formatYmdVN(m.existing.examDate)} {m.existing.startTime}</strong> ({m.existing.room || '—'}) → Mới:{' '}
+                          <strong className="text-amber-300">
+                            {formatYmdVN(m.incoming.examDate)} {m.incoming.startTime}
+                          </strong>{' '}
+                          ({m.incoming.room || '—'})
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                          <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-800 bg-slate-900/70 cursor-pointer">
+                            <input
+                              type="radio"
+                              name={`resched-${m.incoming.id}`}
+                              checked={choice === 'reschedule'}
+                              onChange={() =>
+                                setRescheduleChoice((prev) => ({
+                                  ...prev,
+                                  [m.incoming.id]: 'reschedule',
+                                }))
+                              }
+                              className="mt-0.5 accent-amber-500"
+                            />
+                            <span className="text-[11px] text-slate-200">
+                              <strong className="text-emerald-300">Dời lịch thi</strong> (cập nhật sang ngày mới &amp; đổi việc nhắc)
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-2 p-2 rounded-lg border border-slate-800 bg-slate-900/70 cursor-pointer">
+                            <input
+                              type="radio"
+                              name={`resched-${m.incoming.id}`}
+                              checked={choice === 'add_new'}
+                              onChange={() =>
+                                setRescheduleChoice((prev) => ({
+                                  ...prev,
+                                  [m.incoming.id]: 'add_new',
+                                }))
+                              }
+                              className="mt-0.5 accent-amber-500"
+                            />
+                            <span className="text-[11px] text-slate-300">
+                              <strong>Thêm đợt thi riêng</strong> (giữ cả 2 ngày thi)
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {preview && preview.exams.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
                     <CheckCircle2 className="w-4 h-4" />
-                    Đã đọc chính xác {preview.exams.length} môn thi:
+                    Đã đọc {preview.exams.length} môn thi:
                   </div>
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                     {preview.exams.map((ex) => {
-                      const [y, m, d] = ex.examDate.split('-');
+                      const altDate =
+                        ex.isAmbiguousExcelDate && ex.rawExcelDateYmd && ex.altSwappedDateYmd
+                          ? ex.examDate === ex.rawExcelDateYmd
+                            ? ex.altSwappedDateYmd
+                            : ex.rawExcelDateYmd
+                          : null;
                       return (
                         <div
                           key={ex.id}
-                          className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                          className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs"
                         >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-white truncate">
-                              {ex.courseName}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">
+                                {ex.courseName}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                <span className="font-mono text-rose-300">{ex.courseCode}</span> • Phòng{' '}
+                                <strong className="text-slate-200">{ex.room || '—'}</strong>
+                              </div>
                             </div>
-                            <div className="text-[11px] text-slate-400">
-                              <span className="font-mono text-rose-300">{ex.courseCode}</span> • Phòng{' '}
-                              <strong className="text-slate-200">{ex.room || '—'}</strong>
+                            <div className="text-right font-mono shrink-0">
+                              <div className="font-bold text-rose-300">
+                                {formatYmdVN(ex.examDate)}
+                              </div>
+                              <div className="text-[11px] text-slate-400">{ex.startTime}</div>
                             </div>
                           </div>
-                          <div className="text-right font-mono shrink-0">
-                            <div className="font-bold text-rose-300">
-                              {d}/{m}/{y}
+
+                          {/* E01: Show raw vs swapped date side-by-side for ambiguous Excel Date cells */}
+                          {altDate && (
+                            <div className="pt-1.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
+                              <span>
+                                Ô ngày Excel gốc: <strong>{formatYmdVN(ex.rawExcelDateYmd!)}</strong> · Đảo ngày/tháng:{' '}
+                                <strong>{formatYmdVN(ex.altSwappedDateYmd!)}</strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAmbiguousDate(ex.id)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold cursor-pointer"
+                              >
+                                <ArrowLeftRight className="w-3 h-3" />
+                                Đổi sang {formatYmdVN(altDate)}
+                              </button>
                             </div>
-                            <div className="text-[11px] text-slate-400">{ex.startTime}</div>
-                          </div>
+                          )}
                         </div>
                       );
                     })}
@@ -241,7 +411,7 @@ export function ExamImportModal({
                   className="mt-0.5 rounded accent-rose-600"
                 />
                 <span>
-                  Tự động tạo lịch nhắc Push trên App (nhắc trước 7 ngày, 3 ngày, 24h &amp; 2h, hiện màu đỏ dịu trên Deadlines)
+                  Tự động tạo / cập nhật lịch nhắc Push trên App (nhắc trước 7 ngày, 3 ngày, 24h &amp; 2h, hiện màu đỏ dịu trên Deadlines)
                 </span>
               </label>
             </>

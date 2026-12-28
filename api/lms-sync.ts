@@ -205,6 +205,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const icsText = await response.text();
+    // C03 & X07: Reject HTML login pages / non-iCalendar bodies without deleting existing LMS deadlines!
+    if (!/BEGIN:VCALENDAR/i.test(icsText)) {
+      const looksHtml = /<!doctype\s+html|<html[\s>]/i.test(icsText);
+      return res.status(502).json({
+        ok: false,
+        error: looksHtml
+          ? 'Link LMS trả về trang đăng nhập/HTML (có thể token đã hết hạn). Các deadline cũ vẫn được bảo toàn — hãy lấy lại link Xuất lịch (.ics) mới.'
+          : 'Nội dung trả về từ URL không phải định dạng lịch iCalendar (thiếu BEGIN:VCALENDAR).',
+      });
+    }
     const events = parseMoodleIcs(icsText);
 
     const { data: existingRows, error: fetchErr } = await admin
@@ -246,7 +256,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         if (!error) created += 1;
       } else if (prev.due_at !== ev.dueAt || prev.title !== ev.summary) {
-        // Preserve user's status & progress!
+        // X05: Preserve user's status & progress; reset sent_reminders when deadline actually moved!
+        const dueChanged = prev.due_at !== ev.dueAt;
         const { error } = await admin
           .from('tasks')
           .update({
@@ -255,6 +266,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             course_code: ev.courseCode,
             due_at: ev.dueAt,
             source_url: ev.url ?? null,
+            ...(dueChanged ? { sent_reminders: [] } : {}),
             updated_at: nowIso,
           })
           .eq('id', prev.id);

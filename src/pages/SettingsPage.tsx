@@ -60,8 +60,18 @@ import { saveLmsIcsUrl, triggerImmediateLmsSync } from '../lib/syncEngine';
 import {
   evaluateLmsLinkHealth,
   loadLmsUrlUpdatedAt,
+  loadLmsVerifyState,
   subscribeLmsUrlUpdatedAt,
+  subscribeLmsVerifyState,
+  type LmsVerifyState,
 } from '../lib/lmsLinkHealth';
+import {
+  getActiveProfileOwner,
+  handleProfileLogoutCleanup,
+  inspectWorkspaceData,
+  prepareWorkspaceForLogin,
+  type WorkspaceSummary,
+} from '../lib/profileIsolation';
 import { forceRefreshPwaApp } from '../lib/pwaUpdate';
 import {
   canPromptNativeInstall,
@@ -94,6 +104,7 @@ interface SettingsPageProps {
   tasks: TaskItem[];
   sessions: ClassSession[];
   syncLogs: SyncLogItem[];
+  dirtyCount?: number;
   weatherInsight: CampusWeatherInsight | null;
   initialAuthMode?: SettingsAuthMode;
   authModeTrigger?: number;
@@ -137,6 +148,7 @@ export function SettingsPage({
   tasks,
   sessions,
   syncLogs,
+  dirtyCount = 0,
   weatherInsight,
   initialAuthMode,
   authModeTrigger,
@@ -155,6 +167,14 @@ export function SettingsPage({
   const [password, setPassword] = useState('');
   const [authStatus, setAuthStatus] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  // C02 & X02: Logout confirmation & Guest-to-Account workspace decision
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [logoutKeepLocal, setLogoutKeepLocal] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
+  const [pendingGuestMerge, setPendingGuestMerge] = useState<{
+    userId: string;
+    summary: WorkspaceSummary;
+  } | null>(null);
 
   const [pushStatus, setPushStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
@@ -189,6 +209,9 @@ export function SettingsPage({
 
   const [lmsUrlInput, setLmsUrlInput] = useState(settings.lmsIcsUrl ?? '');
   const [lmsUrlUpdatedAt, setLmsUrlUpdatedAt] = useState(() => loadLmsUrlUpdatedAt());
+  const [lmsVerifyState, setLmsVerifyState] = useState<LmsVerifyState | null>(() =>
+    loadLmsVerifyState(),
+  );
   const [showLmsUrl, setShowLmsUrl] = useState(false);
   const [lmsUrlSaving, setLmsUrlSaving] = useState(false);
   const [lmsUrlMsg, setLmsUrlMsg] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -382,6 +405,7 @@ export function SettingsPage({
   }, [settings.lmsIcsUrl]);
 
   useEffect(() => subscribeLmsUrlUpdatedAt((next) => setLmsUrlUpdatedAt(next)), []);
+  useEffect(() => subscribeLmsVerifyState((next) => setLmsVerifyState(next)), []);
 
   const lmsHealth = useMemo(
     () =>
@@ -389,8 +413,10 @@ export function SettingsPage({
         lmsIcsUrl: settings.lmsIcsUrl,
         lmsUrlUpdatedAt,
         semesterKey: settings.semesterKey,
+        verifyState: lmsVerifyState,
+        requireVerification: true,
       }),
-    [settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey],
+    [settings.lmsIcsUrl, lmsUrlUpdatedAt, settings.semesterKey, lmsVerifyState],
   );
 
   const [customHours, setCustomHours] = useState<CustomScheduleHours>(
@@ -485,6 +511,32 @@ export function SettingsPage({
 
   const iosNeedsInstall = isIosNeedsInstallForPush();
 
+  const completePostLoginWorkspace = async (
+    nextUserId: string,
+    guestPolicy: 'merge_guest' | 'separate_guest',
+  ) => {
+    await prepareWorkspaceForLogin(nextUserId, guestPolicy);
+    setPendingGuestMerge(null);
+    await onAuthChanged();
+    await onSyncNow();
+  };
+
+  const handleAfterAuthSuccess = async (nextUserId: string, statusMsg: string) => {
+    const owner = getActiveProfileOwner();
+    const summary = await inspectWorkspaceData();
+    if (owner === 'guest' && summary.hasAnyData) {
+      // Prompt user explicitly before merging Guest local data into their account (Section 7)
+      setPendingGuestMerge({ userId: nextUserId, summary });
+      setAuthStatus(
+        'Đăng nhập thành công! Vui lòng chọn xử lý dữ liệu Khách đang có trên máy này bên dưới.',
+      );
+      await onAuthChanged();
+      return;
+    }
+    setAuthStatus(statusMsg);
+    await completePostLoginWorkspace(nextUserId, 'separate_guest');
+  };
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabase) return;
@@ -502,11 +554,12 @@ export function SettingsPage({
         });
         if (error) {
           setAuthStatus(`Tạo tài khoản thất bại: ${formatSupabaseAuthError(error.message)}`);
-        } else if (data.session) {
-          setAuthStatus('Đã tạo tài khoản & đăng nhập thành công! Dữ liệu của bạn được tách biệt hoàn toàn theo tài khoản riêng.');
+        } else if (data.session && data.user) {
           setPassword('');
-          await onAuthChanged();
-          await onSyncNow();
+          await handleAfterAuthSuccess(
+            data.user.id,
+            'Đã tạo tài khoản & đăng nhập thành công! Dữ liệu của bạn được tách biệt hoàn toàn theo tài khoản riêng.',
+          );
         } else {
           setAuthStatus(
             'Đã gửi email xác nhận đăng ký! Hãy kiểm tra hộp thư (hoặc Spam) rồi bấm link xác nhận để đăng nhập.',
@@ -516,27 +569,43 @@ export function SettingsPage({
         return;
       }
 
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
       if (error) {
         setAuthStatus(`Đăng nhập thất bại: ${formatSupabaseAuthError(error.message)}`);
-      } else {
-        setAuthStatus('Đăng nhập thành công! Đang đồng bộ dữ liệu...');
+      } else if (data.user) {
         setPassword('');
-        await onAuthChanged();
-        await onSyncNow();
+        await handleAfterAuthSuccess(
+          data.user.id,
+          'Đăng nhập thành công! Đang đồng bộ dữ liệu...',
+        );
       }
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleLogout = async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-    await onAuthChanged();
+  const handleLogout = async (syncFirst = false) => {
+    if (!supabase || logoutBusy) return;
+    setLogoutBusy(true);
+    try {
+      if (syncFirst && navigator.onLine) {
+        await onSyncNow();
+      }
+      const prevUserId = user?.id ?? null;
+      await supabase.auth.signOut();
+      await handleProfileLogoutCleanup(prevUserId, {
+        keepLocalData: logoutKeepLocal,
+      });
+      setLogoutConfirmOpen(false);
+      setLogoutKeepLocal(false);
+      setPendingGuestMerge(null);
+      await onAuthChanged();
+    } finally {
+      setLogoutBusy(false);
+    }
   };
 
   const handleEnablePush = async () => {
@@ -720,7 +789,13 @@ export function SettingsPage({
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5 truncate">
                 {user
-                  ? `${user.email}${settings.lmsIcsUrl ? ' • Đã gắn link LMS' : ''}`
+                  ? `${user.email}${
+                      settings.lmsIcsUrl
+                        ? lmsHealth.status === 'ok'
+                          ? ' • Đã xác minh LMS'
+                          : ' • Đã lưu link LMS (chưa xác minh)'
+                        : ''
+                    }`
                   : 'Đăng nhập để đồng bộ Máy tính ↔ Điện thoại & quét lịch LMS'}
               </p>
             </div>
@@ -757,13 +832,121 @@ export function SettingsPage({
                   </div>
                   <button
                     type="button"
-                    onClick={handleLogout}
+                    onClick={() => setLogoutConfirmOpen((v) => !v)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 hover:text-rose-300 border border-slate-700 cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     Đăng xuất
                   </button>
                 </div>
+
+                {/* C02: Shared-device safe Logout confirmation */}
+                {logoutConfirmOpen && (
+                  <div className="p-3.5 rounded-xl bg-slate-950 border border-amber-500/35 text-xs text-slate-200 space-y-2.5">
+                    <div className="font-semibold text-amber-300">
+                      Xác nhận đăng xuất &amp; bảo vệ dữ liệu trên máy này
+                    </div>
+                    <p className="text-[11.5px] text-slate-300 leading-relaxed">
+                      Mặc định khi đăng xuất, OUMate sẽ chuyển về vùng Khách trống để người dùng sau không thấy điểm số, TKB hay lịch thi của bạn.
+                      {dirtyCount > 0 && (
+                        <>
+                          {' '}
+                          <strong className="text-amber-300">
+                            Hiện còn {dirtyCount} thay đổi chưa đồng bộ lên Cloud
+                          </strong>{' '}
+                          (nếu không đồng bộ ngay, hệ thống sẽ cất riêng an toàn cho lần đăng nhập lại của bạn).
+                        </>
+                      )}
+                    </p>
+                    <label className="flex items-start gap-2 text-[11px] text-slate-400 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={logoutKeepLocal}
+                        onChange={(e) => setLogoutKeepLocal(e.target.checked)}
+                        className="mt-0.5 accent-sky-500"
+                      />
+                      <span>
+                        Giữ dữ liệu cục bộ lại trên máy cá nhân này (không khuyến nghị cho máy dùng chung)
+                      </span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {dirtyCount > 0 && navigator.onLine && (
+                        <button
+                          type="button"
+                          disabled={logoutBusy}
+                          onClick={() => void handleLogout(true)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          {logoutBusy ? 'Đang xử lý...' : 'Đồng bộ rồi đăng xuất'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={logoutBusy}
+                        onClick={() => void handleLogout(false)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-50 cursor-pointer"
+                      >
+                        {logoutBusy
+                          ? 'Đang đăng xuất...'
+                          : logoutKeepLocal
+                            ? 'Đăng xuất (giữ dữ liệu)'
+                            : 'Đăng xuất & dọn vùng Khách'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={logoutBusy}
+                        onClick={() => {
+                          setLogoutConfirmOpen(false);
+                          setLogoutKeepLocal(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* X02 / Section 7: Guest-to-Account explicit data merge/separate choice */}
+                {pendingGuestMerge && (
+                  <div className="p-3.5 rounded-xl bg-sky-500/12 border border-sky-500/35 text-xs text-sky-200 space-y-2.5">
+                    <div className="font-semibold text-sky-300">
+                      Phát hiện dữ liệu Khách trên máy này trước khi đăng nhập
+                    </div>
+                    <p className="text-[11.5px] text-slate-300 leading-relaxed">
+                      Hiện có {pendingGuestMerge.summary.activeGrades} môn điểm,{' '}
+                      {pendingGuestMerge.summary.activeSessions} buổi TKB,{' '}
+                      {pendingGuestMerge.summary.activeTasks} việc và{' '}
+                      {pendingGuestMerge.summary.exams} lịch thi ở chế độ Khách. Bạn muốn làm gì?
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void completePostLoginWorkspace(
+                            pendingGuestMerge.userId,
+                            'merge_guest',
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                      >
+                        Gộp dữ liệu Khách vào tài khoản &amp; đồng bộ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void completePostLoginWorkspace(
+                            pendingGuestMerge.userId,
+                            'separate_guest',
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
+                      >
+                        Giữ riêng dữ liệu Khách &amp; chỉ tải từ Cloud
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* LMS .ics URL Manager (works for future semesters without touching Vercel or Apps Script!) */}
                 <form
@@ -807,9 +990,14 @@ export function SettingsPage({
                   {settings.lmsIcsUrl?.trim() && (
                     <div
                       className={`text-[11.5px] p-2.5 rounded-lg border leading-relaxed ${
-                        lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+                        lmsHealth.status === 'invalid_url' ||
+                        lmsHealth.status === 'verify_error' ||
+                        lmsHealth.status === 'expired' ||
+                        lmsHealth.status === 'semester_mismatch'
                           ? 'bg-rose-500/10 border-rose-500/35 text-rose-300'
-                          : lmsHealth.status === 'expiring' || lmsHealth.status === 'short_preset'
+                          : lmsHealth.status === 'unverified' ||
+                              lmsHealth.status === 'expiring' ||
+                              lmsHealth.status === 'short_preset'
                             ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
                             : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
                       }`}

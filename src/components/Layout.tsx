@@ -53,6 +53,7 @@ interface LayoutProps {
   onOpenGuide: () => void;
   onOpenFeedback: () => void;
   onSyncNow: () => void;
+  topBanner?: ReactNode;
   children: ReactNode;
 }
 
@@ -91,6 +92,7 @@ export function Layout({
   onOpenGuide,
   onOpenFeedback,
   onSyncNow,
+  topBanner,
   children,
 }: LayoutProps) {
   const [canInstallApp, setCanInstallApp] = useState(() => canPromptNativeInstall());
@@ -383,23 +385,23 @@ export function Layout({
             : undefined
         }
       >
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="px-2.5 sm:px-3.5 py-2 flex items-center justify-between gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => onChangeTab('dashboard')}
             aria-label="Về trang Tổng quan OUMate"
-            className="flex items-center gap-2.5 text-left rounded-xl p-1 -m-1 active:scale-95 transition cursor-pointer min-w-0"
+            className="flex items-center gap-2 text-left rounded-xl p-0.5 -m-0.5 active:scale-95 transition cursor-pointer shrink-0"
           >
-            <div className="relative w-9 h-9 shrink-0">
+            <div className="relative w-8 h-8 sm:w-9 sm:h-9 shrink-0">
               <OumateLogo className="w-full h-full block" />
               <SeasonalLogoBadge theme={seasonalTheme ?? null} />
             </div>
-            <div className="flex flex-col justify-center min-w-0">
-              <h1 className="font-extrabold text-base tracking-tight text-white leading-none truncate">
+            <div className="flex flex-col justify-center">
+              <h1 className="font-extrabold text-[15px] sm:text-base tracking-tight text-white leading-none whitespace-nowrap">
                 OUMate
               </h1>
               <span
-                className={`mt-1 inline-flex items-center gap-1 text-[11px] font-medium leading-none truncate ${
+                className={`mt-1 inline-flex items-center gap-1 text-[10.5px] sm:text-[11px] font-medium leading-none whitespace-nowrap ${
                   syncError && isOnline
                     ? 'text-rose-400'
                     : isOnline
@@ -408,7 +410,7 @@ export function Layout({
                 }`}
               >
                 {isOnline ? <Wifi className="w-3 h-3 shrink-0" /> : <CloudOff className="w-3 h-3 shrink-0" />}
-                <span className="truncate">
+                <span>
                   {syncError && isOnline ? 'Lỗi sync' : isOnline ? 'Online' : 'Offline'}
                   {dirtyCount > 0 ? ` (${dirtyCount})` : ''}
                 </span>
@@ -416,23 +418,23 @@ export function Layout({
             </div>
           </button>
 
-          <div className="flex items-center gap-1 sm:gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {canInstallApp && (
               <button
                 type="button"
                 onClick={handleQuickInstall}
                 aria-label="Cài đặt ứng dụng OUMate"
-                className="inline-flex items-center gap-1 px-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
+                className="min-w-[36px] min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold active:scale-95 transition cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Cài</span>
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden min-[400px]:inline">Cài</span>
               </button>
             )}
             <button
               type="button"
               onClick={onOpenNotifications}
               aria-label="Mở Trung tâm Thông báo"
-              className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
+              className="relative min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 cursor-pointer"
             >
               <Bell className="w-4 h-4 text-sky-400" />
               {unreadNotifCount > 0 && (
@@ -447,7 +449,7 @@ export function Layout({
                 onClick={onSyncNow}
                 disabled={isSyncing || !isOnline}
                 aria-label="Đồng bộ Cloud"
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
+                className="min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 text-slate-300 active:scale-95 disabled:opacity-40 cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
               </button>
@@ -456,17 +458,18 @@ export function Layout({
                 type="button"
                 onClick={() => onOpenAuth('login')}
                 aria-label="Đăng nhập tài khoản OUMate"
-                className="min-h-[42px] inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0"
+                title="Đăng nhập tài khoản OUMate"
+                className="min-w-[38px] min-h-[38px] sm:min-h-[42px] inline-flex items-center justify-center gap-1 px-2 min-[380px]:px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
-                <span>Đăng nhập</span>
+                <span className="hidden min-[380px]:inline">Đăng nhập</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => onChangeTab('settings')}
               aria-label="Cài đặt"
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border active:scale-95 cursor-pointer ${
+              className={`min-w-[38px] min-h-[38px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl border active:scale-95 cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
                   : 'bg-slate-900 border-slate-800 text-slate-300'
@@ -480,7 +483,8 @@ export function Layout({
 
       {/* Main Content (min-w-0 prevents wide tables from stretching flex layout on 1024px Mac; NO z-index so modals never trap!) */}
       <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8 flex flex-col">
-        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-7">
+          {topBanner && <div className="mb-3 space-y-2">{topBanner}</div>}
           {children}
           <footer className="md:hidden mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
             Ứng dụng được phát triển bởi{' '}

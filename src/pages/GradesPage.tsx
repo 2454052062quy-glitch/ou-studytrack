@@ -26,12 +26,22 @@ import {
   calculateOuWeightedScore,
   classifyAcademicGpa4,
   computeGpaAnalytics,
+  formatShortSemesterLabel,
   OU_GRADE_SCALE,
   planGpaGoal,
+  reconcileSimulatorCourses,
   requiredFinalScoreForTarget,
   simulateGpa,
   type ExtraSimulatedCourse,
 } from '../lib/ouTranscriptParser';
+import {
+  loadPersistedSimState,
+  savePersistedSimState,
+  type CustomSimCourse,
+  type SimCourseEdit,
+} from '../lib/gradeSimStorage';
+import type { ExamRecord } from '../lib/ouExamParser';
+import { toLocalDateKey } from '../lib/dateUtils';
 
 export type GradesSubTab = 'overview' | 'stats' | 'simulator' | 'goal';
 
@@ -39,37 +49,13 @@ interface GradesPageProps {
   grades: GradeRecord[];
   summaries: SemesterSummary[];
   sessions?: ClassSession[];
+  exams?: ExamRecord[];
+  now?: Date;
   semesterKey?: string;
   initialSubTab?: GradesSubTab;
   subTabTrigger?: number;
   onOpenImport: () => void;
 }
-
-interface SimCourseEdit {
-  credits?: number;
-  processWeight?: number;
-  processScore?: string;
-  finalScore?: string;
-  customWeightOpen?: boolean;
-}
-
-interface CustomSimCourse {
-  id: string;
-  courseCode: string;
-  courseName: string;
-  credits: number;
-  processWeight: number;
-  processScore: string;
-  finalScore: string;
-  customWeightOpen?: boolean;
-}
-
-interface PersistedSimState {
-  courseEdits: Record<string, SimCourseEdit>;
-  customCourses: CustomSimCourse[];
-}
-
-const SIM_STORAGE_KEY = 'ou-track-grade-sim-v1';
 
 const WEIGHT_PRESETS = [
   { label: '50-50', qt: 50 },
@@ -108,20 +94,6 @@ function sanitizeDecimalInput(raw: string): string {
   return `${parts[0]}.${parts.slice(1).join('').slice(0, 2)}`;
 }
 
-function loadPersistedSimState(): PersistedSimState {
-  try {
-    const raw = localStorage.getItem(SIM_STORAGE_KEY);
-    if (!raw) return { courseEdits: {}, customCourses: [] };
-    const parsed = JSON.parse(raw) as Partial<PersistedSimState>;
-    return {
-      courseEdits: parsed.courseEdits && typeof parsed.courseEdits === 'object' ? parsed.courseEdits : {},
-      customCourses: Array.isArray(parsed.customCourses) ? parsed.customCourses : [],
-    };
-  } catch {
-    return { courseEdits: {}, customCourses: [] };
-  }
-}
-
 const SIM_GRADE_CHOICES = [
   { label: 'A / A+ (4.0)', score4: 4.0 },
   { label: 'B+ (3.5)', score4: 3.5 },
@@ -150,12 +122,15 @@ export function GradesPage({
   grades,
   summaries,
   sessions = [],
+  exams = [],
+  now = new Date(),
   semesterKey = '',
   initialSubTab,
   subTabTrigger,
   onOpenImport,
 }: GradesPageProps) {
   const [subTab, setSubTab] = useState<GradesSubTab>(initialSubTab ?? 'overview');
+  const [simSemesterFilter, setSimSemesterFilter] = useState<string>('all');
 
   useEffect(() => {
     if (initialSubTab) {
@@ -177,22 +152,33 @@ export function GradesPage({
   const [totalProgramCredits, setTotalProgramCredits] = useState<number>(125);
   const [totalCreditsInput, setTotalCreditsInput] = useState<string>('125');
 
-  useEffect(() => {
-    try {
-      const payload: PersistedSimState = {
-        courseEdits: simCourseEdits,
-        customCourses: customSimCourses,
-      };
-      localStorage.setItem(SIM_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [simCourseEdits, customSimCourses]);
-
   const activeGrades = useMemo(
     () => grades.filter((g) => !g.deletedAt),
     [grades],
   );
+
+  // G06 & G07: Reconcile custom/TKB simulator courses against real transcript grades immediately
+  const reconciledSim = useMemo(
+    () => reconcileSimulatorCourses(customSimCourses, simCourseEdits, activeGrades),
+    [customSimCourses, simCourseEdits, activeGrades],
+  );
+
+  const effectiveSimCourseEdits = reconciledSim.simCourseEdits;
+  const effectiveCustomSimCourses = reconciledSim.customCourses;
+
+  useEffect(() => {
+    if (reconciledSim.changed) {
+      setCustomSimCourses(reconciledSim.customCourses);
+      setSimCourseEdits(reconciledSim.simCourseEdits);
+    }
+  }, [reconciledSim]);
+
+  useEffect(() => {
+    savePersistedSimState({
+      courseEdits: effectiveSimCourseEdits,
+      customCourses: effectiveCustomSimCourses,
+    });
+  }, [effectiveSimCourseEdits, effectiveCustomSimCourses]);
 
   const analytics = useMemo(
     () => computeGpaAnalytics(activeGrades, summaries),
@@ -203,6 +189,67 @@ export function GradesPage({
     () => activeGrades.filter((g) => g.inProgress && !g.isExcludedFromGpa),
     [activeGrades],
   );
+
+  // G05: Build distinct semester filter options for the simulator
+  const simSemesterTabs = useMemo(() => {
+    const map = new Map<string, { key: string; order: number; label: string; count: number }>();
+    for (const c of inProgressCourses) {
+      const key = c.semesterOrder > 0 ? String(c.semesterOrder) : c.semesterName;
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else {
+        map.set(key, {
+          key,
+          order: c.semesterOrder,
+          label: formatShortSemesterLabel(c.semesterOrder, c.semesterName),
+          count: 1,
+        });
+      }
+    }
+    for (const c of effectiveCustomSimCourses) {
+      const order =
+        c.semesterOrder ??
+        (c.semesterKey && /^\d{5}$/.test(c.semesterKey) ? Number(c.semesterKey) : 0);
+      const key = order > 0 ? String(order) : 'manual';
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else {
+        map.set(key, {
+          key,
+          order,
+          label: order > 0 ? formatShortSemesterLabel(order, `HK ${order}`) : 'Tự thêm',
+          count: 1,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.order - a.order);
+  }, [inProgressCourses, effectiveCustomSimCourses]);
+
+  const activeSimFilter = useMemo(() => {
+    if (simSemesterFilter === 'all') return 'all';
+    return simSemesterTabs.some((t) => t.key === simSemesterFilter)
+      ? simSemesterFilter
+      : 'all';
+  }, [simSemesterFilter, simSemesterTabs]);
+
+  const filteredInProgressCourses = useMemo(() => {
+    if (activeSimFilter === 'all') return inProgressCourses;
+    return inProgressCourses.filter((c) => {
+      const key = c.semesterOrder > 0 ? String(c.semesterOrder) : c.semesterName;
+      return key === activeSimFilter;
+    });
+  }, [inProgressCourses, activeSimFilter]);
+
+  const filteredCustomSimCourses = useMemo(() => {
+    if (activeSimFilter === 'all') return effectiveCustomSimCourses;
+    return effectiveCustomSimCourses.filter((c) => {
+      const order =
+        c.semesterOrder ??
+        (c.semesterKey && /^\d{5}$/.test(c.semesterKey) ? Number(c.semesterKey) : 0);
+      const key = order > 0 ? String(order) : 'manual';
+      return key === activeSimFilter;
+    });
+  }, [effectiveCustomSimCourses, activeSimFilter]);
 
   // Build unified simulated overrides + extra custom courses + live predicted term GPA
   const simComputation = useMemo(() => {
@@ -215,8 +262,8 @@ export function GradesPage({
     let termWeighted10 = 0;
     let activeSimCount = Object.keys(retakeOverrides).length;
 
-    for (const c of inProgressCourses) {
-      const edit = simCourseEdits[c.id];
+    for (const c of filteredInProgressCourses) {
+      const edit = effectiveSimCourseEdits[c.id];
       const credits = edit?.credits ?? c.credits;
       const weightQt = edit?.processWeight ?? inferDefaultProcessWeight(c.courseCode);
       const qtVal = parseScoreInput(edit?.processScore ?? (c.processScore !== null ? String(c.processScore) : ''));
@@ -233,7 +280,7 @@ export function GradesPage({
       }
     }
 
-    for (const custom of customSimCourses) {
+    for (const custom of filteredCustomSimCourses) {
       const qtVal = parseScoreInput(custom.processScore);
       const thiVal = parseScoreInput(custom.finalScore);
       if (qtVal !== null && thiVal !== null && custom.credits > 0) {
@@ -264,7 +311,13 @@ export function GradesPage({
       termRank: termGpa4 !== null ? classifyAcademicGpa4(termGpa4) : null,
       activeSimCount,
     };
-  }, [activeGrades, inProgressCourses, retakeOverrides, simCourseEdits, customSimCourses]);
+  }, [
+    activeGrades,
+    filteredInProgressCourses,
+    filteredCustomSimCourses,
+    retakeOverrides,
+    effectiveSimCourseEdits,
+  ]);
 
   const simulation = simComputation.simulation;
 
@@ -273,28 +326,105 @@ export function GradesPage({
     [activeGrades, targetGpa, totalProgramCredits],
   );
 
-  // Courses from current TKB not already present in inProgressCourses or customSimCourses
+  // Courses from TKB not already present in transcript grades or customSimCourses for that same semester (G06)
   const missingTkbCourses = useMemo(() => {
-    const existingCodes = new Set<string>([
-      ...inProgressCourses.map((c) => c.courseCode.toUpperCase()),
-      ...customSimCourses.map((c) => c.courseCode.toUpperCase()),
-    ]);
+    const existingKeys = new Set<string>();
+    const existingAnySemCodes = new Set<string>();
+    for (const c of activeGrades) {
+      if (c.isExcludedFromGpa) continue;
+      const code = c.courseCode.toUpperCase();
+      existingKeys.add(`${c.semesterOrder}|${code}`);
+      if (c.inProgress) existingAnySemCodes.add(code);
+    }
+    for (const c of effectiveCustomSimCourses) {
+      const code = c.courseCode.toUpperCase();
+      const ord =
+        c.semesterOrder ??
+        (c.semesterKey && /^\d{5}$/.test(c.semesterKey) ? Number(c.semesterKey) : 0);
+      if (ord > 0) existingKeys.add(`${ord}|${code}`);
+      else existingAnySemCodes.add(code);
+    }
+
     const activeSessions = sessions.filter(
       (s) => !s.deletedAt && (!semesterKey || s.semesterKey === semesterKey),
     );
-    const map = new Map<string, { courseCode: string; courseName: string; credits: number }>();
+    const map = new Map<
+      string,
+      {
+        courseCode: string;
+        courseName: string;
+        credits: number;
+        semesterKey: string;
+        semesterOrder?: number;
+        groupCode: string;
+      }
+    >();
     for (const s of activeSessions) {
       const code = (s.courseCode || '').toUpperCase();
-      if (!code || existingCodes.has(code) || map.has(code)) continue;
+      const sem = (s.semesterKey || semesterKey || '').trim();
+      const semOrder = /^\d{5}$/.test(sem) ? Number(sem) : undefined;
+      const key = `${semOrder ?? 0}|${code}`;
+      if (!code || existingKeys.has(key) || map.has(key)) continue;
+      if (!semOrder && existingAnySemCodes.has(code)) continue;
       if (/^(DEDU|PEDU|_|TEST)/.test(code)) continue;
-      map.set(code, {
+      map.set(key, {
         courseCode: s.courseCode,
         courseName: s.courseName,
         credits: s.credits > 0 ? s.credits : 3,
+        semesterKey: sem,
+        semesterOrder: semOrder,
+        groupCode: s.groupCode || '',
       });
     }
     return Array.from(map.values()).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-  }, [sessions, semesterKey, inProgressCourses, customSimCourses]);
+  }, [sessions, semesterKey, activeGrades, effectiveCustomSimCourses]);
+
+  // Determine honest in-progress status per course (G05 & Section 3.2: never claim "Chờ công bố điểm" without exam evidence!)
+  const resolveInProgressStatusLabel = useMemo(() => {
+    const todayKey = toLocalDateKey(now);
+    const nowMs = now.getTime();
+    const activeSemOrder = /^\d{5}$/.test(semesterKey) ? Number(semesterKey) : 0;
+
+    // Index non-deleted sessions by (semesterOrder|code) and by code
+    const sessionsByKey = new Map<string, ClassSession[]>();
+    for (const s of sessions) {
+      if (s.deletedAt) continue;
+      const code = s.courseCode.toUpperCase();
+      const key = `${s.semesterKey}|${code}`;
+      const list = sessionsByKey.get(key) ?? [];
+      list.push(s);
+      sessionsByKey.set(key, list);
+    }
+
+    // Index past exams by courseCode
+    const pastExamCodes = new Set<string>();
+    for (const ex of exams) {
+      const exMs = Date.parse(ex.startAt);
+      if (!Number.isNaN(exMs) && exMs < nowMs) {
+        pastExamCodes.add(ex.courseCode.toUpperCase());
+      }
+    }
+
+    return (g: GradeRecord): string => {
+      const code = g.courseCode.toUpperCase();
+      const matchedSessions = sessionsByKey.get(`${g.semesterOrder}|${code}`) ?? [];
+      if (pastExamCodes.has(code)) {
+        return 'Chờ công bố điểm';
+      }
+      if (matchedSessions.length > 0) {
+        const dates = matchedSessions.map((s) => s.date).sort();
+        const firstDate = dates[0];
+        const lastDate = dates[dates.length - 1];
+        if (firstDate > todayKey) return 'Đã đăng ký kỳ tới';
+        if (lastDate >= todayKey) return 'Đang học';
+        return 'Chưa có điểm';
+      }
+      if (activeSemOrder > 0 && g.semesterOrder > activeSemOrder) {
+        return 'Đã đăng ký kỳ tới';
+      }
+      return 'Chưa có điểm';
+    };
+  }, [sessions, exams, now, semesterKey]);
 
   const groupedSemesters = useMemo(() => {
     const map = new Map<
@@ -361,7 +491,8 @@ export function GradesPage({
   };
 
   const handleAddCustomCourse = () => {
-    const idx = customSimCourses.length + inProgressCourses.length + 1;
+    const idx = effectiveCustomSimCourses.length + inProgressCourses.length + 1;
+    const filterOrder = /^\d{5}$/.test(activeSimFilter) ? Number(activeSimFilter) : undefined;
     setCustomSimCourses((prev) => [
       ...prev,
       {
@@ -372,6 +503,9 @@ export function GradesPage({
         processWeight: 50,
         processScore: '',
         finalScore: '',
+        semesterOrder: filterOrder,
+        semesterKey: filterOrder ? String(filterOrder) : undefined,
+        source: 'manual',
       },
     ]);
   };
@@ -381,13 +515,17 @@ export function GradesPage({
     setCustomSimCourses((prev) => [
       ...prev,
       ...missingTkbCourses.map((c) => ({
-        id: `tkb-${c.courseCode}-${Date.now()}`,
+        id: `tkb-${c.semesterKey || '0'}-${c.courseCode}-${Date.now()}`,
         courseCode: c.courseCode,
         courseName: c.courseName,
         credits: c.credits,
         processWeight: inferDefaultProcessWeight(c.courseCode),
         processScore: '',
         finalScore: '',
+        semesterKey: c.semesterKey,
+        semesterOrder: c.semesterOrder,
+        groupCode: c.groupCode,
+        source: 'tkb' as const,
       })),
     ]);
   };
@@ -404,8 +542,8 @@ export function GradesPage({
 
   const hasAnySimInput =
     Object.keys(retakeOverrides).length > 0 ||
-    Object.keys(simCourseEdits).length > 0 ||
-    customSimCourses.length > 0;
+    Object.keys(effectiveSimCourseEdits).length > 0 ||
+    effectiveCustomSimCourses.length > 0;
 
   const trendPoints = analytics.semesterTrends.filter((t) => t.termGpa4 !== null);
   const maxLetterCount = Math.max(
@@ -474,17 +612,35 @@ export function GradesPage({
                 <span>GPA tích lũy (Hệ 4)</span>
                 <GraduationCap className="w-4 h-4 text-emerald-400" />
               </div>
-              <div className="flex items-baseline gap-2 mt-1.5">
-                <span className="text-2xl font-bold text-emerald-400">
-                  {analytics.gpa4.toFixed(2)}
-                </span>
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">
-                  {analytics.academicRank}
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Hệ 10: <strong className="text-slate-300">{analytics.gpa10.toFixed(2)}</strong>
-              </div>
+              {analytics.hasGpa && analytics.gpa4 !== null ? (
+                <>
+                  <div className="flex items-baseline gap-2 mt-1.5">
+                    <span className="text-2xl font-bold text-emerald-400">
+                      {analytics.gpa4.toFixed(2)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">
+                      {analytics.academicRank}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Hệ 10:{' '}
+                    <strong className="text-slate-300">
+                      {analytics.gpa10 !== null ? analytics.gpa10.toFixed(2) : '—'}
+                    </strong>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
+                    <span className="text-lg sm:text-xl font-bold text-slate-200">
+                      Chưa có GPA
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Chưa có môn nào có điểm tổng kết
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
@@ -496,10 +652,14 @@ export function GradesPage({
                 {analytics.accumulatedCredits}
                 <span className="text-sm font-normal text-slate-500"> / {totalProgramCredits}</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                {analytics.inProgressCredits > 0
-                  ? `+${analytics.inProgressCredits} TC đang học kỳ này`
-                  : 'Đã đồng bộ chuẩn OU'}
+              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                {analytics.inProgressBySemester.length === 1
+                  ? `+${analytics.inProgressBySemester[0].credits} TC chưa có điểm (${analytics.inProgressBySemester[0].shortLabel})`
+                  : analytics.inProgressBySemester.length > 1
+                    ? analytics.inProgressBySemester
+                        .map((b) => `${b.shortLabel}: ${b.credits} TC`)
+                        .join(' • ')
+                    : 'Không còn môn chờ điểm'}
               </div>
             </div>
 
@@ -686,7 +846,7 @@ export function GradesPage({
                                       c.inProgress,
                                     )}`}
                                   >
-                                    {c.inProgress ? 'Đang học' : c.letterGrade || '—'}
+                                    {c.inProgress ? resolveInProgressStatusLabel(c) : c.letterGrade || '—'}
                                   </span>
                                 </td>
                               </tr>
@@ -1009,7 +1169,9 @@ export function GradesPage({
                       <div>
                         <div className="text-xs text-slate-400">GPA tích lũy hiện tại</div>
                         <div className="text-2xl font-bold text-slate-200 mt-0.5">
-                          {simulation.baseGpa4.toFixed(2)}{' '}
+                          {simulation.baseGpa4 !== null
+                            ? simulation.baseGpa4.toFixed(2)
+                            : 'Chưa có GPA'}{' '}
                           <span className="text-xs font-medium text-slate-400">
                             ({simulation.baseCredits} TC)
                           </span>
@@ -1022,9 +1184,11 @@ export function GradesPage({
                         </div>
                         <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
                           <span className="text-3xl font-extrabold text-sky-400">
-                            {simulation.simulatedGpa4.toFixed(2)}
+                            {simulation.simulatedGpa4 !== null
+                              ? simulation.simulatedGpa4.toFixed(2)
+                              : 'Chưa có GPA'}
                           </span>
-                          {simulation.delta !== 0 && (
+                          {simulation.delta !== null && simulation.delta !== 0 && (
                             <span
                               className={`px-2 py-0.5 rounded-md text-xs font-bold ${
                                 simulation.delta > 0
@@ -1037,9 +1201,11 @@ export function GradesPage({
                                 : simulation.delta.toFixed(2)}
                             </span>
                           )}
-                          <span className="text-xs font-semibold text-emerald-300">
-                            {simulation.simulatedRank}
-                          </span>
+                          {simulation.simulatedGpa4 !== null && (
+                            <span className="text-xs font-semibold text-emerald-300">
+                              {simulation.simulatedRank}
+                            </span>
+                          )}
                           <span className="text-xs text-slate-400">
                             ({simulation.simulatedCredits} TC)
                           </span>
@@ -1091,15 +1257,15 @@ export function GradesPage({
                 )}
               </div>
 
-              {/* A. Current Semester Weighted Course Predictor (Credits + QT/Final Ratio + Target Exam Solver) */}
+              {/* A. Semester Weighted Course Predictor (Credits + QT/Final Ratio + Target Exam Solver + Semester Filter) */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-white">
-                      Dự đoán điểm học kỳ này ({inProgressCourses.length + customSimCourses.length} môn)
+                      Dự đoán điểm các môn chưa chốt ({filteredInProgressCourses.length + filteredCustomSimCourses.length} môn)
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Chọn số tín chỉ &amp; tỷ lệ (50-50, 40-60...), nhập điểm Quá trình để xem cần thi cuối kỳ bao nhiêu để đạt A / A+, hoặc nhập điểm thi dự đoán.
+                      Lọc theo học kỳ, chọn tín chỉ &amp; tỷ lệ (50-50, 40-60...), nhập Quá trình để xem mốc điểm thi cuối kỳ hoặc dự đoán GPA.
                     </p>
                   </div>
 
@@ -1129,21 +1295,54 @@ export function GradesPage({
                   </div>
                 </div>
 
-                {inProgressCourses.length === 0 && customSimCourses.length === 0 ? (
+                {/* G05: Per-semester filter pills when multiple semesters have pending/predicted courses */}
+                {simSemesterTabs.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-slate-400 mr-1">Lọc theo kỳ:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSimSemesterFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        activeSimFilter === 'all'
+                          ? 'bg-sky-600 text-white shadow-sm'
+                          : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      Tất cả ({inProgressCourses.length + effectiveCustomSimCourses.length})
+                    </button>
+                    {simSemesterTabs.map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setSimSemesterFilter(tab.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                          activeSimFilter === tab.key
+                            ? 'bg-sky-600 text-white shadow-sm'
+                            : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        {tab.label} ({tab.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredInProgressCourses.length === 0 && filteredCustomSimCourses.length === 0 ? (
                   <div className="p-6 rounded-xl bg-slate-950/70 border border-dashed border-slate-800 text-center space-y-2.5">
                     <p className="text-xs text-slate-400">
-                      Chưa có môn đang học trong bảng điểm. Bạn có thể bấm <strong>Thêm môn dự đoán</strong> hoặc <strong>Lấy môn từ TKB</strong> để tính điểm quá trình – cuối kỳ ngay!
+                      Chưa có môn chờ điểm trong bộ lọc này. Bạn có thể bấm <strong>Thêm môn dự đoán</strong> hoặc <strong>Lấy môn TKB</strong> để tính điểm quá trình – cuối kỳ ngay!
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     {[
-                      ...inProgressCourses.map((c) => {
-                        const edit = simCourseEdits[c.id] ?? {};
+                      ...filteredInProgressCourses.map((c) => {
+                        const edit = effectiveSimCourseEdits[c.id] ?? {};
                         return {
                           id: c.id,
                           courseCode: c.courseCode,
                           courseName: c.courseName,
+                          semesterTag: formatShortSemesterLabel(c.semesterOrder, c.semesterName),
                           credits: edit.credits ?? c.credits,
                           processWeight:
                             edit.processWeight ?? inferDefaultProcessWeight(c.courseCode),
@@ -1157,11 +1356,20 @@ export function GradesPage({
                           isCustom: false,
                         };
                       }),
-                      ...customSimCourses.map((c) => ({
-                        ...c,
-                        customWeightOpen: Boolean(c.customWeightOpen),
-                        isCustom: true,
-                      })),
+                      ...filteredCustomSimCourses.map((c) => {
+                        const ord =
+                          c.semesterOrder ??
+                          (c.semesterKey && /^\d{5}$/.test(c.semesterKey)
+                            ? Number(c.semesterKey)
+                            : 0);
+                        return {
+                          ...c,
+                          semesterTag:
+                            ord > 0 ? formatShortSemesterLabel(ord, `HK ${ord}`) : 'Dự kiến',
+                          customWeightOpen: Boolean(c.customWeightOpen),
+                          isCustom: true,
+                        };
+                      }),
                     ].map((item) => {
                       const finalWeight = 100 - item.processWeight;
                       const isPresetWeight = WEIGHT_PRESETS.some(
@@ -1209,6 +1417,11 @@ export function GradesPage({
                                 </div>
                               )}
                               <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                                {item.semesterTag && (
+                                  <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300">
+                                    {item.semesterTag}
+                                  </span>
+                                )}
                                 {item.courseCode && (
                                   <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
                                     {item.courseCode}

@@ -98,6 +98,8 @@ export function buildInAppNotifications(params: {
       now,
     });
     if (
+      lmsHealth.status === 'invalid_url' ||
+      lmsHealth.status === 'verify_error' ||
       lmsHealth.status === 'expired' ||
       lmsHealth.status === 'expiring' ||
       lmsHealth.status === 'semester_mismatch' ||
@@ -107,7 +109,10 @@ export function buildInAppNotifications(params: {
         id: `lms-link-${lmsHealth.status}-${lmsHealth.daysLeft ?? 'x'}`,
         category: 'deadline',
         severity:
-          lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+          lmsHealth.status === 'invalid_url' ||
+          lmsHealth.status === 'verify_error' ||
+          lmsHealth.status === 'expired' ||
+          lmsHealth.status === 'semester_mismatch'
             ? 'critical'
             : 'warn',
         title: lmsHealth.title,
@@ -116,7 +121,10 @@ export function buildInAppNotifications(params: {
         actionTab: 'settings',
         actionLabel: 'Cập nhật link LMS',
         sortWeight:
-          lmsHealth.status === 'expired' || lmsHealth.status === 'semester_mismatch'
+          lmsHealth.status === 'invalid_url' ||
+          lmsHealth.status === 'verify_error' ||
+          lmsHealth.status === 'expired' ||
+          lmsHealth.status === 'semester_mismatch'
             ? 8
             : 20,
       });

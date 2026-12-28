@@ -5,6 +5,7 @@ import type {
   CustomCampus,
   CustomScheduleHours,
   ParsedOuExcelResult,
+  ScheduleSemesterGroup,
   SkippedExcelRow,
 } from '../types/models';
 import {
@@ -17,6 +18,8 @@ export interface ParseOuOptions {
   customHours?: CustomScheduleHours;
   customCampuses?: CustomCampus[];
   semesterKey?: string;
+  /** Per-group semester key overrides (keyed by ScheduleSemesterGroup.groupId) */
+  groupSemesterOverrides?: Record<string, string>;
 }
 
 function normalizeHeader(value: unknown): string {
@@ -60,6 +63,15 @@ function parseVnDate(raw: string): { year: number; month: number; day: number } 
     year += 2000;
   }
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  // Validate actual calendar date (reject 31/02, etc.)
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
   return { year, month, day };
 }
 
@@ -124,28 +136,60 @@ function expandDatesForDayOfWeek(
   return dates;
 }
 
-function inferSemesterKey(sessions: ClassSession[]): string {
-  if (sessions.length === 0) {
-    const now = new Date();
-    return `${now.getFullYear()}`;
+/**
+ * Infers OU 5-digit semester key from a date range (without splitting HK1 across New Year Jan 1!).
+ * OU convention:
+ * - HK1: Sep..Jan (Dec–Jan range belongs to HK1 of the previous academic start year, e.g., 20261)
+ * - HK2: Feb..May (e.g., Mar 2027 -> 20262)
+ * - HK3: Jun..Aug (e.g., Jul 2026 -> 20253)
+ */
+export function inferSemesterKeyFromDateRange(startDateYmd: string, endDateYmd: string): {
+  semesterKey: string;
+  isJanuaryAmbiguous: boolean;
+  reason: string;
+} {
+  const [sy, sm] = startDateYmd.split('-').map(Number);
+  const [ey, em] = endDateYmd.split('-').map(Number);
+
+  // Range starting in January (e.g. 12/01/27 - 26/01/27): could be tail of HK1 OR start of HK2 (T03)!
+  if (sm === 1) {
+    // If it extends into February or later, strongly suggests HK2; if confined to January, suggest HK1 but flag ambiguous!
+    if (em >= 2 && ey === sy) {
+      return {
+        semesterKey: `${sy - 1}2`,
+        isJanuaryAmbiguous: true,
+        reason: `Bắt đầu tháng 1 và kéo sang tháng ${em} — gợi ý HK2 (có thể đổi nếu là lịch bù HK1)`,
+      };
+    }
+    return {
+      semesterKey: `${sy - 1}1`,
+      isJanuaryAmbiguous: true,
+      reason: 'Bắt đầu trong tháng 1 — có thể là cuối HK1 hoặc đầu HK2, hãy xác nhận lại học kỳ',
+    };
   }
-  const sortedDates = sessions.map((s) => s.date).sort();
-  const firstDate = sortedDates[0]; // YYYY-MM-DD
-  const [yearStr, monthStr] = firstDate.split('-');
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  // OU academic semester convention: HK1 (Sep-Jan), HK2 (Feb-May), HK3 (Jun-Aug)
-  if (month >= 9 || month <= 1) {
-    const academicYear = month === 1 ? year - 1 : year;
-    return `${academicYear}1`;
+
+  if (sm >= 9) {
+    return {
+      semesterKey: `${sy}1`,
+      isJanuaryAmbiguous: false,
+      reason: `Lịch bắt đầu tháng ${sm}/${sy} (HK1)`,
+    };
   }
-  if (month >= 2 && month <= 5) {
-    return `${year - 1}2`;
+  if (sm >= 2 && sm <= 5) {
+    return {
+      semesterKey: `${sy - 1}2`,
+      isJanuaryAmbiguous: false,
+      reason: `Lịch bắt đầu tháng ${sm}/${sy} (HK2)`,
+    };
   }
-  return `${year - 1}3`;
+  return {
+    semesterKey: `${sy - 1}3`,
+    isJanuaryAmbiguous: false,
+    reason: `Lịch bắt đầu tháng ${sm}/${sy} (HK3)`,
+  };
 }
 
-function deterministicSessionId(
+export function deterministicSessionId(
   semesterKey: string,
   courseCode: string,
   date: string,
@@ -220,6 +264,9 @@ function findHeaderRow(rows: unknown[][]): { headerIndex: number; cols: ColumnMa
 
 /**
  * Pure parser for OU TKB rows (works in both Browser and Vitest Node tests).
+ * - Splits multi-semester files into separate semesterGroups (T02) without splitting HK1 across New Year!
+ * - Flags January-starting schedules so user can confirm HK1 vs HK2 (T03)
+ * - Returns empty semesterKey (`""`) and `hasRowErrors` when 0 valid sessions exist (T04)
  */
 export function parseOuScheduleRows(
   rows: unknown[][],
@@ -227,6 +274,7 @@ export function parseOuScheduleRows(
 ): ParsedOuExcelResult {
   const skippedRows: SkippedExcelRow[] = [];
   const warnings: string[] = [];
+  let hasRowErrors = false;
 
   const headerInfo = findHeaderRow(rows);
   if (!headerInfo) {
@@ -237,7 +285,15 @@ export function parseOuScheduleRows(
 
   const { headerIndex, cols } = headerInfo;
   const nowIso = new Date().toISOString();
-  const rawSessions: Omit<ClassSession, 'id' | 'semesterKey'>[] = [];
+
+  interface RawSessionWithGroup {
+    session: Omit<ClassSession, 'id' | 'semesterKey'>;
+    suggestedSem: string;
+    isJanuaryAmbiguous: boolean;
+    reason: string;
+  }
+
+  const rawEntries: RawSessionWithGroup[] = [];
 
   for (let i = headerIndex + 1; i < rows.length; i++) {
     const row = rows[i];
@@ -279,6 +335,7 @@ export function parseOuScheduleRows(
 
     const parsedRange = parseDateRange(dateRangeRaw);
     if (!parsedRange) {
+      hasRowErrors = true;
       skippedRows.push({
         rowNumber,
         courseCode,
@@ -295,6 +352,13 @@ export function parseOuScheduleRows(
       dayOfWeek,
     );
     if (expandedDates.length === 0) {
+      hasRowErrors = true;
+      skippedRows.push({
+        rowNumber,
+        courseCode,
+        courseName,
+        reason: `Không có Thứ ${dayOfWeek} hợp lệ trong khoảng "${dateRangeRaw}"`,
+      });
       warnings.push(
         `Dòng ${rowNumber} (${courseCode}): Không có Thứ ${dayOfWeek} trong khoảng ${dateRangeRaw}.`,
       );
@@ -311,50 +375,134 @@ export function parseOuScheduleRows(
       options.customCampuses,
     );
     const isOnline = /online/i.test(room);
+    const rowSemInfo = inferSemesterKeyFromDateRange(
+      expandedDates[0],
+      expandedDates[expandedDates.length - 1],
+    );
 
     for (const date of expandedDates) {
-      rawSessions.push({
-        courseCode,
-        courseName,
-        groupCode,
-        credits,
-        className,
-        dayOfWeek,
-        startPeriod,
-        periodCount,
-        date,
-        startAt: `${date}T${timeRange.start}:00+07:00`,
-        endAt: `${date}T${timeRange.end}:00+07:00`,
-        room: room || 'Chưa xếp phòng',
-        isOnline,
-        lecturer,
-        campusPreset: effectivePreset,
-        googleEventId: null,
-        gcalSyncStatus: 'pending',
-        updatedAt: nowIso,
-        deletedAt: null,
-        dirty: true,
+      rawEntries.push({
+        session: {
+          courseCode,
+          courseName,
+          groupCode,
+          credits,
+          className,
+          dayOfWeek,
+          startPeriod,
+          periodCount,
+          date,
+          startAt: `${date}T${timeRange.start}:00+07:00`,
+          endAt: `${date}T${timeRange.end}:00+07:00`,
+          room: room || 'Chưa xếp phòng',
+          isOnline,
+          lecturer,
+          campusPreset: effectivePreset,
+          googleEventId: null,
+          gcalSyncStatus: 'pending',
+          updatedAt: nowIso,
+          deletedAt: null,
+          dirty: true,
+        },
+        suggestedSem: rowSemInfo.semesterKey,
+        isJanuaryAmbiguous: rowSemInfo.isJanuaryAmbiguous,
+        reason: rowSemInfo.reason,
       });
     }
   }
 
-  const tempForSemester = rawSessions.map((s) => ({ ...s, id: '', semesterKey: '' }));
-  const semesterKey = options.semesterKey?.trim() || inferSemesterKey(tempForSemester);
+  // T04: Return empty semesterKey when 0 valid sessions parsed!
+  if (rawEntries.length === 0) {
+    return {
+      sessions: [],
+      courses: [],
+      skippedRows,
+      warnings,
+      semesterKey: '',
+      semesterGroups: [],
+      hasRowErrors: hasRowErrors || skippedRows.length > 0,
+    };
+  }
 
-  // Deduplicate by deterministic session ID
+  // Group entries by inferred semester cluster so multi-semester files (e.g., tkb12.xlsx) separate cleanly!
+  // Note: When a single course spans Oct..Jan (like SAMPLE_OU_TKB_ROWS where ITEC2303 has Nov-Dec + 08/01/27),
+  // keep the January tail attached to the same course's HK1 semester instead of fragmenting one course!
+  const courseMainSem = new Map<string, string>();
+  for (const entry of rawEntries) {
+    if (!entry.isJanuaryAmbiguous) {
+      const code = entry.session.courseCode.toUpperCase();
+      const existing = courseMainSem.get(code);
+      if (!existing || entry.suggestedSem < existing) {
+        courseMainSem.set(code, entry.suggestedSem);
+      }
+    }
+  }
+  for (const entry of rawEntries) {
+    if (entry.isJanuaryAmbiguous) {
+      const mainSem = courseMainSem.get(entry.session.courseCode.toUpperCase());
+      if (mainSem) {
+        entry.suggestedSem = mainSem;
+        entry.isJanuaryAmbiguous = false;
+      }
+    }
+  }
+
+  const groupBucketMap = new Map<
+    string,
+    {
+      groupId: string;
+      suggestedSem: string;
+      dates: string[];
+      courseCodes: Set<string>;
+      count: number;
+      isJanuaryAmbiguous: boolean;
+      reason: string;
+    }
+  >();
+
+  for (const entry of rawEntries) {
+    const groupId = entry.suggestedSem;
+    let bucket = groupBucketMap.get(groupId);
+    if (!bucket) {
+      bucket = {
+        groupId,
+        suggestedSem: entry.suggestedSem,
+        dates: [],
+        courseCodes: new Set(),
+        count: 0,
+        isJanuaryAmbiguous: entry.isJanuaryAmbiguous,
+        reason: entry.reason,
+      };
+      groupBucketMap.set(groupId, bucket);
+    }
+    bucket.dates.push(entry.session.date);
+    bucket.courseCodes.add(entry.session.courseCode);
+    bucket.count += 1;
+    if (entry.isJanuaryAmbiguous) bucket.isJanuaryAmbiguous = true;
+  }
+
+  const overrides = options.groupSemesterOverrides ?? {};
+  const explicitGlobalSem = options.semesterKey?.trim() || '';
+
+  // Deduplicate by deterministic session ID (using each group's resolved semesterKey!)
   const dedupMap = new Map<string, ClassSession>();
-  for (const s of rawSessions) {
+  for (const entry of rawEntries) {
+    const resolvedSem =
+      overrides[entry.suggestedSem]?.trim() ||
+      explicitGlobalSem ||
+      entry.suggestedSem;
+
     const id = deterministicSessionId(
-      semesterKey,
-      s.courseCode,
-      s.date,
-      s.startPeriod,
-      s.room,
+      resolvedSem,
+      entry.session.courseCode,
+      entry.session.date,
+      entry.session.startPeriod,
+      entry.session.room,
     );
     dedupMap.set(id, {
-      ...s,
+      ...entry.session,
       id,
-      semesterKey,
+      semesterKey: resolvedSem,
     });
   }
 
@@ -362,12 +510,38 @@ export function parseOuScheduleRows(
     a.startAt.localeCompare(b.startAt),
   );
 
+  // Build semesterGroups metadata (with deduplicated counts)
+  const semesterGroups: ScheduleSemesterGroup[] = Array.from(groupBucketMap.values())
+    .map((b) => {
+      const sorted = [...b.dates].sort();
+      const resolvedSem = overrides[b.groupId]?.trim() || explicitGlobalSem || b.suggestedSem;
+      const dedupCount = sessions.filter(
+        (s) => s.semesterKey === resolvedSem && b.courseCodes.has(s.courseCode),
+      ).length;
+      return {
+        groupId: b.groupId,
+        suggestedSemesterKey: resolvedSem,
+        startDate: sorted[0],
+        endDate: sorted[sorted.length - 1],
+        courseCodes: Array.from(b.courseCodes).sort(),
+        sessionCount: dedupCount,
+        isJanuaryAmbiguous: b.isJanuaryAmbiguous,
+        reason: b.reason,
+      };
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  // Primary semesterKey = latest semester among imported groups (or single group)
+  const distinctSemKeys = Array.from(new Set(sessions.map((s) => s.semesterKey))).sort();
+  const primarySemesterKey = distinctSemKeys[distinctSemKeys.length - 1] ?? '';
+
   // Build course summary
   const courseMap = new Map<string, CourseSummary>();
   for (const s of sessions) {
-    const existing = courseMap.get(s.courseCode);
+    const key = `${s.semesterKey}|${s.courseCode}`;
+    const existing = courseMap.get(key);
     if (!existing) {
-      courseMap.set(s.courseCode, {
+      courseMap.set(key, {
         courseCode: s.courseCode,
         courseName: s.courseName,
         credits: s.credits,
@@ -391,7 +565,135 @@ export function parseOuScheduleRows(
     ),
     skippedRows,
     warnings,
-    semesterKey,
+    semesterKey: primarySemesterKey,
+    semesterGroups,
+    hasRowErrors,
+  };
+}
+
+// ============================================================================
+// Schedule Safe Merge Planner (T01 — Additive Merge Default, Scoped Replace)
+// ============================================================================
+
+export interface ScheduleMergePlan {
+  mode: 'merge' | 'replace_semester';
+  targetSemesters: string[];
+  addedSessions: ClassSession[];
+  updatedSessions: ClassSession[];
+  unchangedSessions: ClassSession[];
+  keptOtherSessions: ClassSession[];
+  removedSessions: ClassSession[];
+  sessionsToWrite: ClassSession[];
+}
+
+function isSameScheduleContent(a: ClassSession, b: ClassSession): boolean {
+  return (
+    a.semesterKey === b.semesterKey &&
+    a.courseCode === b.courseCode &&
+    a.courseName === b.courseName &&
+    a.groupCode === b.groupCode &&
+    a.credits === b.credits &&
+    a.className === b.className &&
+    a.dayOfWeek === b.dayOfWeek &&
+    a.startPeriod === b.startPeriod &&
+    a.periodCount === b.periodCount &&
+    a.date === b.date &&
+    a.startAt === b.startAt &&
+    a.endAt === b.endAt &&
+    a.room === b.room &&
+    a.isOnline === b.isOnline &&
+    a.lecturer === b.lecturer &&
+    a.campusPreset === b.campusPreset
+  );
+}
+
+/**
+ * Computes an exact merge plan between existing class sessions and incoming parsed sessions.
+ * - Default `'merge'`: NEVER soft-deletes existing sessions absent from the incoming file (fixes T01!).
+ * - Zero dirty writes when re-importing identical sessions (`tkb2` -> `tkb2lap`).
+ * - `'replace_semester'`: strictly scoped to semesters present in `incomingSessions`.
+ */
+export function planScheduleMerge(
+  existingSessions: ClassSession[],
+  incomingSessions: ClassSession[],
+  mode: 'merge' | 'replace_semester' = 'merge',
+  nowIso = new Date().toISOString(),
+): ScheduleMergePlan {
+  const targetSemesters = Array.from(
+    new Set(incomingSessions.map((s) => s.semesterKey).filter(Boolean)),
+  ).sort();
+  const targetSemSet = new Set(targetSemesters);
+
+  const existingById = new Map<string, ClassSession>();
+  for (const s of existingSessions) existingById.set(s.id, s);
+
+  const incomingIds = new Set<string>();
+  const addedSessions: ClassSession[] = [];
+  const updatedSessions: ClassSession[] = [];
+  const unchangedSessions: ClassSession[] = [];
+  const sessionsToWrite: ClassSession[] = [];
+
+  for (const inc of incomingSessions) {
+    incomingIds.add(inc.id);
+    const prev = existingById.get(inc.id);
+
+    if (!prev || prev.deletedAt) {
+      const nextRec: ClassSession = {
+        ...inc,
+        googleEventId: prev?.googleEventId ?? null,
+        gcalSyncStatus: 'pending',
+        updatedAt: nowIso,
+        deletedAt: null,
+        dirty: true,
+      };
+      addedSessions.push(nextRec);
+      sessionsToWrite.push(nextRec);
+      continue;
+    }
+
+    if (isSameScheduleContent(prev, inc)) {
+      unchangedSessions.push(prev);
+      continue;
+    }
+
+    const timeOrRoomChanged =
+      prev.startAt !== inc.startAt ||
+      prev.endAt !== inc.endAt ||
+      prev.room !== inc.room;
+
+    const nextRec: ClassSession = {
+      ...inc,
+      googleEventId: prev.googleEventId ?? null,
+      gcalSyncStatus: timeOrRoomChanged ? 'pending' : prev.gcalSyncStatus,
+      updatedAt: nowIso,
+      deletedAt: null,
+      dirty: true,
+    };
+    updatedSessions.push(nextRec);
+    sessionsToWrite.push(nextRec);
+  }
+
+  const keptOtherSessions: ClassSession[] = [];
+  const removedSessions: ClassSession[] = [];
+
+  for (const prev of existingSessions) {
+    if (prev.deletedAt || incomingIds.has(prev.id)) continue;
+    if (mode === 'replace_semester' && targetSemSet.has(prev.semesterKey)) {
+      removedSessions.push(prev);
+    } else {
+      keptOtherSessions.push(prev);
+    }
+  }
+
+  return {
+    mode,
+    targetSemesters,
+    addedSessions,
+    updatedSessions,
+    unchangedSessions,
+    keptOtherSessions,
+    removedSessions,
+    sessionsToWrite,
   };
 }
 

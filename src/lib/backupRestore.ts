@@ -8,6 +8,12 @@ import type {
   TaskItem,
 } from '../types/models';
 import { loadHomeAddress, saveHomeAddress } from './campusWeather';
+import {
+  loadPersistedSimState,
+  savePersistedSimState,
+  type PersistedSimState,
+} from './gradeSimStorage';
+import { loadLmsUrlUpdatedAt, saveLmsUrlUpdatedAt } from './lmsLinkHealth';
 import { loadExams, saveExams, type ExamRecord } from './ouExamParser';
 import {
   loadPersonalizationConfig,
@@ -44,6 +50,8 @@ export interface OumateBackupPayload {
     sessionMarkers: Record<string, SessionMarker>;
     attendance: Record<string, AttendanceRecord>;
     courseNotes?: Record<string, CourseNote>;
+    gradeSim?: PersistedSimState;
+    lmsUrlUpdatedAt?: string;
     homeAddress: string;
     personalization: PersonalizationConfig;
   };
@@ -77,6 +85,8 @@ export async function exportOumateBackup(): Promise<OumateBackupPayload> {
       sessionMarkers: loadSessionMarkers(),
       attendance: loadAttendanceMap(),
       courseNotes: loadCourseNotes(),
+      gradeSim: loadPersistedSimState(),
+      lmsUrlUpdatedAt: loadLmsUrlUpdatedAt(),
       homeAddress: loadHomeAddress(),
       personalization: loadPersonalizationConfig(),
     },
@@ -151,6 +161,12 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
   if (payload.extras?.courseNotes) {
     saveCourseNotesMap(payload.extras.courseNotes);
     if (Object.keys(payload.extras.courseNotes).length > 0) touchExtrasSyncMeta('notes');
+  }
+  if (payload.extras?.gradeSim) {
+    savePersistedSimState(payload.extras.gradeSim);
+  }
+  if (typeof payload.extras?.lmsUrlUpdatedAt === 'string') {
+    saveLmsUrlUpdatedAt(payload.extras.lmsUrlUpdatedAt);
   }
   if (typeof payload.extras?.homeAddress === 'string') {
     saveHomeAddress(payload.extras.homeAddress);

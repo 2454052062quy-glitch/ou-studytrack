@@ -70,6 +70,18 @@ import {
   type ExamRecord,
 } from './lib/ouExamParser';
 import {
+  confirmExamImportLocal,
+  deleteExamsWithLinkedTasksLocal,
+  restoreExamsWithLinkedTasksLocal,
+} from './lib/examTaskSync';
+import { cleanupSimulatorStorageForGrades } from './lib/gradeSimStorage';
+import type { TranscriptMergeOptions } from './lib/ouTranscriptParser';
+import {
+  getActiveProfileOwner,
+  prepareWorkspaceForLogin,
+  setActiveProfileOwner,
+} from './lib/profileIsolation';
+import {
   loadAttendanceMap,
   loadCourseNotes,
   loadExtrasSyncMeta,
@@ -101,7 +113,7 @@ import { Layout, type NavTab } from './components/Layout';
 import { SeasonalAmbientLayer } from './components/SeasonalOverlay';
 import { SeasonalSplashModal } from './components/SeasonalSplashModal';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
-import { ExamImportModal } from './components/ExamImportModal';
+import { ExamImportModal, type ConfirmExamOptions } from './components/ExamImportModal';
 import { FocusModeModal } from './components/FocusModeModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage, type ScheduleSectionTab } from './pages/SchedulePage';
@@ -251,6 +263,11 @@ export function App() {
   const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
   const [selectedScheduleSemester, setSelectedScheduleSemester] = useState<string | null>(null);
   const [selectedDrlSemester, setSelectedDrlSemester] = useState<string>('');
+  // T05: Non-destructive in-memory sample TKB preview (never overwrites user's IndexedDB schedule!)
+  const [samplePreview, setSamplePreview] = useState<{
+    sessions: ClassSession[];
+    semesterKey: string;
+  } | null>(null);
   const [hasVisitedBefore] = useState<boolean>(() => readHasVisitedBefore());
   const [editingCourseLink, setEditingCourseLink] = useState<{
     courseCode: string;
@@ -270,6 +287,7 @@ export function App() {
   const dataReady = rawTasks !== undefined && rawSessions !== undefined;
   const tasks = rawTasks ?? EMPTY_TASKS;
   const sessions = rawSessions ?? EMPTY_SESSIONS;
+  const displayedSessions = samplePreview ? samplePreview.sessions : sessions;
   const isLoggedInForUi = Boolean(user) || (!authReady && cachedAuthHint);
   const gradeRecords = useLiveQuery(() => db.gradeRecords.toArray(), [], []);
   const semesterSummaries = useLiveQuery(() => db.semesterSummaries.toArray(), [], []);
@@ -433,6 +451,15 @@ export function App() {
   const refreshAuth = useCallback(async () => {
     try {
       const u = await getCurrentUser();
+      if (u) {
+        const owner = getActiveProfileOwner();
+        if (owner && owner !== 'guest' && owner !== u.id) {
+          // X02: Different account detected — isolate previous account's workspace cleanly!
+          await prepareWorkspaceForLogin(u.id, 'separate_guest');
+        } else if (!owner || owner === 'guest') {
+          setActiveProfileOwner(u.id);
+        }
+      }
       setUser(u);
     } finally {
       setAuthReady(true);
@@ -724,23 +751,24 @@ export function App() {
     () =>
       buildInAppNotifications({
         tasks,
-        sessions,
+        sessions: displayedSessions,
         exams,
         weather: weatherInsight,
         seasonalTheme,
         lmsIcsUrl: settings.lmsIcsUrl,
         lmsUrlUpdatedAt,
-        semesterKey: settings.semesterKey,
+        semesterKey: samplePreview?.semesterKey || settings.semesterKey,
         now,
       }),
     [
       tasks,
-      sessions,
+      displayedSessions,
       exams,
       weatherInsight,
       seasonalTheme,
       settings.lmsIcsUrl,
       lmsUrlUpdatedAt,
+      samplePreview?.semesterKey,
       settings.semesterKey,
       now,
     ],
@@ -770,92 +798,82 @@ export function App() {
   const handleConfirmExamImport = async (
     incoming: ExamRecord[],
     createReminderTasks: boolean,
+    options?: ConfirmExamOptions,
   ) => {
-    // Merge with existing exams by ID
-    const merged = new Map<string, ExamRecord>();
-    for (const ex of exams) merged.set(ex.id, ex);
-    for (const ex of incoming) merged.set(ex.id, ex);
-    const saved = saveExams(Array.from(merged.values()));
-    setExams(saved);
-
-    if (createReminderTasks) {
-      // Include soft-deleted tasks too so re-importing exams reuses the same UUID instead of colliding on external_id
-      const existingByExt = new Map<string, TaskItem>();
-      for (const t of tasks) {
-        if (t.externalId) existingByExt.set(t.externalId, t);
-      }
-      for (const ex of incoming) {
-        const extId = `oumate-exam-${ex.id}`;
-        const prevTask = existingByExt.get(extId);
-        if (prevTask && !prevTask.deletedAt) continue;
-        await saveTaskLocal({
-          id: prevTask?.id,
-          externalId: extId,
-          title: `Thi ${ex.courseName} (${ex.room || 'Xem phòng'})`,
-          description: `${ex.examType}${ex.groupCode ? ` • Nhóm ${ex.groupCode}` : ''}${ex.location ? `\nĐịa điểm: ${ex.location}` : ''}${ex.note ? `\nGhi chú: ${ex.note}` : ''}`,
-          courseCode: ex.courseCode,
-          source: 'manual',
-          status: 'todo',
-          progress: 0,
-          priority: 'high',
-          dueAt: ex.startAt,
-          reminderOffsets: getDefaultMilestoneReminders('final_exam'),
-          sentReminders: [],
-          deletedAt: null,
-        });
-      }
-    }
+    const res = await confirmExamImportLocal(incoming, createReminderTasks, {
+      replaceExamIds: options?.replaceExamIds,
+    });
+    setExams(res.savedExams);
 
     if (navigator.onLine) void syncWithCloud();
 
-    showToast(
-      createReminderTasks
-        ? `Đã lưu ${incoming.length} môn thi & đặt nhắc trước 7 ngày, 3 ngày, 24h & 2h!`
-        : `Đã lưu ${incoming.length} lịch thi!`,
-    );
+    const parts: string[] = [`Đã lưu ${incoming.length} môn thi`];
+    if (res.removedOldExamIds.length > 0) {
+      parts.push(`đã dời ${res.removedOldExamIds.length} lịch cũ`);
+    }
+    if (res.createdTaskCount > 0 || res.updatedTaskCount > 0) {
+      const taskBits: string[] = [];
+      if (res.createdTaskCount > 0) taskBits.push(`+${res.createdTaskCount} nhắc mới`);
+      if (res.updatedTaskCount > 0) taskBits.push(`cập nhật ${res.updatedTaskCount} nhắc`);
+      parts.push(taskBits.join(', '));
+    }
+    showToast(`${parts.join(' • ')}!`);
   };
 
   const handleDeleteExam = (id: string) => {
-    const prevExams = exams;
-    const removed = prevExams.find((e) => e.id === id);
-    const next = saveExams(prevExams.filter((e) => e.id !== id));
-    setExams(next);
-    showToast(
-      removed ? `Đã xóa lịch thi "${removed.courseName}".` : 'Đã xóa lịch thi.',
-      removed
-        ? {
-            label: 'Hoàn tác',
-            onAction: () => {
-              const restored = saveExams(prevExams);
-              setExams(restored);
-              showToast('Đã khôi phục lịch thi.');
-              if (navigator.onLine) void runCloudSync();
-            },
-          }
-        : undefined,
+    const removed = exams.find((e) => e.id === id);
+    void deleteExamsWithLinkedTasksLocal([id]).then(
+      ({ prevExams, nextExams, removedTasksSnapshot }) => {
+        setExams(nextExams);
+        showToast(
+          removed
+            ? `Đã xóa lịch thi "${removed.courseName}"${removedTasksSnapshot.length > 0 ? ' và việc nhắc liên kết' : ''}.`
+            : 'Đã xóa lịch thi.',
+          removed
+            ? {
+                label: 'Hoàn tác',
+                onAction: () => {
+                  void restoreExamsWithLinkedTasksLocal(
+                    prevExams,
+                    removedTasksSnapshot,
+                  ).then((restored) => {
+                    setExams(restored);
+                    showToast('Đã khôi phục lịch thi và việc nhắc.');
+                    if (navigator.onLine) void runCloudSync();
+                  });
+                },
+              }
+            : undefined,
+        );
+        if (navigator.onLine) void runCloudSync();
+      },
     );
-    if (navigator.onLine) void runCloudSync();
   };
 
   const handleClearPastExams = () => {
-    const pastCount = exams.filter((e) => formatExamCountdown(e, now).urgency === 'past').length;
-    if (pastCount === 0) return;
-    const prevExams = exams;
-    const kept = prevExams.filter((e) => formatExamCountdown(e, now).urgency !== 'past');
+    const pastIds = exams
+      .filter((e) => formatExamCountdown(e, now).urgency === 'past')
+      .map((e) => e.id);
+    if (pastIds.length === 0) return;
+    const keptCount = exams.length - pastIds.length;
     setConfirmDialog({
       title: 'Dọn các lịch thi đã hoàn thành?',
-      message: `Xóa gọn ${pastCount} môn thi đã qua khỏi danh sách (giữ nguyên ${kept.length} môn sắp tới).`,
-      confirmLabel: `Dọn ${pastCount} môn đã qua`,
-      onConfirm: () => {
-        const next = saveExams(kept);
-        setExams(next);
-        showToast(`Đã dọn ${pastCount} lịch thi đã qua.`, {
+      message: `Xóa gọn ${pastIds.length} môn thi đã qua cùng việc nhắc liên kết (giữ nguyên ${keptCount} môn sắp tới).`,
+      confirmLabel: `Dọn ${pastIds.length} môn đã qua`,
+      onConfirm: async () => {
+        const { prevExams, nextExams, removedTasksSnapshot } =
+          await deleteExamsWithLinkedTasksLocal(pastIds);
+        setExams(nextExams);
+        showToast(`Đã dọn ${pastIds.length} lịch thi đã qua.`, {
           label: 'Hoàn tác',
           onAction: () => {
-            const restored = saveExams(prevExams);
-            setExams(restored);
-            showToast('Đã khôi phục lại lịch thi.');
-            if (navigator.onLine) void runCloudSync();
+            void restoreExamsWithLinkedTasksLocal(prevExams, removedTasksSnapshot).then(
+              (restored) => {
+                setExams(restored);
+                showToast('Đã khôi phục lại lịch thi và việc nhắc.');
+                if (navigator.onLine) void runCloudSync();
+              },
+            );
           },
         });
         if (navigator.onLine) void runCloudSync();
@@ -865,21 +883,25 @@ export function App() {
 
   const handleClearExams = () => {
     if (exams.length === 0) return;
-    const prevExams = exams;
+    const allIds = exams.map((e) => e.id);
     setConfirmDialog({
       title: 'Xóa toàn bộ lịch thi?',
-      message: `Bạn sắp xóa ${prevExams.length} lịch thi đã lưu khỏi máy và Cloud. Bạn vẫn có thể bấm Hoàn tác ngay sau khi xóa hoặc nhập lại từ file Excel lịch thi.`,
-      confirmLabel: `Xóa ${prevExams.length} lịch thi`,
-      onConfirm: () => {
-        saveExams([]);
-        setExams([]);
-        showToast('Đã xóa toàn bộ lịch thi.', {
+      message: `Bạn sắp xóa ${allIds.length} lịch thi và các việc nhắc tự tạo đi kèm khỏi máy và Cloud. Bạn vẫn có thể bấm Hoàn tác ngay sau khi xóa hoặc nhập lại từ file Excel lịch thi.`,
+      confirmLabel: `Xóa ${allIds.length} lịch thi`,
+      onConfirm: async () => {
+        const { prevExams, nextExams, removedTasksSnapshot } =
+          await deleteExamsWithLinkedTasksLocal(allIds);
+        setExams(nextExams);
+        showToast('Đã xóa toàn bộ lịch thi và việc nhắc liên kết.', {
           label: 'Hoàn tác',
           onAction: () => {
-            const restored = saveExams(prevExams);
-            setExams(restored);
-            showToast(`Đã khôi phục ${prevExams.length} lịch thi.`);
-            if (navigator.onLine) void runCloudSync();
+            void restoreExamsWithLinkedTasksLocal(prevExams, removedTasksSnapshot).then(
+              (restored) => {
+                setExams(restored);
+                showToast(`Đã khôi phục ${prevExams.length} lịch thi và việc nhắc.`);
+                if (navigator.onLine) void runCloudSync();
+              },
+            );
           },
         });
         if (navigator.onLine) void runCloudSync();
@@ -1110,42 +1132,110 @@ export function App() {
   const handleConfirmExcelImport = async (
     result: ParsedOuExcelResult,
     preset: CampusPresetId,
+    mode: 'merge' | 'replace_semester' = 'merge',
   ) => {
-    const { inserted } = await importSemesterSessionsLocal(
-      result.semesterKey,
-      result.sessions,
-    );
+    // T04: Never save or report success on 0 valid sessions
+    if (!result.sessions || result.sessions.length === 0) {
+      showToast('File TKB không có buổi học hợp lệ nào để lưu.');
+      return;
+    }
+
+    // Exit sample preview when importing real schedule
+    setSamplePreview(null);
+
+    const { inserted, updated, unchanged, archivedOld } =
+      await importSemesterSessionsLocal(result.semesterKey, result.sessions, { mode });
+
+    const distinctSemesters = Array.from(
+      new Set(result.sessions.map((s) => s.semesterKey).filter(Boolean)),
+    ).sort();
+    const newestImportedSem =
+      distinctSemesters[distinctSemesters.length - 1] || result.semesterKey;
+
     const hasNewerOrCurrentSessions =
       Boolean(settings.semesterKey) &&
-      result.semesterKey < settings.semesterKey &&
+      newestImportedSem < settings.semesterKey &&
       sessions.some(
         (s) =>
           !s.deletedAt &&
           Boolean(s.semesterKey) &&
-          (s.semesterKey > result.semesterKey || s.semesterKey === settings.semesterKey),
+          (s.semesterKey > newestImportedSem || s.semesterKey === settings.semesterKey),
       );
 
+    // C01: Mark settingsDirty: true so semester_key & campus_preset sync to Supabase & device B!
     await updateSettings({
       campusPreset: preset,
-      ...(hasNewerOrCurrentSessions ? {} : { semesterKey: result.semesterKey }),
+      ...(hasNewerOrCurrentSessions ? {} : { semesterKey: newestImportedSem }),
+      settingsDirty: true,
     });
-    // View the newly imported semester right away while preserving active semesterKey if older
-    setSelectedScheduleSemester(hasNewerOrCurrentSessions ? result.semesterKey : null);
+
+    // View newly imported semester immediately while preserving active semesterKey if older
+    setSelectedScheduleSemester(hasNewerOrCurrentSessions ? newestImportedSem : null);
+
+    const semLabel =
+      distinctSemesters.length > 1
+        ? `HK ${distinctSemesters.join(', ')}`
+        : `HK ${newestImportedSem}`;
+    const summaryParts = [
+      `+${inserted} mới`,
+      ...(updated > 0 ? [`${updated} cập nhật`] : []),
+      ...(unchanged > 0 ? [`${unchanged} giữ nguyên`] : []),
+      ...(archivedOld > 0 ? [`-${archivedOld} thay thế`] : []),
+    ];
     showToast(
       hasNewerOrCurrentSessions
-        ? `Đã nhập ${inserted} buổi học (${result.courses.length} môn, HK ${result.semesterKey}) — giữ nguyên kỳ hiện tại ${settings.semesterKey}!`
-        : `Đã nhập ${inserted} buổi học (${result.courses.length} môn, HK ${result.semesterKey})!`,
+        ? `Đã cập nhật TKB ${semLabel} (${summaryParts.join(', ')}) — giữ nguyên kỳ hiện tại ${settings.semesterKey}!`
+        : `Đã cập nhật TKB ${semLabel} (${summaryParts.join(', ')})!`,
     );
     navigateTab('schedule', 'official');
     if (navigator.onLine) void syncWithCloud();
   };
 
-  const handleConfirmTranscriptImport = async (result: ParsedTranscriptResult) => {
-    const { gradeCount, semesterCount } = await importTranscriptLocal(
-      result.grades,
-      result.semesters,
+  const handlePreviewSampleSchedule = (
+    result: ParsedOuExcelResult,
+    _preset: CampusPresetId,
+  ) => {
+    setSamplePreview({
+      sessions: result.sessions,
+      semesterKey: result.semesterKey || '20261',
+    });
+    setSelectedScheduleSemester(result.semesterKey || '20261');
+    showToast(
+      'Đang mở chế độ xem thử TKB mẫu HK 20261 — lịch cá nhân của bạn vẫn được giữ nguyên!',
     );
-    showToast(`Đã lưu bảng điểm (${gradeCount} môn • ${semesterCount} học kỳ)!`);
+    navigateTab('schedule', 'official');
+  };
+
+  const handleConfirmTranscriptImport = async (
+    result: ParsedTranscriptResult,
+    options?: TranscriptMergeOptions,
+  ) => {
+    if (!result.grades || result.grades.length === 0) {
+      showToast('Không có dòng điểm hợp lệ nào để lưu.');
+      return;
+    }
+    const {
+      gradeCount,
+      semesterCount,
+      addedCount,
+      updatedCount,
+      keptCount,
+      protectedFinalCount,
+    } = await importTranscriptLocal(result.grades, result.semesters, options);
+
+    // G06 & G07: Immediately reconcile persisted simulator state so no duplicate/stale predictions survive
+    const latestGrades = await db.gradeRecords.toArray();
+    cleanupSimulatorStorageForGrades(latestGrades);
+
+    const detailBits = [
+      `+${addedCount} mới`,
+      ...(updatedCount > 0 ? [`${updatedCount} cập nhật`] : []),
+      ...(keptCount > 0 ? [`${keptCount} giữ`] : []),
+      ...(protectedFinalCount > 0 ? [`bảo toàn ${protectedFinalCount} điểm chốt`] : []),
+    ];
+    showToast(
+      `Đã lưu bảng điểm (${gradeCount} môn • ${semesterCount} kỳ: ${detailBits.join(', ')})!`,
+    );
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -1281,17 +1371,74 @@ export function App() {
         onOpenGuide={() => setGuideOpen(true)}
         onOpenFeedback={handleOpenFeedback}
         onSyncNow={() => void handleSyncNow()}
+        topBanner={
+          samplePreview || toast ? (
+            <>
+              {samplePreview && (
+                <div className="px-3.5 py-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>Chế độ xem thử TKB mẫu HK {samplePreview.semesterKey}:</strong> Dữ liệu lịch học cá nhân của bạn đang được bảo toàn nguyên vẹn.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSamplePreview(null);
+                      setSelectedScheduleSemester(null);
+                      showToast('Đã thoát chế độ xem thử — khôi phục lịch học cá nhân.');
+                    }}
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
+                  >
+                    Thoát xem thử
+                  </button>
+                </div>
+              )}
+              {/* U03: Mobile in-flow non-overlapping status toast (never covers tab bar or tables on 320x640 / 390x844!) */}
+              {toast && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="md:hidden px-3.5 py-2.5 rounded-2xl bg-slate-800/95 text-slate-100 text-xs font-medium border border-slate-700 shadow-lg flex items-center justify-between gap-2"
+                >
+                  <span className="min-w-0 leading-snug">{toast.msg}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {toast.actionLabel && toast.onAction && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fn = toast.onAction;
+                          setToast(null);
+                          fn?.();
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
+                      >
+                        {toast.actionLabel}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setToast(null)}
+                      aria-label="Đóng thông báo"
+                      className="px-1.5 py-0.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : undefined
+        }
       >
         {activeTab === 'dashboard' && (
           <DashboardPage
             now={now}
-            sessions={sessions}
+            sessions={displayedSessions}
             tasks={tasks}
             exams={exams}
             sessionMarkers={sessionMarkers}
             seasonalTheme={seasonalTheme}
             isSeasonalPreview={isSeasonalPreview}
-            semesterKey={settings.semesterKey || '20261'}
+            semesterKey={samplePreview?.semesterKey || settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
             isLoggedIn={isLoggedInForUi}
@@ -1334,7 +1481,7 @@ export function App() {
         {activeTab === 'schedule' && (
           <SchedulePage
             now={now}
-            sessions={sessions}
+            sessions={displayedSessions}
             grades={gradeRecords}
             exams={exams}
             sessionMarkers={sessionMarkers}
@@ -1343,7 +1490,7 @@ export function App() {
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
             customCampuses={settings.customCampuses ?? []}
-            semesterKey={settings.semesterKey || '20261'}
+            semesterKey={samplePreview?.semesterKey || settings.semesterKey || '20261'}
             selectedSemester={selectedScheduleSemester}
             onSelectSemester={setSelectedScheduleSemester}
             courseLinks={settings.courseLinks ?? {}}
@@ -1393,6 +1540,8 @@ export function App() {
             grades={gradeRecords}
             summaries={semesterSummaries}
             sessions={sessions}
+            exams={exams}
+            now={now}
             semesterKey={settings.semesterKey || '20261'}
             initialSubTab={gradesSubTab}
             subTabTrigger={gradesSubTabTrigger}
@@ -1420,8 +1569,9 @@ export function App() {
             settings={settings}
             user={user}
             tasks={tasks}
-            sessions={sessions}
+            sessions={displayedSessions}
             syncLogs={syncLogs}
+            dirtyCount={dirtyCount}
             weatherInsight={weatherInsight}
             initialAuthMode={settingsAuthMode}
             authModeTrigger={settingsAuthTrigger}
@@ -1457,6 +1607,7 @@ export function App() {
 
       <ExamImportModal
         open={examImportOpen}
+        existingExams={exams}
         onConfirmExams={handleConfirmExamImport}
         onClose={() => setExamImportOpen(false)}
       />
@@ -1489,16 +1640,20 @@ export function App() {
 
       {importModalOpen && (
         <ExcelImportModal
+          existingSessions={sessions}
           defaultPreset={settings.campusPreset}
           customHours={settings.customHours}
           customCampuses={settings.customCampuses ?? []}
           onConfirmImport={handleConfirmExcelImport}
+          onPreviewSample={handlePreviewSampleSchedule}
           onClose={() => setImportModalOpen(false)}
         />
       )}
 
       {transcriptModalOpen && (
         <TranscriptImportModal
+          existingGrades={gradeRecords}
+          existingSummaries={semesterSummaries}
           onConfirm={handleConfirmTranscriptImport}
           onClose={() => setTranscriptModalOpen(false)}
         />
@@ -1584,23 +1739,37 @@ export function App() {
         </div>
       )}
 
-      {/* Toast Notification (supports 1-tap Undo action) */}
+      {/* Desktop Toast Notification (Mobile uses non-overlapping in-flow banner above content — U03) */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:max-w-md z-50 px-4 py-3 rounded-2xl bg-slate-800/95 text-slate-100 text-xs sm:text-sm font-medium border border-slate-700 shadow-2xl backdrop-blur flex items-center justify-between gap-3">
+        <div
+          role="status"
+          aria-live="polite"
+          className="hidden md:flex fixed bottom-6 right-6 max-w-md z-50 px-4 py-3 rounded-2xl bg-slate-800/95 text-slate-100 text-sm font-medium border border-slate-700 shadow-2xl backdrop-blur items-center justify-between gap-3"
+        >
           <span className="min-w-0 leading-snug">{toast.msg}</span>
-          {toast.actionLabel && toast.onAction && (
+          <div className="flex items-center gap-2 shrink-0">
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = toast.onAction;
+                  setToast(null);
+                  fn?.();
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {toast.actionLabel}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                const fn = toast.onAction;
-                setToast(null);
-                fn?.();
-              }}
-              className="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => setToast(null)}
+              aria-label="Đóng thông báo"
+              className="px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 text-sm font-bold cursor-pointer"
             >
-              {toast.actionLabel}
+              ×
             </button>
-          )}
+          </div>
         </div>
       )}
     </>

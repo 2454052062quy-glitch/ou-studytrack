@@ -11,6 +11,11 @@ import type {
 import { isTaskAutoPassed } from '../lib/taskHighlight';
 import { DEFAULT_CUSTOM_HOURS } from '../lib/campusPresets';
 import { DEFAULT_REMINDER_OFFSETS } from '../lib/reminderLogic';
+import { planScheduleMerge } from '../lib/ouExcelParser';
+import {
+  planTranscriptMerge,
+  type TranscriptMergeOptions,
+} from '../lib/ouTranscriptParser';
 
 export interface LocalMediaItem {
   key: string; // 'bg_image' | 'companion_avatar' | 'companion_avatar_raw' | 'voice_remind' | 'voice_done'
@@ -177,27 +182,48 @@ export async function markOverdueTasksDoneLocal(now: Date = new Date()): Promise
 }
 
 /**
- * Replaces a semester's class sessions locally, marking old ones deleted for GCal cleanup
- * and new ones pending for Google Calendar sync via Apps Script.
+ * Imports class sessions into IndexedDB with safe merge semantics by default (T01):
+ * - mode = 'merge' (default): additive upsert; NEVER soft-deletes existing sessions absent from the file,
+ *   and skips dirty writes for completely unchanged sessions.
+ * - mode = 'replace_semester': explicitly replaces only the target semester(s) present in `newSessions`.
  */
 export async function importSemesterSessionsLocal(
   semesterKey: string,
   newSessions: ClassSession[],
-): Promise<{ inserted: number; archivedOld: number }> {
-  const now = new Date().toISOString();
-  const newIdSet = new Set(newSessions.map((s) => s.id));
+  options?: { mode?: 'merge' | 'replace_semester' },
+): Promise<{
+  inserted: number;
+  updated: number;
+  unchanged: number;
+  archivedOld: number;
+}> {
+  if (newSessions.length === 0) {
+    return { inserted: 0, updated: 0, unchanged: 0, archivedOld: 0 };
+  }
 
+  const mode = options?.mode ?? 'merge';
+  const now = new Date().toISOString();
+  const normalizedIncoming = newSessions.map((s) => ({
+    ...s,
+    semesterKey: s.semesterKey || semesterKey,
+  }));
+
+  let inserted = 0;
+  let updated = 0;
+  let unchanged = 0;
   let archivedOld = 0;
 
   await db.transaction('rw', db.classSessions, async () => {
-    const existing = await db.classSessions
-      .where('semesterKey')
-      .equals(semesterKey)
-      .toArray();
+    const existing = await db.classSessions.toArray();
+    const plan = planScheduleMerge(existing, normalizedIncoming, mode, now);
 
-    for (const old of existing) {
-      if (!newIdSet.has(old.id) && !old.deletedAt) {
-        archivedOld += 1;
+    inserted = plan.addedSessions.length;
+    updated = plan.updatedSessions.length;
+    unchanged = plan.unchangedSessions.length;
+    archivedOld = plan.removedSessions.length;
+
+    if (mode === 'replace_semester' && plan.removedSessions.length > 0) {
+      for (const old of plan.removedSessions) {
         await db.classSessions.update(old.id, {
           deletedAt: now,
           gcalSyncStatus: 'deleted',
@@ -207,43 +233,78 @@ export async function importSemesterSessionsLocal(
       }
     }
 
-    // Preserve existing googleEventId when re-importing identical sessions
-    const existingMap = new Map(existing.map((e) => [e.id, e]));
-    const merged: ClassSession[] = newSessions.map((s) => {
-      const prev = existingMap.get(s.id);
-      const timeUnchanged =
-        prev &&
-        !prev.deletedAt &&
-        prev.startAt === s.startAt &&
-        prev.endAt === s.endAt &&
-        prev.room === s.room;
-
-      return {
-        ...s,
-        googleEventId: prev?.googleEventId ?? null,
-        gcalSyncStatus: timeUnchanged ? prev.gcalSyncStatus : 'pending',
-        updatedAt: now,
-        dirty: true,
-      };
-    });
-
-    await db.classSessions.bulkPut(merged);
+    if (plan.sessionsToWrite.length > 0) {
+      await db.classSessions.bulkPut(plan.sessionsToWrite);
+    }
   });
 
-  return { inserted: newSessions.length, archivedOld };
+  return { inserted, updated, unchanged, archivedOld };
 }
 
+/**
+ * Imports transcript grades & semester summaries inside a single atomic IndexedDB transaction (G01, G02, G03):
+ * - mode = 'merge' (default): NEVER soft-deletes existing grades absent from the file, NEVER overwrites
+ *   finalized grades with blank rows, and avoids redundant dirty flags on identical re-imports!
+ */
 export async function importTranscriptLocal(
   grades: GradeRecord[],
   semesters: SemesterSummary[],
-): Promise<{ gradeCount: number; semesterCount: number }> {
+  options?: TranscriptMergeOptions,
+): Promise<{
+  gradeCount: number;
+  semesterCount: number;
+  addedCount: number;
+  updatedCount: number;
+  keptCount: number;
+  protectedFinalCount: number;
+  removedCount: number;
+}> {
+  if (grades.length === 0) {
+    return {
+      gradeCount: 0,
+      semesterCount: 0,
+      addedCount: 0,
+      updatedCount: 0,
+      keptCount: 0,
+      protectedFinalCount: 0,
+      removedCount: 0,
+    };
+  }
+
   const now = new Date().toISOString();
-  const newGradeIds = new Set(grades.map((g) => g.id));
+  const mode = options?.mode ?? 'merge';
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let keptCount = 0;
+  let protectedFinalCount = 0;
+  let removedCount = 0;
+  let totalActiveGrades = 0;
+  let totalSummaries = 0;
 
   await db.transaction('rw', [db.gradeRecords, db.semesterSummaries], async () => {
-    const existingGrades = await db.gradeRecords.toArray();
-    for (const old of existingGrades) {
-      if (!newGradeIds.has(old.id) && !old.deletedAt) {
+    const [existingGrades, existingSummaries] = await Promise.all([
+      db.gradeRecords.toArray(),
+      db.semesterSummaries.toArray(),
+    ]);
+
+    const plan = planTranscriptMerge(
+      existingGrades,
+      existingSummaries,
+      { grades, semesters, skippedRows: [] },
+      { ...options, mode, nowIso: now },
+    );
+
+    addedCount = plan.addedGrades.length;
+    updatedCount = plan.updatedGrades.length;
+    keptCount = plan.keptGrades.length;
+    protectedFinalCount = plan.protectedFinalGrades.length;
+    removedCount = plan.removedGrades.length;
+    totalActiveGrades = plan.mergedActiveGrades.length;
+    totalSummaries = plan.mergedSummaries.length;
+
+    if (mode === 'replace' && plan.removedGrades.length > 0) {
+      for (const old of plan.removedGrades) {
         await db.gradeRecords.update(old.id, {
           deletedAt: now,
           updatedAt: now,
@@ -252,15 +313,23 @@ export async function importTranscriptLocal(
       }
     }
 
-    await db.gradeRecords.bulkPut(
-      grades.map((g) => ({ ...g, updatedAt: now, deletedAt: null, dirty: true })),
-    );
-    await db.semesterSummaries.bulkPut(
-      semesters.map((s) => ({ ...s, updatedAt: now, dirty: true })),
-    );
+    if (plan.gradesToWrite.length > 0) {
+      await db.gradeRecords.bulkPut(plan.gradesToWrite);
+    }
+    if (plan.summariesToWrite.length > 0) {
+      await db.semesterSummaries.bulkPut(plan.summariesToWrite);
+    }
   });
 
-  return { gradeCount: grades.length, semesterCount: semesters.length };
+  return {
+    gradeCount: totalActiveGrades,
+    semesterCount: totalSummaries,
+    addedCount,
+    updatedCount,
+    keptCount,
+    protectedFinalCount,
+    removedCount,
+  };
 }
 
 export async function saveGradeRecordLocal(
@@ -279,7 +348,10 @@ export async function saveGradeRecordLocal(
 export async function importDrlActivitiesLocal(
   semesterKey: string,
   activities: DrlActivity[],
+  options?: { mode?: 'merge' | 'replace_semester' },
 ): Promise<{ imported: number }> {
+  if (activities.length === 0) return { imported: 0 };
+  const mode = options?.mode ?? 'merge';
   const now = new Date().toISOString();
   const normalizedSem =
     /^\d{3}$/.test(semesterKey.trim()) ? `20${semesterKey.trim()}` : semesterKey.trim();
@@ -287,19 +359,21 @@ export async function importDrlActivitiesLocal(
   const newIds = new Set(activities.map((a) => a.id));
 
   await db.transaction('rw', db.drlActivities, async () => {
-    // Only replace previously earned items for this semester (including legacy 3-digit alias like '253' vs '20253'; preserve upcoming events!)
     const all = await db.drlActivities.toArray();
     const existing = all.filter(
       (a) => a.semesterKey === normalizedSem || a.semesterKey === shortAlias,
     );
 
-    for (const old of existing) {
-      if (old.status === 'earned' && !newIds.has(old.id) && !old.deletedAt) {
-        await db.drlActivities.update(old.id, {
-          deletedAt: now,
-          updatedAt: now,
-          dirty: true,
-        });
+    // X11 / Section 2 #1: Default 'merge' preserves previously earned DRL records absent from partial imports.
+    if (mode === 'replace_semester') {
+      for (const old of existing) {
+        if (old.status === 'earned' && !newIds.has(old.id) && !old.deletedAt) {
+          await db.drlActivities.update(old.id, {
+            deletedAt: now,
+            updatedAt: now,
+            dirty: true,
+          });
+        }
       }
     }
 

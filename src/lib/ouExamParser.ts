@@ -17,6 +17,17 @@ export interface ExamRecord {
   note: string;
   isBanned: boolean;
   startPeriod?: number;
+  /** Optional metadata for ambiguous Excel Date cells (E01) so preview shows source vs alternate date */
+  rawExcelDateYmd?: string;
+  altSwappedDateYmd?: string;
+  isAmbiguousExcelDate?: boolean;
+  wasAutoSwapped?: boolean;
+}
+
+export interface RescheduledExamMatch {
+  incoming: ExamRecord;
+  existing: ExamRecord;
+  kind: 'same_slot_update' | 'rescheduled_date';
 }
 
 export interface ParsedExamResult {
@@ -302,19 +313,21 @@ export function parseOuExamRows(rows: unknown[][]): ParsedExamResult {
   const medianAnchor =
     anchorTimes.length > 0 ? anchorTimes[Math.floor(anchorTimes.length / 2)] : null;
 
-  // Heal Excel M/D/YYYY swapped dates
+  // E01: Heal Excel M/D/YYYY swapped dates ONLY when unambiguous text-date anchor rows
+  // prove a large locale-swap discrepancy (>35 days closer to the exam period median).
+  // NEVER blindly swap a genuine Excel Date object (e.g., 2027-01-05) when no text anchor exists!
   const exams: ExamRecord[] = pending.map((p) => {
     let resolvedYmd = p.dateCand.asIsYmd;
-    if (p.dateCand.isExcelDateObj && p.dateCand.swappedYmd) {
-      if (medianAnchor !== null) {
-        const diffAsIs = Math.abs(ymdToMs(p.dateCand.asIsYmd) - medianAnchor);
-        const diffSwapped = Math.abs(ymdToMs(p.dateCand.swappedYmd) - medianAnchor);
-        if (diffSwapped < diffAsIs) {
-          resolvedYmd = p.dateCand.swappedYmd;
-        }
-      } else {
-        // When all rows are Excel Date objects in an OU export, Vietnamese DD/MM/YYYY -> US M/D/YYYY is standard
+    let wasAutoSwapped = false;
+    const isAmbiguousExcelDate = Boolean(p.dateCand.isExcelDateObj && p.dateCand.swappedYmd);
+
+    if (isAmbiguousExcelDate && p.dateCand.swappedYmd && medianAnchor !== null) {
+      const diffAsIs = Math.abs(ymdToMs(p.dateCand.asIsYmd) - medianAnchor);
+      const diffSwapped = Math.abs(ymdToMs(p.dateCand.swappedYmd) - medianAnchor);
+      const THIRTY_FIVE_DAYS_MS = 35 * 86_400_000;
+      if (diffSwapped < diffAsIs && diffAsIs - diffSwapped > THIRTY_FIVE_DAYS_MS) {
         resolvedYmd = p.dateCand.swappedYmd;
+        wasAutoSwapped = true;
       }
     }
 
@@ -336,6 +349,14 @@ export function parseOuExamRows(rows: unknown[][]): ParsedExamResult {
       note: p.note,
       isBanned: p.isBanned,
       startPeriod: p.startPeriod,
+      ...(isAmbiguousExcelDate
+        ? {
+            rawExcelDateYmd: p.dateCand.asIsYmd,
+            altSwappedDateYmd: p.dateCand.swappedYmd,
+            isAmbiguousExcelDate: true,
+            wasAutoSwapped,
+          }
+        : {}),
     };
   });
 
@@ -347,6 +368,72 @@ export function parseOuExamRows(rows: unknown[][]): ParsedExamResult {
     exams: Array.from(dedup.values()).sort((a, b) => a.startAt.localeCompare(b.startAt)),
     warnings,
   };
+}
+
+/**
+ * Switches an ambiguous Excel-date ExamRecord between its raw Excel Date and swapped DD/MM <-> MM/DD date,
+ * recomputing deterministic `id`, `examDate`, and `startAt`.
+ */
+export function toggleExamAmbiguousDate(exam: ExamRecord): ExamRecord {
+  if (!exam.rawExcelDateYmd || !exam.altSwappedDateYmd) return exam;
+  const nextYmd =
+    exam.examDate === exam.rawExcelDateYmd
+      ? exam.altSwappedDateYmd
+      : exam.rawExcelDateYmd;
+  const startAt = `${nextYmd}T${exam.startTime}:00+07:00`;
+  const id = `exam-${exam.courseCode}-${nextYmd}-${exam.startTime.replace(':', '')}-${exam.groupCode || '0'}`;
+  return {
+    ...exam,
+    id,
+    examDate: nextYmd,
+    startAt,
+    wasAutoSwapped: nextYmd === exam.altSwappedDateYmd,
+  };
+}
+
+/**
+ * Detects both exact-slot updates (E02: room/location changed) and rescheduled exam dates (E03:
+ * same courseCode + groupCode + examType within 90 days whose date/time moved).
+ */
+export function detectRescheduledExamMatches(
+  existingExams: ExamRecord[],
+  incomingExams: ExamRecord[],
+): RescheduledExamMatch[] {
+  const existingById = new Map(existingExams.map((e) => [e.id, e]));
+  const matches: RescheduledExamMatch[] = [];
+  const NINETY_DAYS_MS = 90 * 86_400_000;
+
+  for (const inc of incomingExams) {
+    const exact = existingById.get(inc.id);
+    if (exact) {
+      const changed =
+        exact.room !== inc.room ||
+        exact.location !== inc.location ||
+        exact.note !== inc.note ||
+        exact.courseName !== inc.courseName;
+      if (changed) {
+        matches.push({ incoming: inc, existing: exact, kind: 'same_slot_update' });
+      }
+      continue;
+    }
+
+    const incMs = new Date(inc.startAt).getTime();
+    const candidate = existingExams.find((ex) => {
+      if (ex.courseCode.toUpperCase() !== inc.courseCode.toUpperCase()) return false;
+      if ((ex.groupCode || '').toUpperCase() !== (inc.groupCode || '').toUpperCase()) return false;
+      if (normalizeHeader(ex.examType) !== normalizeHeader(inc.examType)) return false;
+      if (ex.examDate === inc.examDate && ex.startTime === inc.startTime) return false;
+      const exMs = new Date(ex.startAt).getTime();
+      if (Number.isNaN(incMs) || Number.isNaN(exMs)) return true;
+      return Math.abs(incMs - exMs) <= NINETY_DAYS_MS;
+    });
+
+    if (candidate) {
+      matches.push({ incoming: inc, existing: candidate, kind: 'rescheduled_date' });
+    }
+  }
+
+  return matches;
 }
 
 export async function parseOuExamExcelFile(file: File): Promise<ParsedExamResult> {

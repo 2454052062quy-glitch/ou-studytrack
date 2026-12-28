@@ -1,12 +1,19 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import { sanitizeCustomCampuses } from './campusPresets';
-import { loadLmsUrlUpdatedAt, saveLmsUrlUpdatedAt } from './lmsLinkHealth';
+import { cleanupSimulatorStorageForGrades } from './gradeSimStorage';
+import {
+  loadLmsUrlUpdatedAt,
+  saveLmsUrlUpdatedAt,
+  saveLmsVerifyState,
+  validateLmsCalendarUrl,
+} from './lmsLinkHealth';
 import {
   loadExams,
   reconstructExamsFromTasks,
   saveExams,
   type ExamRecord,
 } from './ouExamParser';
+import { isGradeFinalized } from './ouTranscriptParser';
 import {
   loadAttendanceMap,
   loadCourseNotes,
@@ -838,6 +845,109 @@ export function resolveMergedLmsIcsUrl(
 }
 
 /**
+ * Resolves the authoritative `semesterKey` for device B during Cloud Sync (C01):
+ * 1. If local has unsynced settings changes, keep local `semesterKey`.
+ * 2. Otherwise prefer valid 5-digit `remoteSemesterKey` from `user_settings`.
+ * 3. If `remoteSemesterKey` is missing/default AND there are no active sessions in it,
+ *    while synced sessions exist in a newer semester (e.g., `20262`), adopt the newest synced semester
+ *    so device B matches device A and triggers LMS `/261/` mismatch warnings consistently.
+ */
+export function resolveSyncedSemesterKey(params: {
+  localSemesterKey: string;
+  remoteSemesterKey?: string | null;
+  settingsDirty: boolean;
+  activeSessions: ClassSession[];
+}): string {
+  const validFive = (v?: string | null) =>
+    typeof v === 'string' && /^\d{5}$/.test(v.trim()) ? v.trim() : '';
+
+  const localSem = validFive(params.localSemesterKey) || params.localSemesterKey;
+  if (params.settingsDirty) return localSem;
+
+  const remoteSem = validFive(params.remoteSemesterKey);
+  const nonDeleted = params.activeSessions.filter((s) => !s.deletedAt && validFive(s.semesterKey));
+  const semSet = Array.from(new Set(nonDeleted.map((s) => s.semesterKey.trim()))).sort();
+
+  // If remote explicitly set a semester that has sessions (or is newer than local), honor it directly
+  if (remoteSem && (semSet.includes(remoteSem) || remoteSem !== localSem)) {
+    // Only override remoteSem when remoteSem is still legacy default '20261' with ZERO sessions while a newer semester exists
+    if (
+      remoteSem === '20261' &&
+      !semSet.includes(remoteSem) &&
+      semSet.length > 0 &&
+      semSet[semSet.length - 1] > remoteSem
+    ) {
+      return semSet[semSet.length - 1];
+    }
+    return remoteSem;
+  }
+
+  // Fallback when remote_settings had no semester_key yet: pick newest synced semester if local has no sessions
+  if (semSet.length > 0 && !semSet.includes(localSem)) {
+    const newest = semSet[semSet.length - 1];
+    if (!localSem || newest > localSem) return newest;
+  }
+
+  return remoteSem || localSem;
+}
+
+/**
+ * Safeguard against legacy pre-fix bulk-delete wipes propagating to Cloud (Section 2 #6):
+ * If >= 2 dirty soft-deleted `gradeRecords` share the exact same `deletedAt` timestamp
+ * while active grades remain in another semester, quarantine those suspicious delete flags
+ * instead of silently deleting historical courses on Cloud!
+ */
+export function partitionSafeGradeDeletes(
+  dirtyGrades: GradeRecord[],
+  allLocalGrades: GradeRecord[],
+): {
+  safeToPush: GradeRecord[];
+  quarantinedDeletes: GradeRecord[];
+} {
+  const deletedDirty = dirtyGrades.filter((g) => Boolean(g.deletedAt));
+  if (deletedDirty.length < 2) {
+    return { safeToPush: dirtyGrades, quarantinedDeletes: [] };
+  }
+
+  // Count how many dirty deletes share the exact same deletedAt timestamp
+  const byStamp = new Map<string, GradeRecord[]>();
+  for (const g of deletedDirty) {
+    const stamp = g.deletedAt ?? '';
+    const arr = byStamp.get(stamp) ?? [];
+    arr.push(g);
+    byStamp.set(stamp, arr);
+  }
+
+  const activeSemesters = new Set(
+    allLocalGrades
+      .filter((g) => !g.deletedAt && g.semesterOrder > 0)
+      .map((g) => g.semesterOrder),
+  );
+
+  const suspiciousIds = new Set<string>();
+  for (const batch of byStamp.values()) {
+    if (batch.length >= 2) {
+      const batchSemesters = new Set(batch.map((g) => g.semesterOrder));
+      const affectsOtherSemester =
+        activeSemesters.size > 0 &&
+        Array.from(batchSemesters).some((ord) => !activeSemesters.has(ord));
+      if (affectsOtherSemester) {
+        for (const g of batch) suspiciousIds.add(g.id);
+      }
+    }
+  }
+
+  if (suspiciousIds.size === 0) {
+    return { safeToPush: dirtyGrades, quarantinedDeletes: [] };
+  }
+
+  return {
+    safeToPush: dirtyGrades.filter((g) => !suspiciousIds.has(g.id)),
+    quarantinedDeletes: dirtyGrades.filter((g) => suspiciousIds.has(g.id)),
+  };
+}
+
+/**
  * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
  */
 export async function syncWithCloud(): Promise<SyncResult> {
@@ -1164,38 +1274,61 @@ export async function syncWithCloud(): Promise<SyncResult> {
       await updateSettings({ lmsIcsUrl: mergedLmsIcsUrl });
     }
 
-    if (!localSettings.settingsDirty && remoteSettings) {
+    if (!localSettings.settingsDirty) {
       const patch: Partial<typeof localSettings> = {};
-      if (mergedLmsIcsUrl !== (localSettings.lmsIcsUrl ?? '').trim()) {
-        patch.lmsIcsUrl = mergedLmsIcsUrl;
+      const allSyncedSessions = await db.classSessions.toArray();
+      const resolvedSem = resolveSyncedSemesterKey({
+        localSemesterKey: localSettings.semesterKey,
+        remoteSemesterKey:
+          typeof remoteSettings?.semester_key === 'string'
+            ? remoteSettings.semester_key
+            : null,
+        settingsDirty: Boolean(localSettings.settingsDirty),
+        activeSessions: allSyncedSessions,
+      });
+      if (resolvedSem && resolvedSem !== localSettings.semesterKey) {
+        patch.semesterKey = resolvedSem;
       }
-      if (stableJson(mergedCleanLinks) !== stableJson(localSettings.courseLinks ?? {})) {
-        patch.courseLinks = mergedCleanLinks;
-      }
-      if (typeof remoteSettings.evening_report_enabled === 'boolean') {
-        patch.eveningReportEnabled = remoteSettings.evening_report_enabled;
-      }
-      if (
-        typeof remoteSettings.evening_report_time === 'string' &&
-        remoteSettings.evening_report_time
-      ) {
-        patch.eveningReportTime = remoteSettings.evening_report_time;
-      }
-      if (typeof remoteSettings.evening_report_email === 'boolean') {
-        patch.eveningReportEmail = remoteSettings.evening_report_email;
-      }
-      if (
-        remoteSettings.timetable_palette &&
-        typeof remoteSettings.timetable_palette === 'object'
-      ) {
-        patch.timetablePalette = sanitizeTimetablePalette(
-          remoteSettings.timetable_palette as Partial<
-            NonNullable<typeof localSettings.timetablePalette>
-          >,
-        );
-      }
-      if (Array.isArray(remoteSettings.custom_campuses)) {
-        patch.customCampuses = sanitizeCustomCampuses(remoteSettings.custom_campuses);
+
+      if (remoteSettings) {
+        if (
+          typeof remoteSettings.campus_preset === 'string' &&
+          remoteSettings.campus_preset.trim() &&
+          remoteSettings.campus_preset.trim() !== localSettings.campusPreset
+        ) {
+          patch.campusPreset = remoteSettings.campus_preset.trim() as typeof localSettings.campusPreset;
+        }
+        if (mergedLmsIcsUrl !== (localSettings.lmsIcsUrl ?? '').trim()) {
+          patch.lmsIcsUrl = mergedLmsIcsUrl;
+        }
+        if (stableJson(mergedCleanLinks) !== stableJson(localSettings.courseLinks ?? {})) {
+          patch.courseLinks = mergedCleanLinks;
+        }
+        if (typeof remoteSettings.evening_report_enabled === 'boolean') {
+          patch.eveningReportEnabled = remoteSettings.evening_report_enabled;
+        }
+        if (
+          typeof remoteSettings.evening_report_time === 'string' &&
+          remoteSettings.evening_report_time
+        ) {
+          patch.eveningReportTime = remoteSettings.evening_report_time;
+        }
+        if (typeof remoteSettings.evening_report_email === 'boolean') {
+          patch.eveningReportEmail = remoteSettings.evening_report_email;
+        }
+        if (
+          remoteSettings.timetable_palette &&
+          typeof remoteSettings.timetable_palette === 'object'
+        ) {
+          patch.timetablePalette = sanitizeTimetablePalette(
+            remoteSettings.timetable_palette as Partial<
+              NonNullable<typeof localSettings.timetablePalette>
+            >,
+          );
+        }
+        if (Array.isArray(remoteSettings.custom_campuses)) {
+          patch.customCampuses = sanitizeCustomCampuses(remoteSettings.custom_campuses);
+        }
       }
       if (Object.keys(patch).length > 0) {
         await updateSettings({ ...patch, settingsDirty: false });
@@ -1313,7 +1446,15 @@ export async function syncWithCloud(): Promise<SyncResult> {
         ((remoteGrades ?? []) as { id: string }[]).map((r) => r.id),
       );
 
-      const dirtyGrades = await db.gradeRecords.filter((g) => Boolean(g.dirty)).toArray();
+      const allLocalGrades = await db.gradeRecords.toArray();
+      const rawDirtyGrades = allLocalGrades.filter((g) => Boolean(g.dirty));
+      const { safeToPush: dirtyGrades, quarantinedDeletes } = partitionSafeGradeDeletes(
+        rawDirtyGrades,
+        allLocalGrades,
+      );
+      if (quarantinedDeletes.length > 0 && !extraTableWarning) {
+        extraTableWarning = `Đã chặn đẩy ${quarantinedDeletes.length} cờ xóa bảng điểm bất thường lên Cloud để bảo toàn lịch sử`;
+      }
       if (!gPullErr && dirtyGrades.length > 0) {
         const { itemsToPush: gradesToPush, rekeyedOldIds: rekeyedGradeOldIds } =
           reconcileUserScopedRecords(
@@ -1380,7 +1521,17 @@ export async function syncWithCloud(): Promise<SyncResult> {
             deletedAt: (r.deleted_at as string | null) ?? null,
             dirty: false,
           };
-          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
+          // G02 bidirectional guard: never let a blank remote row overwrite a finalized local grade!
+          const remoteIsBlankOverLocalFinal =
+            Boolean(local) &&
+            !local!.deletedAt &&
+            isGradeFinalized(local!) &&
+            !isGradeFinalized(remote) &&
+            !remote.deletedAt;
+          if (
+            !remoteIsBlankOverLocalFinal &&
+            (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt)))
+          ) {
             merged.push(remote);
           }
         }
@@ -1388,6 +1539,9 @@ export async function syncWithCloud(): Promise<SyncResult> {
           await db.gradeRecords.bulkPut(merged);
           pulledGrades = merged.length;
         }
+        // G07: Keep local simulator predictions reconciled after Cloud grade sync
+        const latestLocalGrades = await db.gradeRecords.toArray();
+        cleanupSimulatorStorageForGrades(latestLocalGrades);
       }
 
       const { data: remoteSummaries, error: sPullErr } = await supabase
@@ -1628,19 +1782,22 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
 }> {
   const trimmed = rawUrl.trim();
   if (trimmed) {
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'https:') {
-        return { ok: false, message: 'Link LMS .ics phải bắt đầu bằng https://' };
-      }
-    } catch {
-      return { ok: false, message: 'Link không đúng định dạng URL hợp lệ.' };
+    const valid = validateLmsCalendarUrl(trimmed);
+    if (!valid.ok) {
+      return {
+        ok: false,
+        message: valid.reason ?? 'Link lịch LMS (.ics) không hợp lệ.',
+      };
     }
   }
 
   const nowIso = new Date().toISOString();
   const nextLmsUpdatedAt = trimmed ? nowIso : '';
   saveLmsUrlUpdatedAt(nextLmsUpdatedAt);
+  // C03: Mark newly saved link as unverified until an actual LMS scan succeeds!
+  saveLmsVerifyState(
+    trimmed ? { url: trimmed, status: 'unverified', checkedAt: nowIso } : null,
+  );
   touchExtrasSyncMeta('lms', nextLmsUpdatedAt);
   await updateSettings({ lmsIcsUrl: trimmed, settingsDirty: true });
 
@@ -1714,12 +1871,12 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
   }
 
   await updateSettings({ settingsDirty: false });
-  // Push updated `lmsUrlUpdatedAt` timestamp inside `course_links` envelope so Apps Script resets the 60-day timer immediately
+  // Push updated `lmsUrlUpdatedAt` timestamp inside `course_links` envelope so Apps Script resets the refresh timer immediately
   void syncWithCloud();
   return {
     ok: true,
     message: trimmed
-      ? 'Đã lưu link LMS lên Cloud & đặt lại mốc theo dõi 60 ngày! Cả Vercel lẫn Google Apps Script sẽ tự dùng link mới.'
+      ? 'Đã lưu link LMS lên Cloud (chưa xác minh nội dung lịch — hãy bấm "Quét LMS OU" để kiểm tra kết nối thực tế).'
       : 'Đã xóa link LMS trong Cài đặt Cloud (sẽ quay lại dùng biến dự phòng nếu có).',
   };
 }
@@ -1740,6 +1897,9 @@ export async function triggerImmediateLmsSync(): Promise<{
     };
   }
 
+  const currentSettings = await ensureDefaultSettings();
+  const currentUrl = (currentSettings.lmsIcsUrl ?? '').trim();
+
   try {
     const res = await fetch('/api/lms-sync', {
       method: 'POST',
@@ -1753,23 +1913,52 @@ export async function triggerImmediateLmsSync(): Promise<{
     try {
       data = rawText ? (JSON.parse(rawText) as typeof data) : {};
     } catch {
-      return {
-        ok: false,
-        message: `Server trả lỗi (HTTP ${res.status}): ${rawText.slice(0, 140)}`,
-      };
+      const errMsg = `Server trả lỗi (HTTP ${res.status}): ${rawText.slice(0, 140)}`;
+      if (currentUrl) {
+        saveLmsVerifyState({
+          url: currentUrl,
+          status: 'error',
+          checkedAt: new Date().toISOString(),
+          message: errMsg,
+        });
+      }
+      return { ok: false, message: errMsg };
     }
     if (!res.ok) {
-      return { ok: false, message: data.error || data.message || `HTTP ${res.status}` };
+      const errMsg = data.error || data.message || `HTTP ${res.status}`;
+      if (currentUrl) {
+        saveLmsVerifyState({
+          url: currentUrl,
+          status: 'error',
+          checkedAt: new Date().toISOString(),
+          message: errMsg,
+        });
+      }
+      return { ok: false, message: errMsg };
+    }
+    if (currentUrl) {
+      saveLmsVerifyState({
+        url: currentUrl,
+        status: 'verified',
+        checkedAt: new Date().toISOString(),
+        message: data.message,
+      });
     }
     await syncWithCloud();
-    return { ok: true, message: data.message || 'Đã quét xong LMS OU!' };
+    return { ok: true, message: data.message || 'Đã quét & xác minh lịch LMS OU thành công!' };
   } catch (err) {
-    return {
-      ok: false,
-      message: extractErrorMessage(
-        err,
-        'Không thể gọi /api/lms-sync (kiểm tra triển khai Vercel).',
-      ),
-    };
+    const errMsg = extractErrorMessage(
+      err,
+      'Không thể gọi /api/lms-sync (kiểm tra triển khai Vercel).',
+    );
+    if (currentUrl) {
+      saveLmsVerifyState({
+        url: currentUrl,
+        status: 'error',
+        checkedAt: new Date().toISOString(),
+        message: errMsg,
+      });
+    }
+    return { ok: false, message: errMsg };
   }
 }
