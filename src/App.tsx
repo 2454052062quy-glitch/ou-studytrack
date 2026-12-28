@@ -1390,9 +1390,11 @@ export function App() {
         open={notifOpen}
         items={inAppNotifications}
         readIds={readNotifIds}
+        hasImportedSchedule={sessions.some((s) => !s.deletedAt)}
         onMarkRead={handleMarkNotifRead}
         onMarkAllRead={handleMarkAllNotifsRead}
         onNavigateTab={navigateTab}
+        onOpenImport={() => setImportModalOpen(true)}
         onClose={() => setNotifOpen(false)}
       />
 

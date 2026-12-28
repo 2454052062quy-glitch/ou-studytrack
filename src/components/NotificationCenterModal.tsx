@@ -9,6 +9,7 @@ import {
   CloudRain,
   Clock,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Flag,
   Flame,
@@ -26,9 +27,11 @@ interface NotificationCenterModalProps {
   open: boolean;
   items: InAppNotificationItem[];
   readIds: Set<string>;
+  hasImportedSchedule?: boolean;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
   onNavigateTab: (tab: NavTab, subTab?: string) => void;
+  onOpenImport?: () => void;
   onClose: () => void;
 }
 
@@ -38,9 +41,11 @@ export function NotificationCenterModal({
   open,
   items,
   readIds,
+  hasImportedSchedule = true,
   onMarkRead,
   onMarkAllRead,
   onNavigateTab,
+  onOpenImport,
   onClose,
 }: NotificationCenterModalProps) {
   const [filter, setFilter] = useState<NotifFilter>('all');
@@ -191,14 +196,40 @@ export function NotificationCenterModal({
         {/* Notification List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {visible.length === 0 ? (
-            <div className="py-10 px-4 text-center space-y-2">
+            <div className="py-10 px-4 text-center space-y-2.5">
               <Bell className="w-8 h-8 text-slate-600 mx-auto" />
-              <p className="text-sm font-semibold text-slate-300">
-                Hiện chưa có cảnh báo nào!
-              </p>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Mọi deadline gấp (≤ 48h), lịch học sắp vào tiết và cảnh báo mưa/nắng/kẹt xe theo cơ sở OU sẽ tự gom vào đây.
-              </p>
+              {!hasImportedSchedule && filter !== 'deadline' ? (
+                <>
+                  <p className="text-sm font-semibold text-slate-300">
+                    Chưa có lịch học hay thông báo nào
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Bạn chưa nạp thời khóa biểu hoặc thêm công việc. Hãy Import TKB và gắn link LMS OU để OUMate tự nhắc giờ vào lớp, deadline &amp; lịch thi nhé!
+                  </p>
+                  {onOpenImport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenImport();
+                      }}
+                      className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      Import TKB ngay
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-slate-300">
+                    Hiện chưa có cảnh báo nào!
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Mọi deadline gấp (≤ 48h), lịch học sắp vào tiết và cảnh báo mưa/nắng/kẹt xe theo cơ sở OU sẽ tự gom vào đây.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             visible.map((item) => {

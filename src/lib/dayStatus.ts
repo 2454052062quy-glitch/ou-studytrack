@@ -95,6 +95,8 @@ export function analyzeTodaySchedule(
     kpiSubtext = 'hôm nay có lịch thi';
   } else if (todaySessions.length === 0 && todayExamState === 'finished') {
     kpiSubtext = 'đã thi xong hôm nay';
+  } else if (todaySessions.length === 0 && !hasAnyImportedSessions) {
+    kpiSubtext = 'chưa nhập TKB';
   } else if (todaySessions.length === 0 && isWeekend) {
     kpiSubtext = 'cuối tuần nghỉ ngơi';
   } else if (todaySessions.length === 0 && hasAnyImportedSessions) {

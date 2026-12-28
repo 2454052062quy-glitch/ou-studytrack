@@ -35,7 +35,20 @@ interface GasContext {
     forceTest: boolean,
   ) => { sent: number; summary: string };
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
+  prepareEveningBriefingForUser_: (
+    cfg: Record<string, unknown>,
+    targetUserId: string,
+    forceSend: boolean,
+    weatherCache: Record<string, unknown>,
+    opts?: Record<string, unknown>,
+  ) => { mode: string; summary: string; payload?: Record<string, unknown> };
   dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
+  PropertiesService?: {
+    getScriptProperties: () => {
+      getProperty: (k: string) => string | null;
+      setProperty: (k: string, v: string) => void;
+    };
+  };
   supabaseRequest_: (...args: unknown[]) => unknown;
   notifyAllChannels_: (cfg: unknown, msg: Record<string, unknown>) => void;
   MailApp?: { sendEmail: (opts: Record<string, unknown>) => void };
@@ -457,5 +470,49 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
 
     // Past 90-minute window -> skip
     expect(gas.evaluateEveningTimingGas_(targetMs + 95 * 60_000, ymd, '21:00').mode).toBe('skip');
+  });
+
+  it('skips automatic evening push and avoids "Trống lịch học" on test send when user has not imported TKB', () => {
+    const gas = loadGasSandbox({
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: () => null,
+          setProperty: () => {},
+        }),
+      },
+      Utilities: {
+        formatDate: (_d: Date, _tz: string, fmt: string) => {
+          if (fmt === 'yyyy-MM-dd') return '2026-12-28';
+          if (fmt === 'dd/MM') return '29/12';
+          if (fmt === 'u') return '2';
+          return '21:00';
+        },
+      },
+      evaluateEveningTimingGas_: () => ({
+        mode: 'send_now',
+        waitMs: 0,
+        targetEpochMs: Date.now(),
+        targetHm: '21:00',
+      }),
+      supabaseRequest_: (_cfg: unknown, _method: unknown, reqPath: unknown) => {
+        if (String(reqPath).includes('user_settings')) {
+          return [{ evening_report_enabled: true, evening_report_time: '21:00', evening_report_email: false }];
+        }
+        return [];
+      },
+    });
+
+    const cfg = { supabaseUserId: 'new-user-1', appUrl: 'https://ou-studytrack.vercel.app' };
+    // Automatic scheduled push -> skipped cleanly (no misleading "Trống lịch học" spam!)
+    const autoRes = gas.prepareEveningBriefingForUser_(cfg, 'new-user-1', false, {});
+    expect(autoRes.mode).toBe('skip');
+    expect(autoRes.summary).toContain('chưa nạp TKB');
+
+    // Manual "Gửi thử báo cáo tối" -> honest prompt to import TKB instead of "Trống lịch học"
+    const testRes = gas.prepareEveningBriefingForUser_(cfg, 'new-user-1', true, {});
+    expect(testRes.mode).toBe('send_now');
+    expect(testRes.payload?.title).toBe('📋 Chưa nhập thời khóa biểu');
+    expect(String(testRes.payload?.body)).toContain('chưa nhập thời khóa biểu');
+    expect(String(testRes.payload?.body)).not.toContain('Không có tiết học');
   });
 });

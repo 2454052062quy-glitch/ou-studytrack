@@ -8,6 +8,7 @@ export interface EveningReportData {
   tomorrowKey: string;
   tomorrowWeekdayLabel: string;
   tomorrowShortDate: string;
+  hasImportedSchedule: boolean;
   doneToday: TaskItem[];
   tomorrowClasses: ClassSession[];
   tomorrowDeadlines: TaskItem[];
@@ -43,6 +44,7 @@ export function buildEveningReportEmailHtml(params: {
   tomorrowDeadlines: TaskItem[];
   tomorrowWeatherLine?: string;
   appUrl?: string;
+  hasImportedSchedule?: boolean;
 }): string {
   const {
     tomorrowWeekdayLabel,
@@ -52,6 +54,7 @@ export function buildEveningReportEmailHtml(params: {
     tomorrowDeadlines,
     tomorrowWeatherLine,
     appUrl,
+    hasImportedSchedule = true,
   } = params;
 
   let html =
@@ -70,7 +73,9 @@ export function buildEveningReportEmailHtml(params: {
 
   html += `<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:6px;">📅 Lịch học ${escapeHtml(tomorrowWeekdayLabel)} (${escapeHtml(tomorrowShortDate)})</div>`;
   if (tomorrowClasses.length === 0) {
-    html += '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>';
+    html += hasImportedSchedule
+      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>'
+      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này — vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
   } else {
     html += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#1e293b;">';
     for (const c of tomorrowClasses) {
@@ -131,8 +136,11 @@ export function buildEveningReport(
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-  const tomorrowClasses = sessions
-    .filter((s) => !s.deletedAt && s.date === tomorrowKey)
+  const activeSessions = sessions.filter((s) => !s.deletedAt);
+  const hasImportedSchedule = activeSessions.length > 0;
+
+  const tomorrowClasses = activeSessions
+    .filter((s) => s.date === tomorrowKey)
     .sort(
       (a, b) =>
         a.startPeriod - b.startPeriod || a.startAt.localeCompare(b.startAt),
@@ -160,13 +168,14 @@ export function buildEveningReport(
   const hasImportantTomorrow =
     tomorrowFinalExams.length > 0 || tomorrowMajorEvents.length > 0;
 
-  // Build crisp Push Notification title & body for lock screen (NEVER say "chill weekend" before an exam!)
+  // Build crisp Push Notification title & body for lock screen
+  // NEVER say "chill weekend" or "Trống lịch học" if the user hasn't imported a timetable yet or has an exam!
   const todayDow = now.getDay(); // 5=Fri, 6=Sat, 0=Sun
   const isFridayNightFree =
-    todayDow === 5 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+    hasImportedSchedule && todayDow === 5 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
   const isSaturdayNightFree =
-    todayDow === 6 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
-  const isSundayNight = todayDow === 0 && !hasImportantTomorrow;
+    hasImportedSchedule && todayDow === 6 && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  const isSundayNight = hasImportedSchedule && todayDow === 0 && !hasImportantTomorrow;
 
   let pushTitle: string;
   if (tomorrowFinalExams.length === 1) {
@@ -190,6 +199,14 @@ export function buildEveningReport(
     pushTitle = '✨ Chúc Chủ Nhật chill!';
   } else if (tomorrowClasses.length > 0) {
     pushTitle = `🌙 ${tomorrowWeekdayLabel}: ${tomorrowClasses.length} buổi học`;
+  } else if (!hasImportedSchedule) {
+    if (tomorrowOtherDeadlines.length > 0) {
+      pushTitle = `🌙 ${tomorrowWeekdayLabel}: ${tomorrowOtherDeadlines.length} hạn nộp`;
+    } else if (doneToday.length > 0) {
+      pushTitle = `🌙 Tổng kết hôm nay (${doneToday.length} việc xong)`;
+    } else {
+      pushTitle = '📋 Chưa nhập thời khóa biểu';
+    }
   } else {
     pushTitle = `🌙 ${tomorrowWeekdayLabel}: Trống lịch học`;
   }
@@ -232,7 +249,13 @@ export function buildEveningReport(
       .join(' • ');
     bodyLines.push(`📅 Lịch học (${tomorrowShortDate}): ${classStr}`);
   } else if (!hasImportantTomorrow) {
-    bodyLines.push(`📅 Lịch ngày mai (${tomorrowShortDate}): Không có tiết học.`);
+    if (hasImportedSchedule) {
+      bodyLines.push(`📅 Lịch ngày mai (${tomorrowShortDate}): Không có tiết học.`);
+    } else {
+      bodyLines.push(
+        `📅 Bạn chưa nhập thời khóa biểu nên OUMate chưa có lịch học ${tomorrowWeekdayLabel} (${tomorrowShortDate}). Vào Import TKB để nạp lịch nhé!`,
+      );
+    }
   }
 
   if (tomorrowOtherDeadlines.length > 0) {
@@ -273,6 +296,7 @@ export function buildEveningReport(
     tomorrowKey,
     tomorrowWeekdayLabel,
     tomorrowShortDate,
+    hasImportedSchedule,
     doneToday,
     tomorrowClasses,
     tomorrowDeadlines,
@@ -287,6 +311,7 @@ export function buildEveningReport(
       tomorrowDeadlines,
       tomorrowWeatherLine,
       appUrl: appOrigin,
+      hasImportedSchedule,
     }),
   };
 }

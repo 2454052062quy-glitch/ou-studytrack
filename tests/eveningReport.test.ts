@@ -118,13 +118,36 @@ describe('eveningReport (Daily Evening Briefing Builder)', () => {
     expect(report.pushBody).toContain('Quiz Chương 4 Phân tích dữ liệu');
   });
 
-  it('omits completed-today line cleanly when nothing was completed today and day off tomorrow', () => {
-    const report = buildEveningReport([], [], baseNow);
+  it('omits completed-today line cleanly when nothing was completed today and day off tomorrow (with imported schedule)', () => {
+    const otherDaySession: ClassSession = {
+      ...sampleSessions[0],
+      id: 's-other',
+      date: '2026-12-08', // Imported TKB exists, just no classes tomorrow (2026-12-11)
+    };
+    const report = buildEveningReport([], [otherDaySession], baseNow);
+    expect(report.hasImportedSchedule).toBe(true);
     expect(report.doneToday).toHaveLength(0);
     expect(report.tomorrowClasses).toHaveLength(0);
     expect(report.pushTitle).toContain('Trống lịch học');
     expect(report.pushBody).not.toContain('Hôm nay đã xong');
     expect(report.pushBody).toContain('Không có tiết học');
+  });
+
+  it('never claims "Trống lịch học" or "Không có tiết học" for brand-new users who have not imported a timetable', () => {
+    const report = buildEveningReport([], [], baseNow);
+    expect(report.hasImportedSchedule).toBe(false);
+    expect(report.pushTitle).toBe('📋 Chưa nhập thời khóa biểu');
+    expect(report.pushTitle).not.toContain('Trống lịch');
+    expect(report.pushBody).toContain('chưa nhập thời khóa biểu');
+    expect(report.pushBody).not.toContain('Không có tiết học');
+    expect(report.emailHtml).toContain('chưa nhập thời khóa biểu');
+    expect(report.emailHtml).not.toContain('Ngày mai trống lịch học');
+
+    // Even on Friday night, never send a fake "Chúc cuối tuần vui!" without an imported timetable
+    const friNight = new Date(2026, 11, 11, 21, 0, 0);
+    const friReport = buildEveningReport([], [], friNight);
+    expect(friReport.pushTitle).toBe('📋 Chưa nhập thời khóa biểu');
+    expect(friReport.pushBody).not.toContain('Cuối tuần rồi');
   });
 
   it('prioritizes tomorrow final exam instead of sending a chill weekend greeting on Saturday night', () => {

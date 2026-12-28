@@ -342,20 +342,29 @@ export function buildInAppNotifications(params: {
     });
   }
 
-  // 4. Evening Briefing reminder (from 17:30 onwards so student sees tomorrow's schedule + weather in Bell)
+  // 4. Evening Briefing reminder (from 17:00 onwards so student sees tomorrow's schedule + weather in Bell).
+  // Skip when the student has not imported any timetable AND has no completed tasks today or deadlines tomorrow,
+  // so brand-new users never get a misleading "Trống lịch học" unread notification!
+  const hasImportedSchedule = sessions.some((s) => !s.deletedAt);
   if (now.getHours() >= 17) {
     const evening = buildEveningReport(tasks, sessions, now, weather?.tomorrowSummary ?? undefined);
-    items.push({
-      id: `evening-${todayKey}`,
-      category: 'briefing',
-      severity: 'info',
-      title: evening.pushTitle,
-      body: evening.pushBody,
-      badge: 'Bản tin tối',
-      actionTab: 'dashboard',
-      actionLabel: 'Xem Hôm nay',
-      sortWeight: 70,
-    });
+    const hasBriefingContext =
+      hasImportedSchedule ||
+      evening.doneToday.length > 0 ||
+      evening.tomorrowDeadlines.length > 0;
+    if (hasBriefingContext) {
+      items.push({
+        id: `evening-${todayKey}`,
+        category: 'briefing',
+        severity: 'info',
+        title: evening.pushTitle,
+        body: evening.pushBody,
+        badge: 'Bản tin tối',
+        actionTab: hasImportedSchedule ? 'dashboard' : 'schedule',
+        actionLabel: hasImportedSchedule ? 'Xem Hôm nay' : 'Import TKB',
+        sortWeight: 70,
+      });
+    }
   }
 
   return items.sort((a, b) => a.sortWeight - b.sortWeight);

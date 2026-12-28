@@ -376,7 +376,12 @@ export function DashboardPage({
     todayExamState,
   );
   const showTodayClassesSection =
-    sessions.length === 0 || todaySessions.length > 0 || todayState.moodCard !== null;
+    !hasAnySessions || todaySessions.length > 0 || todayState.moodCard !== null;
+  const showEveningBriefingCard =
+    dataReady &&
+    (hasAnySessions ||
+      eveningReport.doneToday.length > 0 ||
+      eveningReport.tomorrowDeadlines.length > 0);
 
   const renderSessionCard = ({ session: s, status, startsInMinutes }: TodaySessionWithStatus) => {
     const isDone = status === 'finished';
@@ -833,15 +838,18 @@ export function DashboardPage({
             <div className="h-3.5 w-36 rounded bg-slate-800" />
             <div className="h-3 w-56 rounded bg-slate-800/70" />
           </div>
-        ) : sessions.length === 0 ? (
+        ) : !hasAnySessions ? (
           <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
-            <p className="text-xs sm:text-sm text-slate-400">
-              Bạn chưa nhập thời khóa biểu học kỳ này.
+            <p className="text-xs sm:text-sm font-medium text-slate-300">
+              Chưa có dữ liệu thời khóa biểu học kỳ này.
+            </p>
+            <p className="text-[11.5px] text-slate-400 mt-1">
+              Nạp file Excel TKB từ cổng sinh viên OU để xem lịch học hôm nay và nhận nhắc tự động.
             </p>
             <button
               type="button"
               onClick={onOpenImport}
-              className="mt-2.5 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              className="mt-3 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4 shrink-0" />
               Import file Excel TKB OU ngay
@@ -995,7 +1003,9 @@ export function DashboardPage({
                 ? 'Chưa có việc cá nhân nào đang chờ.'
                 : upcomingExams.length > 0
                   ? 'Không có bài tập hay thuyết trình gấp — lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược bên dưới.'
-                  : 'Không có deadline nào đang chờ! Khi đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
+                  : activeTasks.length === 0
+                    ? 'Chưa có công việc hay deadline nào. Bạn có thể bấm Thêm việc mới hoặc gắn link LMS OU trong Cài đặt để bài tập tự đồng bộ về đây.'
+                    : 'Không có deadline nào đang chờ! Khi đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
             </p>
             {taskFilter === 'personal' && (
               <button
@@ -1093,7 +1103,11 @@ export function DashboardPage({
               todayState.allFinished ? 'text-emerald-400' : 'text-white'
             }`}
           >
-            {todayState.allFinished ? 'Xong' : todaySessions.length}
+            {todayState.allFinished
+              ? 'Xong'
+              : !hasAnySessions && todayExamState === 'none'
+                ? '—'
+                : todaySessions.length}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">{todayState.kpiSubtext}</div>
         </div>
@@ -1150,7 +1164,8 @@ export function DashboardPage({
         onRefresh={onRefreshWeather}
       />
 
-      {/* Evening Daily Briefing & Tomorrow's Schedule Card (auto-collapsed before 18:00) */}
+      {/* Evening Daily Briefing & Tomorrow's Schedule Card (hidden for brand-new users without TKB/tasks/exams) */}
+      {showEveningBriefingCard && (
       <section className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-3.5">
         <div className="flex items-start justify-between gap-2">
           <button
@@ -1181,7 +1196,9 @@ export function DashboardPage({
 
         {!showEveningBriefing ? (
           <p className="text-xs text-slate-400">
-            Ngày mai: {eveningReport.tomorrowClasses.length} buổi học
+            {!hasAnySessions
+              ? 'Chưa nhập TKB'
+              : `Ngày mai: ${eveningReport.tomorrowClasses.length} buổi học`}
             {tomorrowExams.length > 0 ? ` • ${tomorrowExams.length} môn thi` : ''}
             {tomorrowOtherDeadlines.length > 0
               ? ` • ${tomorrowOtherDeadlines.length} hạn nộp`
@@ -1217,11 +1234,27 @@ export function DashboardPage({
 
             {/* Tomorrow's classes */}
             {eveningReport.tomorrowClasses.length === 0 ? (
-              <p className="text-xs text-slate-400">
-                {tomorrowExams.length > 0
-                  ? `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) không có tiết học thường — tập trung chuẩn bị cho lịch thi bên dưới nhé.`
-                  : `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) trống lịch học.`}
-              </p>
+              !hasAnySessions ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>
+                    Bạn chưa nhập thời khóa biểu nên chưa có lịch học{' '}
+                    {eveningReport.tomorrowWeekdayLabel} ({eveningReport.tomorrowShortDate}).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenImport}
+                    className="text-emerald-400 font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Import TKB →
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  {tomorrowExams.length > 0
+                    ? `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) không có tiết học thường — tập trung chuẩn bị cho lịch thi bên dưới nhé.`
+                    : `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) trống lịch học.`}
+                </p>
+              )
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {eveningReport.tomorrowClasses.map((s) => (
@@ -1299,6 +1332,7 @@ export function DashboardPage({
           </>
         )}
       </section>
+      )}
     </div>
   );
 }

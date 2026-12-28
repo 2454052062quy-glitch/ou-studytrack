@@ -2056,6 +2056,19 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
       '&order=start_period.asc'
   );
 
+  // Kiểm tra người dùng đã từng nạp TKB hay chưa (tránh báo nhầm "Trống lịch học" cho người mới!)
+  var hasImportedSchedule = tomorrowClasses.length > 0;
+  if (!hasImportedSchedule) {
+    var anySessions = supabaseRequest_(
+      cfg,
+      'GET',
+      '/rest/v1/class_sessions?select=id&user_id=eq.' +
+        encodeURIComponent(targetUserId) +
+        '&deleted_at=is.null&limit=1'
+    );
+    hasImportedSchedule = Array.isArray(anySessions) && anySessions.length > 0;
+  }
+
   // 3. Lấy deadline / lịch thi chưa xong vào ngày mai (kèm source, external_id để nhận diện chuẩn Lịch thi)
   var tomorrowDeadlines = supabaseRequest_(
     cfg,
@@ -2084,12 +2097,21 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
     }
   }
 
+  // Nếu người dùng mới chưa nạp TKB, không có việc xong hôm nay và cũng không có lịch nhắc/thi ngày mai
+  // -> bỏ qua Push tự động lúc 21:00 để không gửi thông báo "Trống lịch học" gây hiểu lầm!
+  if (!forceSend && !hasImportedSchedule && doneToday.length === 0 && tomorrowDeadlines.length === 0) {
+    return {
+      mode: 'skip',
+      summary: 'Bỏ qua báo cáo tối (người dùng chưa nạp TKB & chưa có lịch nhắc ngày mai).',
+    };
+  }
+
   var hasImportantTomorrow = tomorrowFinalExams.length > 0 || tomorrowMajorEvents.length > 0;
   var todayIsoDow = Utilities.formatDate(now, TIMEZONE, 'u'); // '5'=Fri, '6'=Sat, '7'=Sun
-  // KHÔNG bao giờ chúc "chill cuối tuần" nếu ngày mai có Lịch thi / Kiểm tra / Thuyết trình!
-  var isFridayNightFree = todayIsoDow === '5' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
-  var isSaturdayNightFree = todayIsoDow === '6' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
-  var isSundayNight = todayIsoDow === '7' && !hasImportantTomorrow;
+  // KHÔNG bao giờ chúc "chill cuối tuần" hay báo "Trống lịch học" nếu chưa nhập TKB hoặc ngày mai có Lịch thi!
+  var isFridayNightFree = hasImportedSchedule && todayIsoDow === '5' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  var isSaturdayNightFree = hasImportedSchedule && todayIsoDow === '6' && tomorrowClasses.length === 0 && !hasImportantTomorrow;
+  var isSundayNight = hasImportedSchedule && todayIsoDow === '7' && !hasImportantTomorrow;
 
   var title = '';
   if (tomorrowFinalExams.length === 1) {
@@ -2111,6 +2133,14 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
     title = '✨ Chúc Chủ Nhật chill!';
   } else if (tomorrowClasses.length > 0) {
     title = '🌙 ' + tomorrowWeekday + ': ' + tomorrowClasses.length + ' buổi học';
+  } else if (!hasImportedSchedule) {
+    if (tomorrowOtherDeadlines.length > 0) {
+      title = '🌙 ' + tomorrowWeekday + ': ' + tomorrowOtherDeadlines.length + ' hạn nộp';
+    } else if (doneToday.length > 0) {
+      title = '🌙 Tổng kết hôm nay (' + doneToday.length + ' việc xong)';
+    } else {
+      title = '📋 Chưa nhập thời khóa biểu';
+    }
   } else {
     title = '🌙 ' + tomorrowWeekday + ': Trống lịch học';
   }
@@ -2157,7 +2187,17 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
     }
     lines.push('📅 Lịch học (' + tomorrowShort + '): ' + clsParts.join(' • '));
   } else if (!hasImportantTomorrow) {
-    lines.push('📅 Lịch ngày mai (' + tomorrowShort + '): Không có tiết học.');
+    if (hasImportedSchedule) {
+      lines.push('📅 Lịch ngày mai (' + tomorrowShort + '): Không có tiết học.');
+    } else {
+      lines.push(
+        '📅 Bạn chưa nhập thời khóa biểu nên OUMate chưa có lịch học ' +
+          tomorrowWeekday +
+          ' (' +
+          tomorrowShort +
+          '). Vào Import TKB để nạp lịch nhé!'
+      );
+    }
   }
 
   if (tomorrowOtherDeadlines.length > 0) {
@@ -2211,7 +2251,8 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
         tomorrowClasses,
         tomorrowDeadlines,
         cfg.appUrl,
-        tomorrowWeatherLine
+        tomorrowWeatherLine,
+        hasImportedSchedule
       )
     : '';
 
@@ -2249,8 +2290,10 @@ function buildEveningReportEmailHtml_(
   tomorrowClasses,
   tomorrowDeadlines,
   appUrl,
-  tomorrowWeatherLine
+  tomorrowWeatherLine,
+  hasImportedSchedule
 ) {
+  var scheduleImported = hasImportedSchedule !== false;
   var html =
     '<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:16px;border:1px solid #e2e8f0;">' +
     '<div style="font-size:12px;font-weight:700;color:#0284c7;text-transform:uppercase;">OUMate • Báo cáo mỗi tối</div>' +
@@ -2275,7 +2318,9 @@ function buildEveningReportEmailHtml_(
   html += '<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;">';
   html += '<div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:6px;">📅 Lịch học ' + escapeHtml_(weekday) + ' (' + escapeHtml_(shortDate) + ')</div>';
   if (tomorrowClasses.length === 0) {
-    html += '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>';
+    html += scheduleImported
+      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>'
+      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này — vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
   } else {
     html += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#1e293b;">';
     for (var j = 0; j < tomorrowClasses.length; j++) {

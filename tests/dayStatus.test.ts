@@ -129,4 +129,16 @@ describe('dayStatus (End-of-day completion & Weekend greetings)', () => {
     expect(beforeExam.moodCard).toBeNull();
     expect(beforeExam.kpiSubtext).toBe('hôm nay có lịch thi');
   });
+
+  it('never shows "trống lịch" or "cuối tuần nghỉ ngơi" when no timetable has been imported yet', () => {
+    // Monday morning with no imported TKB
+    const mon = analyzeTodaySchedule([], new Date('2026-12-28T09:00:00+07:00'), 0, false);
+    expect(mon.moodCard).toBeNull();
+    expect(mon.kpiSubtext).toBe('chưa nhập TKB');
+
+    // Saturday with no imported TKB
+    const sat = analyzeTodaySchedule([], new Date('2026-12-26T10:00:00+07:00'), 0, false);
+    expect(sat.moodCard).toBeNull();
+    expect(sat.kpiSubtext).toBe('chưa nhập TKB');
+  });
 });

@@ -186,4 +186,19 @@ describe('notifications (Notification Bell Aggregator)', () => {
     expect(postItem?.actionSubTab).toBe('simulator');
     expect(postItem?.actionLabel).toBe('Mở Giả lập điểm');
   });
+
+  it('omits the evening briefing notification after 17:00 for brand-new users with no timetable, tasks, or exams', () => {
+    const monEvening = new Date('2026-12-28T17:20:00+07:00');
+    const list = buildInAppNotifications({
+      now: monEvening,
+      sessions: [],
+      exams: [],
+      tasks: [],
+      weather: null,
+    });
+
+    expect(list).toHaveLength(0);
+    expect(list.some((n) => n.id.startsWith('evening-'))).toBe(false);
+    expect(list.some((n) => n.title.includes('Trống lịch học'))).toBe(false);
+  });
 });
