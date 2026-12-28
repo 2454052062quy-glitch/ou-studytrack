@@ -44,34 +44,35 @@ interface SynthBus {
   wet: GainNode;
 }
 
-/**
- * Builds a master compressor + stereo night-sky algorithmic reverb bus
- * so procedural fireworks and chimes sound spacious, warm, and crisp without clipping.
- */
+// Persistent shared audio bus unlocked inside user tap gesture so EVERY subsequent
+// canvas firework launch & explosion plays in 100% real-time sync on iOS/Android/macOS!
+let sharedBus: SynthBus | null = null;
+let sharedCloseTimer: number | null = null;
+
 function createSynthBus(ctx: AudioContext): SynthBus {
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-14, ctx.currentTime);
-  compressor.knee.setValueAtTime(18, ctx.currentTime);
+  compressor.threshold.setValueAtTime(-12, ctx.currentTime);
+  compressor.knee.setValueAtTime(16, ctx.currentTime);
   compressor.ratio.setValueAtTime(6, ctx.currentTime);
-  compressor.attack.setValueAtTime(0.005, ctx.currentTime);
-  compressor.release.setValueAtTime(0.2, ctx.currentTime);
+  compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+  compressor.release.setValueAtTime(0.22, ctx.currentTime);
   compressor.connect(ctx.destination);
 
   const dry = ctx.createGain();
-  dry.gain.setValueAtTime(0.88, ctx.currentTime);
+  dry.gain.setValueAtTime(0.92, ctx.currentTime);
   dry.connect(compressor);
 
   const wet = ctx.createGain();
-  wet.gain.setValueAtTime(0.36, ctx.currentTime);
+  wet.gain.setValueAtTime(0.38, ctx.currentTime);
 
   try {
     const sampleRate = ctx.sampleRate || 44100;
-    const length = Math.floor(sampleRate * 1.45);
+    const length = Math.floor(sampleRate * 1.4);
     const impulse = ctx.createBuffer(2, length, sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const data = impulse.getChannelData(ch);
       for (let i = 0; i < length; i++) {
-        const decay = Math.pow(1 - i / length, 2.7);
+        const decay = Math.pow(1 - i / length, 2.6);
         data[i] = (Math.random() * 2 - 1) * decay * 0.55;
       }
     }
@@ -84,6 +85,52 @@ function createSynthBus(ctx: AudioContext): SynthBus {
   }
 
   return { ctx, dry, wet };
+}
+
+function scheduleBusAutoClose(): void {
+  if (typeof window === 'undefined') return;
+  if (sharedCloseTimer) window.clearTimeout(sharedCloseTimer);
+  sharedCloseTimer = window.setTimeout(() => {
+    sharedCloseTimer = null;
+    if (sharedBus) {
+      const toClose = sharedBus.ctx;
+      sharedBus = null;
+      void toClose.close().catch(() => {});
+    }
+  }, 6500);
+}
+
+/**
+ * Unlocks (or reuses) the shared Web Audio stereo bus synchronously inside a user tap/click.
+ */
+export function unlockSeasonalAudio(): SynthBus | null {
+  if (loadSeasonalSoundMuted()) return null;
+  try {
+    if (!sharedBus || sharedBus.ctx.state === 'closed') {
+      const ctx = createAudioContext();
+      if (!ctx) return null;
+      sharedBus = createSynthBus(ctx);
+    }
+    if (sharedBus.ctx.state === 'suspended') {
+      void sharedBus.ctx.resume();
+    }
+    scheduleBusAutoClose();
+    return sharedBus;
+  } catch {
+    return null;
+  }
+}
+
+export function closeSeasonalAudio(): void {
+  if (sharedCloseTimer) {
+    window.clearTimeout(sharedCloseTimer);
+    sharedCloseTimer = null;
+  }
+  if (sharedBus) {
+    const toClose = sharedBus.ctx;
+    sharedBus = null;
+    void toClose.close().catch(() => {});
+  }
 }
 
 function connectWithPan(bus: SynthBus, node: AudioNode, pan: number, sendWet = 0.7): void {
@@ -148,83 +195,6 @@ function scheduleFilteredNoise(
   src.stop(startAt + duration + 0.03);
 }
 
-/**
- * Realistic multi-stage sky firework: mortar thump -> whistling rocket ->
- * deep sub-bass sky boom -> stereo sparkling crackle shower!
- */
-function scheduleSkyFirework(bus: SynthBus, startAt: number, pan = 0, intensity = 1): void {
-  const { ctx } = bus;
-
-  // 1. Subtle mortar launch thump + ascending rocket whistle
-  const launchOsc = ctx.createOscillator();
-  const launchGain = ctx.createGain();
-  launchOsc.type = 'sine';
-  launchOsc.frequency.setValueAtTime(140, startAt);
-  launchOsc.frequency.exponentialRampToValueAtTime(44, startAt + 0.1);
-  launchGain.gain.setValueAtTime(0.14 * intensity, startAt);
-  launchGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.12);
-  launchOsc.connect(launchGain);
-  connectWithPan(bus, launchGain, pan * 0.5, 0.35);
-  launchOsc.start(startAt);
-  launchOsc.stop(startAt + 0.13);
-
-  const whistleOsc = ctx.createOscillator();
-  const whistleGain = ctx.createGain();
-  whistleOsc.type = 'sine';
-  whistleOsc.frequency.setValueAtTime(420 + Math.abs(pan) * 140, startAt + 0.02);
-  whistleOsc.frequency.exponentialRampToValueAtTime(1450, startAt + 0.34);
-  whistleGain.gain.setValueAtTime(0.0001, startAt + 0.02);
-  whistleGain.gain.exponentialRampToValueAtTime(0.045 * intensity, startAt + 0.1);
-  whistleGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.35);
-  whistleOsc.connect(whistleGain);
-  connectWithPan(bus, whistleGain, pan * 0.8, 0.6);
-  whistleOsc.start(startAt + 0.02);
-  whistleOsc.stop(startAt + 0.37);
-
-  // Air swoosh accompanying rocket
-  scheduleFilteredNoise(bus, startAt + 0.02, 0.3, 0.06 * intensity, 1600, 'bandpass', pan * 0.8, 1.1, 2.2, 0.4);
-
-  // 2. Deep resonant sky explosion BOOM
-  const boomAt = startAt + 0.36;
-  const subOsc = ctx.createOscillator();
-  const subGain = ctx.createGain();
-  subOsc.type = 'sine';
-  subOsc.frequency.setValueAtTime(118, boomAt);
-  subOsc.frequency.exponentialRampToValueAtTime(29, boomAt + 0.34);
-  subGain.gain.setValueAtTime(0.36 * intensity, boomAt);
-  subGain.gain.exponentialRampToValueAtTime(0.0001, boomAt + 0.38);
-  subOsc.connect(subGain);
-  connectWithPan(bus, subGain, pan, 0.85);
-  subOsc.start(boomAt);
-  subOsc.stop(boomAt + 0.4);
-
-  // Full-bodied roar + mid snap
-  scheduleFilteredNoise(bus, boomAt, 0.55, 0.32 * intensity, 340, 'lowpass', pan, 2.3, 0.9, 1.0);
-  scheduleFilteredNoise(bus, boomAt, 0.14, 0.24 * intensity, 1300, 'bandpass', pan, 2.8, 0.8, 0.7);
-
-  // 3. Stereo sparkling crackle cascade (12 randomized crisp sparks!)
-  for (let i = 0; i < 12; i++) {
-    const delay = 0.12 + i * 0.052 + (i % 3) * 0.018;
-    const sparkPan = Math.max(-0.9, Math.min(0.9, pan + ((i % 2 === 0 ? 1 : -1) * (0.15 + (i % 4) * 0.14))));
-    const sparkFreq = 2600 + (i % 5) * 650;
-    scheduleFilteredNoise(
-      bus,
-      boomAt + delay,
-      0.048,
-      (0.11 - i * 0.005) * intensity,
-      sparkFreq,
-      'highpass',
-      sparkPan,
-      3.0,
-      1.1,
-      0.75,
-    );
-  }
-}
-
-/**
- * Shimmering detuned bell/celesta note with harmonic overtone & lush stereo reverb.
- */
 function scheduleShimmerBell(
   bus: SynthBus,
   freq: number,
@@ -234,8 +204,7 @@ function scheduleShimmerBell(
   pan = 0,
 ): void {
   const { ctx } = bus;
-  const detunes = [-4, 4];
-  for (const d of detunes) {
+  for (const d of [-4, 4]) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
@@ -250,13 +219,12 @@ function scheduleShimmerBell(
     osc.stop(startAt + duration + 0.03);
   }
 
-  // Bright bell overtone (2x & 3x shimmer)
   const over = ctx.createOscillator();
   const overGain = ctx.createGain();
   over.type = 'sine';
   over.frequency.setValueAtTime(freq * 2, startAt);
   overGain.gain.setValueAtTime(0.0001, startAt);
-  overGain.gain.exponentialRampToValueAtTime(volume * 0.24, startAt + 0.008);
+  overGain.gain.exponentialRampToValueAtTime(volume * 0.22, startAt + 0.008);
   overGain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration * 0.55);
   over.connect(overGain);
   connectWithPan(bus, overGain, -pan * 0.5, 0.95);
@@ -265,97 +233,213 @@ function scheduleShimmerBell(
 }
 
 /**
- * Plays rich, layered, 100% offline Web Audio API fireworks & festive music
- * synchronously inside a user tap/click gesture (works smoothly on iOS/Android/macOS).
+ * Plays a deep, thunderous opening shockwave boom (rumble + resonant sky thunder + crackles)
+ * right at the moment the user taps to open!
  */
-export function playSeasonalSound(id: SeasonalThemeId): void {
+function scheduleThunderBoom(
+  bus: SynthBus,
+  startAt: number,
+  pan = 0,
+  intensity = 1,
+  crackleCount = 12,
+): void {
+  const { ctx } = bus;
+
+  // Deep chest-thumping sub-bass drop
+  const subOsc = ctx.createOscillator();
+  const subGain = ctx.createGain();
+  subOsc.type = 'sine';
+  subOsc.frequency.setValueAtTime(125 * (0.94 + Math.random() * 0.12), startAt);
+  subOsc.frequency.exponentialRampToValueAtTime(26, startAt + 0.42);
+  subGain.gain.setValueAtTime(0.44 * intensity, startAt);
+  subGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.48);
+  subOsc.connect(subGain);
+  connectWithPan(bus, subGain, pan, 0.9);
+  subOsc.start(startAt);
+  subOsc.stop(startAt + 0.5);
+
+  // Rolling low-end thunder roar + crisp initial crack
+  scheduleFilteredNoise(bus, startAt, 0.68, 0.38 * intensity, 290, 'lowpass', pan, 2.1, 0.85, 1.0);
+  scheduleFilteredNoise(bus, startAt, 0.13, 0.3 * intensity, 1400, 'bandpass', pan, 2.8, 0.75, 0.75);
+
+  // Sparkling high-frequency crackle shower spreading stereo left/right
+  for (let i = 0; i < crackleCount; i++) {
+    const delay = 0.09 + i * 0.048 + (i % 3) * 0.015;
+    const sparkPan = Math.max(
+      -0.9,
+      Math.min(0.9, pan + (i % 2 === 0 ? 1 : -1) * (0.14 + (i % 4) * 0.12)),
+    );
+    const sparkFreq = 2500 + (i % 5) * 680;
+    scheduleFilteredNoise(
+      bus,
+      startAt + delay,
+      0.045,
+      Math.max(0.03, (0.13 - i * 0.006) * intensity),
+      sparkFreq,
+      'highpass',
+      sparkPan,
+      3.1,
+      1.1,
+      0.75,
+    );
+  }
+}
+
+/**
+ * Plays a real-time rocket launch whistle + mortar thump synced to the exact canvas rocket launch!
+ */
+export function playRocketLaunchSfx(pan = 0): void {
   if (loadSeasonalSoundMuted()) return;
-  const ctx = createAudioContext();
-  if (!ctx) return;
+  const bus = sharedBus;
+  if (!bus || bus.ctx.state !== 'running') return;
+  scheduleBusAutoClose();
 
   try {
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+    const { ctx } = bus;
+    const t0 = ctx.currentTime + 0.005;
+
+    // Soft mortar thump
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(145, t0);
+    thump.frequency.exponentialRampToValueAtTime(46, t0 + 0.09);
+    thumpGain.gain.setValueAtTime(0.14, t0);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+    thump.connect(thumpGain);
+    connectWithPan(bus, thumpGain, pan * 0.6, 0.35);
+    thump.start(t0);
+    thump.stop(t0 + 0.12);
+
+    // Rising rocket whistle + air streak
+    const whistle = ctx.createOscillator();
+    const whistleGain = ctx.createGain();
+    whistle.type = 'sine';
+    const baseHz = 390 + Math.abs(pan) * 160;
+    whistle.frequency.setValueAtTime(baseHz, t0 + 0.01);
+    whistle.frequency.exponentialRampToValueAtTime(baseHz * 3.1, t0 + 0.34);
+    whistleGain.gain.setValueAtTime(0.0001, t0 + 0.01);
+    whistleGain.gain.exponentialRampToValueAtTime(0.036, t0 + 0.09);
+    whistleGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+    whistle.connect(whistleGain);
+    connectWithPan(bus, whistleGain, pan * 0.85, 0.55);
+    whistle.start(t0 + 0.01);
+    whistle.stop(t0 + 0.38);
+
+    scheduleFilteredNoise(bus, t0 + 0.01, 0.28, 0.048, 1750, 'bandpass', pan * 0.85, 1.2, 2.2, 0.4);
+  } catch {
+    // Ignore transient audio scheduling error
+  }
+}
+
+/**
+ * Plays a real-time firework explosion boom + stereo crackles synced to the EXACT frame a canvas shell bursts!
+ */
+export function playShellExplosionSfx(
+  pan = 0,
+  intensity = 0.85,
+  themeId: SeasonalThemeId = 'new_year',
+): void {
+  if (loadSeasonalSoundMuted()) return;
+  const bus = sharedBus;
+  if (!bus || bus.ctx.state !== 'running') return;
+  scheduleBusAutoClose();
+
+  try {
+    const t0 = bus.ctx.currentTime + 0.005;
+    if (themeId === 'christmas') {
+      // Soft magical starburst pop + crystalline snowbell shimmer for Noel bursts
+      scheduleThunderBoom(bus, t0, pan, intensity * 0.65, 6);
+      const bellPool = [1046.5, 1174.66, 1318.5, 1567.98];
+      const f = bellPool[Math.floor(Math.random() * bellPool.length)];
+      scheduleShimmerBell(bus, f, t0 + 0.03, 0.42, 0.075 * intensity, pan);
+    } else {
+      scheduleThunderBoom(bus, t0, pan, intensity, Math.round(7 + intensity * 6));
     }
-    const bus = createSynthBus(ctx);
-    const t0 = ctx.currentTime + 0.02;
+  } catch {
+    // Ignore transient audio scheduling error
+  }
+}
+
+/**
+ * Fires the dramatic opening rumble + holiday musical flourish synchronously on tap!
+ * All subsequent visual shell explosions in SeasonalFireworksCanvas then trigger
+ * `playRocketLaunchSfx` & `playShellExplosionSfx` in 1:1 frame sync!
+ */
+export function playSeasonalOpening(id: SeasonalThemeId): void {
+  if (loadSeasonalSoundMuted()) return;
+  const bus = unlockSeasonalAudio();
+  if (!bus) return;
+
+  try {
+    const t0 = bus.ctx.currentTime + 0.01;
 
     if (id === 'tet') {
-      // 1. Rapid stereo Vietnamese firecracker string ("tràng pháo Tết") leading into a grand sky firework!
-      for (let i = 0; i < 12; i++) {
-        const popAt = t0 + i * 0.068 + (i % 2 === 0 ? 0 : 0.014);
-        const popPan = (i % 2 === 0 ? -0.45 : 0.45) * (0.6 + (i % 3) * 0.2);
-        scheduleFilteredNoise(bus, popAt, 0.05, 0.2, 1650 + (i % 4) * 420, 'bandpass', popPan, 3.2, 1.3, 0.55);
+      // Big thunderous opening boom + rapid Vietnamese firecracker string ("tràng pháo Tết") + spring pentatonic bells
+      scheduleThunderBoom(bus, t0, -0.25, 1.15, 14);
+      scheduleThunderBoom(bus, t0 + 0.14, 0.25, 0.95, 10);
+      for (let i = 0; i < 10; i++) {
+        const popAt = t0 + 0.06 + i * 0.062;
+        const popPan = (i % 2 === 0 ? -0.5 : 0.5) * (0.65 + (i % 3) * 0.15);
+        scheduleFilteredNoise(bus, popAt, 0.048, 0.19, 1700 + (i % 4) * 420, 'bandpass', popPan, 3.2, 1.3, 0.55);
       }
-      scheduleSkyFirework(bus, t0 + 0.55, 0, 1.05);
-      scheduleSkyFirework(bus, t0 + 1.12, 0.42, 0.85);
-
-      // 2. Joyful Vietnamese pentatonic spring melody (G4 A4 C5 D5 E5 G5 A5 C6)
       const springNotes: [number, number, number, number][] = [
-        [392.0, 0.18, 0.32, -0.3],  // G4
-        [440.0, 0.28, 0.32, -0.2],  // A4
-        [523.25, 0.38, 0.36, -0.1], // C5
-        [587.33, 0.49, 0.36, 0.0],  // D5
-        [659.25, 0.6, 0.4, 0.1],    // E5
-        [783.99, 0.72, 0.45, 0.2],  // G5
-        [880.0, 0.86, 0.5, 0.3],    // A5
-        [1046.5, 1.02, 0.9, 0.0],   // C6 grand finish
-        [523.25, 1.02, 0.85, -0.35],
-        [783.99, 1.02, 0.85, 0.35],
+        [523.25, 0.24, 0.34, -0.25],
+        [587.33, 0.36, 0.34, -0.1],
+        [659.25, 0.48, 0.38, 0.05],
+        [783.99, 0.6, 0.42, 0.2],
+        [880.0, 0.74, 0.46, 0.3],
+        [1046.5, 0.9, 0.95, 0.0],
+        [783.99, 0.9, 0.85, 0.35],
       ];
       for (const [freq, off, dur, pan] of springNotes) {
-        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.11, pan);
+        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.105, pan);
       }
     } else if (id === 'new_year') {
-      // 3-shell cinematic midnight fireworks salvo (left -> right -> grand center finale!)
-      scheduleSkyFirework(bus, t0, -0.5, 0.95);
-      scheduleSkyFirework(bus, t0 + 0.42, 0.52, 0.95);
-      scheduleSkyFirework(bus, t0 + 0.95, 0, 1.15);
-
-      // Shimmering triumphant New Year chord cascade
+      // Massive twin thunderous New Year opening boom + shimmering celebration chord
+      scheduleThunderBoom(bus, t0, -0.35, 1.2, 14);
+      scheduleThunderBoom(bus, t0 + 0.12, 0.35, 1.1, 14);
       const fanfare: [number, number, number, number][] = [
-        [523.25, 0.46, 0.55, -0.35], // C5
-        [659.25, 0.56, 0.58, -0.15], // E5
-        [783.99, 0.66, 0.62, 0.15],  // G5
-        [987.77, 0.76, 0.68, 0.35],  // B5
-        [1046.5, 0.88, 1.05, 0.0],   // C6
-        [1318.5, 1.02, 1.05, 0.25],  // E6
+        [523.25, 0.22, 0.55, -0.35],
+        [659.25, 0.34, 0.58, -0.15],
+        [783.99, 0.46, 0.62, 0.15],
+        [987.77, 0.58, 0.68, 0.35],
+        [1046.5, 0.72, 1.05, 0.0],
       ];
       for (const [freq, off, dur, pan] of fanfare) {
-        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.095, pan);
+        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.09, pan);
       }
     } else if (id === 'christmas') {
-      // Sparkling celesta Jingle Bells + delicate stereo sleigh-bell shakes!
+      // Soft magical burst + celesta Jingle Bells + sleigh bells
+      scheduleThunderBoom(bus, t0, 0, 0.75, 8);
       const jingle: [number, number, number, number][] = [
-        [659.25, 0.04, 0.24, -0.25],
-        [659.25, 0.22, 0.24, 0.25],
-        [659.25, 0.4, 0.42, 0.0],
-        [659.25, 0.76, 0.24, -0.2],
-        [783.99, 0.96, 0.28, 0.2],
-        [523.25, 1.16, 0.34, -0.15],
-        [587.33, 1.38, 0.28, 0.15],
-        [659.25, 1.58, 0.95, 0.0],
-        [523.25, 1.58, 0.9, -0.35],
-        [783.99, 1.58, 0.9, 0.35],
+        [659.25, 0.05, 0.24, -0.25],
+        [659.25, 0.23, 0.24, 0.25],
+        [659.25, 0.41, 0.42, 0.0],
+        [659.25, 0.77, 0.24, -0.2],
+        [783.99, 0.97, 0.28, 0.2],
+        [523.25, 1.17, 0.34, -0.15],
+        [587.33, 1.39, 0.28, 0.15],
+        [659.25, 1.59, 0.95, 0.0],
       ];
       for (const [freq, off, dur, pan] of jingle) {
-        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.11, pan);
+        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.105, pan);
       }
-      // Subtle sleigh bells on beats
-      for (const beat of [0.04, 0.4, 0.76, 1.16, 1.58]) {
+      for (const beat of [0.05, 0.41, 0.77, 1.17, 1.59]) {
         scheduleFilteredNoise(bus, t0 + beat, 0.14, 0.065, 5800, 'highpass', beat % 0.8 < 0.4 ? -0.35 : 0.35, 2.2, 1.5, 0.8);
       }
     } else if (id === 'mid_autumn') {
-      // Authentic Múa Lân festive drum cadence ("tùng tùng tùng — cắc — tùng!") + glowing lantern chimes
+      // Opening boom + Múa Lân drum cadence + lantern chimes
+      scheduleThunderBoom(bus, t0, 0, 0.95, 10);
       const drumHits: [number, number, number][] = [
-        [0.0, 155, 0.24],
-        [0.16, 150, 0.22],
-        [0.32, 165, 0.28],
-        [0.64, 145, 0.32],
+        [0.08, 155, 0.24],
+        [0.24, 150, 0.22],
+        [0.4, 165, 0.28],
+        [0.72, 145, 0.32],
       ];
       for (const [off, startHz, vol] of drumHits) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const osc = bus.ctx.createOscillator();
+        const gain = bus.ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(startHz, t0 + off);
         osc.frequency.exponentialRampToValueAtTime(52, t0 + off + 0.16);
@@ -366,39 +450,36 @@ export function playSeasonalSound(id: SeasonalThemeId): void {
         osc.start(t0 + off);
         osc.stop(t0 + off + 0.24);
       }
-      // Crisp cymbal / chũm chọe accent
-      scheduleFilteredNoise(bus, t0 + 0.48, 0.22, 0.12, 4200, 'highpass', 0.3, 2.1, 1.0, 0.8);
-      scheduleSkyFirework(bus, t0 + 0.72, 0, 0.8);
-
+      scheduleFilteredNoise(bus, t0 + 0.56, 0.22, 0.12, 4200, 'highpass', 0.3, 2.1, 1.0, 0.8);
       const lanternNotes: [number, number, number, number][] = [
-        [587.33, 0.44, 0.42, -0.3],
-        [659.25, 0.58, 0.44, -0.1],
-        [880.0, 0.72, 0.55, 0.15],
-        [1174.66, 0.9, 0.95, 0.0],
+        [587.33, 0.48, 0.42, -0.3],
+        [659.25, 0.62, 0.44, -0.1],
+        [880.0, 0.76, 0.55, 0.15],
+        [1174.66, 0.94, 0.95, 0.0],
       ];
       for (const [freq, off, dur, pan] of lanternNotes) {
-        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.105, pan);
+        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.1, pan);
       }
     } else {
-      // 30/4 - 1/5 & 2/9: Grand twin sky fireworks + bright celebratory fanfare
-      scheduleSkyFirework(bus, t0, -0.45, 1.0);
-      scheduleSkyFirework(bus, t0 + 0.48, 0.45, 1.05);
+      // 30/4 - 1/5 & 2/9: Grand opening twin thunder booms + bright fanfare
+      scheduleThunderBoom(bus, t0, -0.35, 1.15, 12);
+      scheduleThunderBoom(bus, t0 + 0.14, 0.35, 1.05, 12);
       const chord: [number, number, number, number][] = [
-        [523.25, 0.36, 0.45, -0.3],
-        [659.25, 0.5, 0.48, -0.1],
-        [783.99, 0.64, 0.54, 0.15],
-        [1046.5, 0.8, 0.95, 0.0],
+        [523.25, 0.26, 0.45, -0.3],
+        [659.25, 0.4, 0.48, -0.1],
+        [783.99, 0.54, 0.54, 0.15],
+        [1046.5, 0.7, 0.95, 0.0],
       ];
       for (const [freq, off, dur, pan] of chord) {
-        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.105, pan);
+        scheduleShimmerBell(bus, freq, t0 + off, dur, 0.1, pan);
       }
     }
-
-    // Release AudioContext cleanly after reverb tails finish
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 3600);
   } catch {
-    void ctx.close().catch(() => {});
+    // Ignore audio errors
   }
+}
+
+/** Backwards-compatible alias */
+export function playSeasonalSound(id: SeasonalThemeId): void {
+  playSeasonalOpening(id);
 }

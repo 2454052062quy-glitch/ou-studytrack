@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -14,8 +14,11 @@ import {
   type SeasonalThemeSpec,
 } from '../lib/seasonalTheme';
 import {
+  closeSeasonalAudio,
   loadSeasonalSoundMuted,
-  playSeasonalSound,
+  playRocketLaunchSfx,
+  playSeasonalOpening,
+  playShellExplosionSfx,
   saveSeasonalSoundMuted,
 } from '../lib/seasonalAudio';
 import { SeasonalFireworksCanvas } from './SeasonalFireworksCanvas';
@@ -256,13 +259,30 @@ export function SeasonalSplashModal({
   }, [open, theme?.id]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      closeSeasonalAudio();
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  const handleRocketLaunch = useCallback(
+    (pan: number) => {
+      if (!muted) playRocketLaunchSfx(pan);
+    },
+    [muted],
+  );
+
+  const handleShellExplode = useCallback(
+    (pan: number, intensity: number) => {
+      if (!muted && theme) playShellExplosionSfx(pan, intensity, theme.id);
+    },
+    [muted, theme],
+  );
 
   const splash = useMemo(
     () => (theme ? getSeasonalSplashConfig(theme, drawSeed) : null),
@@ -276,12 +296,13 @@ export function SeasonalSplashModal({
   const handleToggleMute = () => {
     const next = saveSeasonalSoundMuted(!muted);
     setMuted(next);
+    if (next) closeSeasonalAudio();
   };
 
   const handleOpenGift = () => {
-    // Fire Web Audio SFX synchronously inside click gesture for 100% iOS/Android Safari reliability!
+    // Fire deep opening boom + unlock persistent stereo Web Audio bus synchronously inside click gesture!
     if (!muted) {
-      playSeasonalSound(theme.id);
+      playSeasonalOpening(theme.id);
     }
     setOpened(true);
     setBurstKey((k) => k + 1);
@@ -291,7 +312,7 @@ export function SeasonalSplashModal({
     setDrawSeed((s) => s + 1);
     setBurstKey((k) => k + 1);
     if (!muted) {
-      playSeasonalSound(theme.id);
+      playSeasonalOpening(theme.id);
     }
   };
 
@@ -306,11 +327,13 @@ export function SeasonalSplashModal({
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 backdrop-blur-md"
       onClick={onClose}
     >
-      {/* Full-Screen 60fps Fireworks & Festive Light Show */}
+      {/* Full-Screen 60fps Fireworks & Festive Light Show (1:1 synced with live stereo SFX!) */}
       <SeasonalFireworksCanvas
         themeId={theme.id}
         salvoKey={burstKey}
         active={open}
+        onRocketLaunch={handleRocketLaunch}
+        onShellExplode={handleShellExplode}
       />
 
       <div

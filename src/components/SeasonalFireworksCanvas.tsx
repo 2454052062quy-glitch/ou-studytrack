@@ -6,6 +6,10 @@ interface SeasonalFireworksCanvasProps {
   /** Incrementing this counter fires a fresh multi-shell celebratory firework salvo! */
   salvoKey: number;
   active: boolean;
+  /** Called at the exact frame a rocket launches from the bottom sky (pan in [-1, 1]) */
+  onRocketLaunch?: (pan: number) => void;
+  /** Called at the exact frame a firework shell explodes in the sky (pan in [-1, 1], intensity in [0.6, 1.2]) */
+  onShellExplode?: (pan: number, intensity: number) => void;
 }
 
 interface Rocket {
@@ -73,9 +77,18 @@ export function SeasonalFireworksCanvas({
   themeId,
   salvoKey,
   active,
+  onRocketLaunch,
+  onShellExplode,
 }: SeasonalFireworksCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const salvoRef = useRef<(() => void) | null>(null);
+  const onLaunchRef = useRef(onRocketLaunch);
+  const onExplodeRef = useRef(onShellExplode);
+
+  useEffect(() => {
+    onLaunchRef.current = onRocketLaunch;
+    onExplodeRef.current = onShellExplode;
+  }, [onRocketLaunch, onShellExplode]);
 
   useEffect(() => {
     if (!active) return;
@@ -133,7 +146,19 @@ export function SeasonalFireworksCanvas({
           : Math.floor(Math.random() * colors.length)
       ];
 
-    const explodeAt = (x: number, y: number, primaryColor: string, count = 58) => {
+    const explodeAt = (
+      x: number,
+      y: number,
+      primaryColor: string,
+      count = 58,
+      emitSound = true,
+    ) => {
+      if (emitSound) {
+        const pan = width > 0 ? (x / width) * 2 - 1 : 0;
+        const intensity = Math.min(1.15, Math.max(0.68, count / 66));
+        onExplodeRef.current?.(pan, intensity);
+      }
+
       rings.push({
         x,
         y,
@@ -195,6 +220,8 @@ export function SeasonalFireworksCanvas({
       const targetY = height * targetYRatio;
       const travelY = Math.max(120, height - targetY);
       const speed = Math.sqrt(2 * 0.16 * travelY) * 1.03;
+      const pan = width > 0 ? (startX / width) * 2 - 1 : 0;
+      onLaunchRef.current?.(pan);
       rockets.push({
         x: startX,
         y: height + 10,
@@ -208,20 +235,20 @@ export function SeasonalFireworksCanvas({
     };
 
     const triggerSalvo = () => {
-      // Immediate dramatic bursts in upper sky (above the card on both mobile & desktop!)
-      explodeAt(width * 0.24, height * 0.14, pickColor(0), 64);
-      explodeAt(width * 0.76, height * 0.15, pickColor(1), 64);
+      // Immediate dramatic opening bursts (sound already covered by thunderous playSeasonalOpening at t=0)
+      explodeAt(width * 0.24, height * 0.14, pickColor(0), 64, false);
+      explodeAt(width * 0.76, height * 0.15, pickColor(1), 64, false);
 
-      // Choreographed multi-shell rocket show framing top sky & flanking sides around the greeting card!
+      // Choreographed multi-shell rocket show — EVERY SINGLE rocket launch & burst emits synchronized stereo SFX!
       const schedule: [number, number, number, number, number][] = [
-        [60, 0.5, 0.11, 0, 74],
-        [320, 0.16, 0.18, 2, 62],
-        [480, 0.84, 0.17, 3, 62],
-        [880, 0.34, 0.13, 1, 68],
-        [1040, 0.66, 0.13, 4, 68],
-        [1580, 0.5, 0.12, 0, 80],
-        [2220, 0.2, 0.16, 2, 58],
-        [2420, 0.8, 0.16, 5, 58],
+        [140, 0.5, 0.11, 0, 74],
+        [460, 0.16, 0.18, 2, 62],
+        [700, 0.84, 0.17, 3, 62],
+        [1140, 0.34, 0.13, 1, 68],
+        [1420, 0.66, 0.13, 4, 68],
+        [1920, 0.5, 0.12, 0, 82],
+        [2520, 0.2, 0.16, 2, 58],
+        [2820, 0.8, 0.16, 5, 60],
       ];
 
       for (const [delayMs, xR, yR, cIdx, count] of schedule) {

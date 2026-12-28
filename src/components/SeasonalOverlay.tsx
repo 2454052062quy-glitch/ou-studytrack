@@ -134,7 +134,303 @@ function ParticleGlyph({ kind, size, variant }: { kind: SeasonalParticleKind; si
 }
 
 /**
- * Ultra-lightweight pointer-events-none seasonal particles floating gently across the viewport.
+ * Lush, handcrafted swaying seasonal corner tree / branch anchored cleanly to the screen's top-right corner
+ * (below mobile sticky header, right at top-right on desktop) + delicate desktop bottom-left accent.
+ * 100% pointer-events-none so it adds genuine festive warmth across every tab without blocking any button.
+ */
+function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
+  if (theme.id === 'tet') {
+    // Iconic swaying Southern Vietnamese Golden Hoa Mai branch with buds, spring leaves & hanging mini Bao Lì Xì!
+    return (
+      <>
+        <svg
+          viewBox="0 0 220 175"
+          fill="none"
+          aria-hidden="true"
+          className="fixed top-[56px] md:top-0 right-0 z-[16] w-[124px] sm:w-[162px] lg:w-[114px] 2xl:w-[215px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
+        >
+          {/* Main curved dark-wood mai trunk & sub-twigs */}
+          <path
+            d="M220 4C185 18 158 34 114 48C86 57 58 64 26 60"
+            stroke="#78350f"
+            strokeWidth="4.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M178 24C160 52 146 78 118 106"
+            stroke="#92400e"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M138 42C120 26 98 18 76 16"
+            stroke="#92400e"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M150 68C168 82 184 96 196 118"
+            stroke="#92400e"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          {/* Tender spring leaves */}
+          <ellipse cx="192" cy="14" rx="10" ry="4.2" transform="rotate(-24 192 14)" fill="#22c55e" opacity="0.85" />
+          <ellipse cx="94" cy="52" rx="9" ry="3.8" transform="rotate(20 94 52)" fill="#4ade80" opacity="0.85" />
+          <ellipse cx="164" cy="56" rx="8.5" ry="3.6" transform="rotate(-48 164 56)" fill="#22c55e" opacity="0.8" />
+          <ellipse cx="136" cy="90" rx="8" ry="3.5" transform="rotate(30 136 90)" fill="#4ade80" opacity="0.8" />
+          {/* Hanging mini red-gold Bao Lì Xì swaying softly from the lower twig */}
+          <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '164px 72px' }}>
+            <line x1="164" y1="72" x2="164" y2="88" stroke="#facc15" strokeWidth="1.6" />
+            <rect x="155" y="88" width="18" height="25" rx="3.5" fill="#dc2626" stroke="#facc15" strokeWidth="1.4" />
+            <circle cx="164" cy="98" r="3.6" fill="#fde047" />
+            <line x1="164" y1="113" x2="164" y2="124" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" />
+          </g>
+          {/* 7 Blooming 5-petal Golden Hoa Mai Blossoms */}
+          {[
+            [184, 28, 1.12],
+            [140, 44, 1.05],
+            [106, 52, 0.92],
+            [62, 60, 0.85],
+            [124, 96, 0.95],
+            [86, 20, 0.8],
+            [192, 112, 0.78],
+          ].map(([cx, cy, sc], idx) => (
+            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+              <ellipse cx="0" cy="-7" rx="3.8" ry="5" fill="#facc15" />
+              <ellipse cx="6.7" cy="-2.2" rx="3.8" ry="5" fill="#fde047" transform="rotate(72 6.7 -2.2)" />
+              <ellipse cx="4.1" cy="5.7" rx="3.8" ry="5" fill="#facc15" transform="rotate(144 4.1 5.7)" />
+              <ellipse cx="-4.1" cy="5.7" rx="3.8" ry="5" fill="#fde047" transform="rotate(-144 -4.1 5.7)" />
+              <ellipse cx="-6.7" cy="-2.2" rx="3.8" ry="5" fill="#facc15" transform="rotate(-72 -6.7 -2.2)" />
+              <circle cx="0" cy="0" r="3.1" fill="#d97706" />
+            </g>
+          ))}
+          {/* Unopened golden mai buds */}
+          <circle cx="34" cy="58" r="3.5" fill="#fde047" />
+          <circle cx="108" cy="112" r="3.2" fill="#facc15" />
+          <circle cx="72" cy="14" r="3" fill="#fde047" />
+        </svg>
+
+        {/* Lush desktop bottom-right swaying golden Hoa Mai corner tree (never blocks header buttons on 1280px Mac!) */}
+        <svg
+          viewBox="0 0 180 140"
+          fill="none"
+          aria-hidden="true"
+          className="hidden lg:block fixed bottom-0 right-0 z-[16] w-[156px] xl:w-[185px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom-right opacity-85 drop-shadow-sm"
+        >
+          <path d="M180 138C144 114 114 96 66 86" stroke="#78350f" strokeWidth="4.2" strokeLinecap="round" />
+          <path d="M132 104C116 76 104 54 84 34" stroke="#92400e" strokeWidth="3" strokeLinecap="round" />
+          <path d="M148 118C156 92 162 72 170 50" stroke="#92400e" strokeWidth="2.4" strokeLinecap="round" />
+          <ellipse cx="152" cy="124" rx="9.5" ry="3.8" transform="rotate(30 152 124)" fill="#22c55e" opacity="0.85" />
+          <ellipse cx="96" cy="92" rx="8.5" ry="3.5" transform="rotate(-20 96 92)" fill="#4ade80" opacity="0.85" />
+          {[
+            [128, 100, 1.08],
+            [86, 88, 0.96],
+            [92, 46, 0.92],
+            [164, 62, 0.85],
+            [148, 86, 0.88],
+          ].map(([cx, cy, sc], idx) => (
+            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+              <ellipse cx="0" cy="-6.8" rx="3.7" ry="4.8" fill="#facc15" />
+              <ellipse cx="6.5" cy="-2.1" rx="3.7" ry="4.8" fill="#fde047" transform="rotate(72 6.5 -2.1)" />
+              <ellipse cx="4" cy="5.5" rx="3.7" ry="4.8" fill="#facc15" transform="rotate(144 4 5.5)" />
+              <ellipse cx="-4" cy="5.5" rx="3.7" ry="4.8" fill="#fde047" transform="rotate(-144 -4 5.5)" />
+              <ellipse cx="-6.5" cy="-2.1" rx="3.7" ry="4.8" fill="#facc15" transform="rotate(-72 -6.5 -2.1)" />
+              <circle cx="0" cy="0" r="2.9" fill="#d97706" />
+            </g>
+          ))}
+          <circle cx="62" cy="84" r="3.2" fill="#fde047" />
+          <circle cx="80" cy="30" r="3" fill="#facc15" />
+        </svg>
+
+        {/* Subtle desktop bottom-left companion golden mai sprig */}
+        <svg
+          viewBox="0 0 130 96"
+          fill="none"
+          aria-hidden="true"
+          className="hidden xl:block fixed bottom-0 left-64 z-[16] w-[124px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom-left opacity-70"
+        >
+          <path d="M0 94C28 74 52 60 94 52" stroke="#78350f" strokeWidth="3.6" strokeLinecap="round" />
+          <path d="M40 68C54 46 66 32 82 22" stroke="#92400e" strokeWidth="2.4" strokeLinecap="round" />
+          <ellipse cx="26" cy="76" rx="8" ry="3.4" transform="rotate(-30 26 76)" fill="#22c55e" opacity="0.8" />
+          {[
+            [52, 62, 0.9],
+            [88, 52, 0.8],
+            [78, 24, 0.78],
+          ].map(([cx, cy, sc], idx) => (
+            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+              <ellipse cx="0" cy="-6.5" rx="3.5" ry="4.5" fill="#facc15" />
+              <ellipse cx="6.2" cy="-2" rx="3.5" ry="4.5" fill="#fde047" transform="rotate(72 6.2 -2)" />
+              <ellipse cx="3.8" cy="5.3" rx="3.5" ry="4.5" fill="#facc15" transform="rotate(144 3.8 5.3)" />
+              <ellipse cx="-3.8" cy="5.3" rx="3.5" ry="4.5" fill="#fde047" transform="rotate(-144 -3.8 5.3)" />
+              <ellipse cx="-6.2" cy="-2" rx="3.5" ry="4.5" fill="#facc15" transform="rotate(-72 -6.2 -2)" />
+              <circle cx="0" cy="0" r="2.7" fill="#d97706" />
+            </g>
+          ))}
+        </svg>
+      </>
+    );
+  }
+
+  if (theme.id === 'christmas') {
+    // Festive swaying frosted pine bough with glowing red/gold ornaments & star!
+    return (
+      <svg
+        viewBox="0 0 210 160"
+        fill="none"
+        aria-hidden="true"
+        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[120px] sm:w-[158px] lg:w-[112px] 2xl:w-[205px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
+      >
+        <path d="M210 6C174 22 138 36 86 44" stroke="#14532d" strokeWidth="5" strokeLinecap="round" />
+        <path d="M180 22C168 48 156 72 136 96" stroke="#166534" strokeWidth="4" strokeLinecap="round" />
+        {/* Layered pine needles */}
+        <path
+          d="M198 14l-14 20M184 18l-16 24M166 24l-14 22M148 30l-14 22M128 36l-12 20M108 40l-12 18M196 8l-20 4M172 14l-22 6M146 22l-20 6M122 28l-18 6"
+          stroke="#15803d"
+          strokeWidth="3.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M174 36l22 14M166 52l22 14M156 68l20 12M146 82l18 10M168 42l-18 12M158 58l-18 12M148 74l-16 10"
+          stroke="#22c55e"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        {/* Snow highlights on pine tips */}
+        <circle cx="96" cy="54" r="3" fill="#e0f2fe" />
+        <circle cx="136" cy="96" r="3.2" fill="#bae6fd" />
+        <circle cx="188" cy="66" r="2.6" fill="#e0f2fe" />
+        {/* Hanging red & gold Christmas baubles */}
+        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '132px 40px' }}>
+          <line x1="132" y1="40" x2="132" y2="58" stroke="#fde047" strokeWidth="1.6" />
+          <circle cx="132" cy="70" r="12" fill="#dc2626" stroke="#fca5a5" strokeWidth="1.3" />
+          <circle cx="128" cy="66" r="3.2" fill="#ffffff" opacity="0.45" />
+        </g>
+        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '182px 44px' }}>
+          <line x1="182" y1="44" x2="182" y2="68" stroke="#fde047" strokeWidth="1.6" />
+          <circle cx="182" cy="79" r="10.5" fill="#f59e0b" stroke="#fef08a" strokeWidth="1.3" />
+          <circle cx="178.5" cy="75.5" r="2.6" fill="#ffffff" opacity="0.5" />
+        </g>
+        {/* Twinkling gold star */}
+        <path
+          d="M84 44l2.8 6.4 7 .6-5.3 4.6 1.6 6.8L84 58.8l-6.1 3.6 1.6-6.8-5.3-4.6 7-.6L84 44Z"
+          fill="#fde047"
+          className="ou-seasonal-twinkle"
+        />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'mid_autumn') {
+    // Swaying bamboo sprig + glowing pair of Mid-Autumn lanterns & crescent moon!
+    return (
+      <svg
+        viewBox="0 0 200 165"
+        fill="none"
+        aria-hidden="true"
+        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[114px] sm:w-[150px] lg:w-[108px] 2xl:w-[195px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
+      >
+        <path d="M200 8C164 16 130 24 88 22" stroke="#15803d" strokeWidth="3.6" strokeLinecap="round" />
+        <ellipse cx="174" cy="14" rx="11" ry="3.5" transform="rotate(-20 174 14)" fill="#22c55e" opacity="0.85" />
+        <ellipse cx="110" cy="24" rx="10" ry="3.2" transform="rotate(18 110 24)" fill="#4ade80" opacity="0.8" />
+        {/* Crescent moon */}
+        <path d="M72 26a13 13 0 1 0 11 19 10.5 10.5 0 1 1-11-19Z" fill="#fde047" opacity="0.92" />
+        {/* Primary red-gold lantern */}
+        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '152px 16px' }}>
+          <line x1="152" y1="16" x2="152" y2="38" stroke="#fbbf24" strokeWidth="1.8" />
+          <rect x="142" y="36" width="20" height="5" rx="2" fill="#f59e0b" />
+          <ellipse cx="152" cy="60" rx="20" ry="19" fill="#dc2626" stroke="#facc15" strokeWidth="1.8" />
+          <ellipse cx="152" cy="60" rx="10" ry="18.5" stroke="#fde047" strokeWidth="1.2" opacity="0.65" />
+          <path d="M152 50l2.2 5.2 5.6.5-4.3 3.7 1.3 5.5-4.8-2.9-4.8 2.9 1.3-5.5-4.3-3.7 5.6-.5L152 50Z" fill="#fde047" />
+          <rect x="143" y="78" width="18" height="4.5" rx="2" fill="#f59e0b" />
+          <line x1="152" y1="83" x2="152" y2="104" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+        {/* Smaller companion lantern */}
+        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '112px 22px' }}>
+          <line x1="112" y1="22" x2="112" y2="46" stroke="#fbbf24" strokeWidth="1.5" />
+          <ellipse cx="112" cy="60" rx="13" ry="12" fill="#ea580c" stroke="#fde047" strokeWidth="1.5" />
+          <line x1="112" y1="72" x2="112" y2="86" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (theme.id === 'new_year') {
+    // Sparkling champagne firework burst & gold ribbons in the top-right sky
+    return (
+      <svg
+        viewBox="0 0 190 140"
+        fill="none"
+        aria-hidden="true"
+        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[108px] sm:w-[140px] lg:w-[106px] 2xl:w-[180px] h-auto pointer-events-none select-none ou-seasonal-twinkle origin-top-right opacity-85 lg:opacity-75 2xl:opacity-85"
+      >
+        <g stroke="#facc15" strokeWidth="2.4" strokeLinecap="round">
+          <line x1="138" y1="14" x2="138" y2="30" />
+          <line x1="138" y1="54" x2="138" y2="70" />
+          <line x1="110" y1="42" x2="126" y2="42" />
+          <line x1="150" y1="42" x2="166" y2="42" />
+          <line x1="118" y1="22" x2="129" y2="33" />
+          <line x1="147" y1="51" x2="158" y2="62" />
+          <line x1="158" y1="22" x2="147" y2="33" />
+          <line x1="129" y1="51" x2="118" y2="62" />
+        </g>
+        <circle cx="138" cy="42" r="4.5" fill="#fde047" />
+        <path d="M90 22l2.6 7.4L100 32l-7.4 2.6L90 42l-2.6-7.4L80 32l7.4-2.6L90 22Z" fill="#38bdf8" />
+        <path d="M164 84l2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="#fde047" />
+        <circle cx="114" cy="78" r="2.8" fill="#f59e0b" />
+        <circle cx="174" cy="18" r="2.5" fill="#38bdf8" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'reunification' || theme.id === 'national_day') {
+    // Festive crimson ribbon & brilliant golden stars waving from the top-right corner
+    return (
+      <svg
+        viewBox="0 0 190 140"
+        fill="none"
+        aria-hidden="true"
+        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[112px] sm:w-[144px] lg:w-[108px] 2xl:w-[184px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-85 lg:opacity-75 2xl:opacity-85"
+      >
+        <path d="M190 6C156 26 128 24 88 46" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" opacity="0.88" />
+        <path d="M190 16C162 42 146 56 124 82" stroke="#facc15" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
+        <path d="M142 30l4.6 10.8 11.7 1-8.9 7.7 2.7 11.4-10.1-6-10.1 6 2.7-11.4-8.9-7.7 11.7-1L142 30Z" fill="#facc15" />
+        <path d="M98 48l2.5 5.8 6.3.5-4.8 4.2 1.4 6.1-5.4-3.2-5.4 3.2 1.4-6.1-4.8-4.2 6.3-.5L98 48Z" fill="#fde047" />
+      </svg>
+    );
+  }
+
+  // 8/3, 20/10 & 20/11: Soft swaying pastel blossom branch
+  return (
+    <svg
+      viewBox="0 0 200 150"
+      fill="none"
+      aria-hidden="true"
+      className="fixed top-[56px] md:top-0 right-0 z-[16] w-[116px] sm:w-[150px] lg:w-[110px] 2xl:w-[192px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-88 lg:opacity-75 2xl:opacity-88"
+    >
+      <path d="M200 8C166 24 134 38 78 46" stroke="#9d174d" strokeWidth="3.6" strokeLinecap="round" opacity="0.72" />
+      <path d="M164 26C152 50 140 72 118 92" stroke="#be185d" strokeWidth="2.6" strokeLinecap="round" opacity="0.68" />
+      {[
+        [174, 24, 1.05],
+        [134, 40, 0.96],
+        [94, 46, 0.85],
+        [124, 82, 0.9],
+      ].map(([cx, cy, sc], idx) => (
+        <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+          <circle cx="0" cy="-6.5" r="4.5" fill="#f472b6" />
+          <circle cx="6.2" cy="-2" r="4.5" fill="#fbcfe8" />
+          <circle cx="3.8" cy="5.3" r="4.5" fill="#f472b6" />
+          <circle cx="-3.8" cy="5.3" r="4.5" fill="#fbcfe8" />
+          <circle cx="-6.2" cy="-2" r="4.5" fill="#f472b6" />
+          <circle cx="0" cy="0" r="2.8" fill="#fde047" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Ultra-lightweight pointer-events-none seasonal particles + swaying corner seasonal tree/branch.
  * Auto-pauses in Pomodoro Focus Mode and honors OS prefers-reduced-motion.
  */
 export function SeasonalAmbientLayer({
@@ -147,28 +443,31 @@ export function SeasonalAmbientLayer({
   if (!theme || paused) return null;
 
   return (
-    <div
-      aria-hidden="true"
-      className="ou-seasonal-ambient fixed inset-0 z-[15] pointer-events-none overflow-hidden select-none"
-    >
-      {PARTICLE_SLOTS.map((slot, idx) => (
-        <span
-          key={`${theme.id}-${idx}`}
-          className="ou-seasonal-particle"
-          style={
-            {
-              left: `${slot.leftPct}%`,
-              opacity: slot.opacity,
-              animationDuration: `${slot.durationSec}s`,
-              animationDelay: `${slot.delaySec}s`,
-              '--ou-sway': `${slot.swayPx}px`,
-            } as React.CSSProperties
-          }
-        >
-          <ParticleGlyph kind={theme.particleKind} size={slot.size} variant={slot.variant} />
-        </span>
-      ))}
-    </div>
+    <>
+      <div
+        aria-hidden="true"
+        className="ou-seasonal-ambient fixed inset-0 z-[15] pointer-events-none overflow-hidden select-none"
+      >
+        {PARTICLE_SLOTS.map((slot, idx) => (
+          <span
+            key={`${theme.id}-${idx}`}
+            className="ou-seasonal-particle"
+            style={
+              {
+                left: `${slot.leftPct}%`,
+                opacity: slot.opacity,
+                animationDuration: `${slot.durationSec}s`,
+                animationDelay: `${slot.delaySec}s`,
+                '--ou-sway': `${slot.swayPx}px`,
+              } as React.CSSProperties
+            }
+          >
+            <ParticleGlyph kind={theme.particleKind} size={slot.size} variant={slot.variant} />
+          </span>
+        ))}
+      </div>
+      <SeasonalScreenCornerTree theme={theme} />
+    </>
   );
 }
 
@@ -497,7 +796,7 @@ export function SeasonalGreetingBanner({
     >
       <SeasonalCornerOrnament
         kind={theme.ornamentKind}
-        className="absolute top-0 right-8 opacity-90"
+        className="absolute top-0 right-11 opacity-90"
       />
       <div className="relative z-10 flex items-start justify-between gap-2.5">
         <span
