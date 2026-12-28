@@ -76,6 +76,7 @@ import {
 import { downloadTextFile } from '../lib/icsExporter';
 import { formatDateTimeVN } from '../lib/dateUtils';
 import { formatReminderLabel } from '../lib/reminderLogic';
+import type { SeasonalThemeSpec } from '../lib/seasonalTheme';
 import { PersonalizationSection } from '../components/PersonalizationSection';
 import { FeedbackSection } from '../components/FeedbackSection';
 import { UserGuideModal } from '../components/UserGuideModal';
@@ -97,6 +98,7 @@ interface SettingsPageProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSyncNow: () => Promise<void>;
   onAuthChanged: () => Promise<void>;
+  onPreviewSeasonalSplash?: (theme: SeasonalThemeSpec) => void;
 }
 
 const REMINDER_OPTIONS = [10080, 4320, 1440, 360, 120, 30];
@@ -139,6 +141,7 @@ export function SettingsPage({
   onUpdateSettings,
   onSyncNow,
   onAuthChanged,
+  onPreviewSeasonalSplash,
 }: SettingsPageProps) {
   const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP !== 'false';
   const [authMode, setAuthMode] = useState<SettingsAuthMode>(
@@ -1548,7 +1551,10 @@ export function SettingsPage({
       </section>
 
       {/* Collapsible Group 4: Optional Local Personalization (Wallpaper, Idol & Voice) */}
-      <PersonalizationSection hasSignedInUser={Boolean(user)} />
+      <PersonalizationSection
+        hasSignedInUser={Boolean(user)}
+        onPreviewSeasonalSplash={onPreviewSeasonalSplash}
+      />
 
       {/* Collapsible Group 5: App Install / Update + Offline JSON Backup & Restore */}
       <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">

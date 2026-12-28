@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crop,
+  Gift,
   Heart,
   Image as ImageIcon,
   Music,
@@ -37,19 +38,25 @@ import { sendTestPushNotification } from '../lib/pushClient';
 import {
   buildSeasonalThemeSpec,
   detectAutoSeasonalTheme,
+  isSeasonalSplashEligible,
   loadSeasonalPreference,
   saveSeasonalPreference,
   SEASONAL_PREVIEW_OPTIONS,
   subscribeSeasonalPreference,
   type SeasonalPreference,
+  type SeasonalThemeSpec,
 } from '../lib/seasonalTheme';
 import { AvatarCropModal } from './AvatarCropModal';
 
 interface PersonalizationSectionProps {
   hasSignedInUser: boolean;
+  onPreviewSeasonalSplash?: (theme: SeasonalThemeSpec) => void;
 }
 
-export function PersonalizationSection({ hasSignedInUser }: PersonalizationSectionProps) {
+export function PersonalizationSection({
+  hasSignedInUser,
+  onPreviewSeasonalSplash,
+}: PersonalizationSectionProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
   const [seasonalPref, setSeasonalPref] = useState<SeasonalPreference>(() =>
     loadSeasonalPreference(),
@@ -372,6 +379,10 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
           : null
         : buildSeasonalThemeSpec(seasonalPref);
   const isSeasonalPreview = seasonalPref !== 'auto' && seasonalPref !== 'off';
+  const previewSplashSpec =
+    activeSeasonSpec && isSeasonalSplashEligible(activeSeasonSpec.id)
+      ? activeSeasonSpec
+      : buildSeasonalThemeSpec('tet');
 
   const handleSelectSeasonalPref = (next: SeasonalPreference) => {
     setSeasonalPref(saveSeasonalPreference(next));
@@ -389,8 +400,8 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
             <Sparkles className="w-4 h-4 text-sky-400" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <h3 className="text-sm font-bold text-white truncate">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <h3 className="text-sm font-bold text-white">
                 Cá nhân hóa &amp; Mùa lễ
               </h3>
               {activeFeatureCount > 0 ? (
@@ -490,19 +501,37 @@ export function PersonalizationSection({ hasSignedInUser }: PersonalizationSecti
                       onClick={() =>
                         handleSelectSeasonalPref(selected ? 'auto' : opt.id)
                       }
-                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap transition cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold border whitespace-nowrap transition cursor-pointer ${
                         selected
                           ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
                           : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border-slate-800'
                       }`}
                     >
-                      <span>{opt.emoji}</span>
-                      <span className="truncate">{opt.label}</span>
+                      <span className="shrink-0">{opt.emoji}</span>
+                      <span>{opt.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
+
+            {onPreviewSeasonalSplash && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => onPreviewSeasonalSplash(previewSplashSpec)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition cursor-pointer"
+                >
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Khui thử thiệp chào: {previewSplashSpec.shortLabel}
+                  </span>
+                </button>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Màn hình khui lì xì / pháo hoa / thiệp quà có âm thanh chỉ tự bật đúng 1 lần cho 6 dịp lễ lớn chung (Năm mới, Tết Nguyên Đán, Trung Thu, Giáng Sinh, 30/4–1/5, 2/9).
+                </p>
+              </div>
+            )}
           </div>
 
           {/* PART A: Custom Background Image */}

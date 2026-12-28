@@ -717,7 +717,106 @@ input[type="range"].progress-slider {
   }
   .ou-seasonal-sway,
   .ou-seasonal-sway-gentle,
-  .ou-seasonal-twinkle {
+  .ou-seasonal-twinkle,
+  .ou-splash-wiggle,
+  .ou-splash-pulse-ring,
+  .ou-splash-burst-dot,
+  .ou-splash-reveal {
     animation: none !important;
   }
+}
+
+/* Interactive Seasonal Splash Greeting Modal animations & Light-mode contrast protection */
+@keyframes ou-splash-wiggle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  12% {
+    transform: rotate(-7deg) scale(1.03);
+  }
+  24% {
+    transform: rotate(7deg) scale(1.04);
+  }
+  36% {
+    transform: rotate(-5deg) scale(1.02);
+  }
+  48% {
+    transform: rotate(4deg) scale(1.01);
+  }
+  60% {
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes ou-splash-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes ou-splash-burst {
+  0% {
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate3d(var(--bx, 0px), var(--by, -80px), 0) scale(1.1) rotate(var(--brot, 180deg));
+    opacity: 0;
+  }
+}
+
+@keyframes ou-splash-reveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ou-splash-wiggle {
+  animation: ou-splash-wiggle 2.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ou-splash-pulse-ring {
+  animation: ou-splash-pulse-ring 2.2s ease-out infinite;
+}
+
+.ou-splash-burst-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  animation: ou-splash-burst 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.ou-splash-reveal {
+  animation: ou-splash-reveal 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Always keep crisp light text inside the intentional dark/festive splash dialog even when app is in Light mode */
+html[data-theme="light"] .ou-splash-dialog .ou-splash-text-white {
+  color: #ffffff !important;
+}
+html[data-theme="light"] .ou-splash-dialog .ou-splash-text-soft {
+  color: #e2e8f0 !important;
+}
+html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
+  color: #fde047 !important;
 }

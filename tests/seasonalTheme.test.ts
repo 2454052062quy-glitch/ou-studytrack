@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildSeasonalThemeSpec,
   detectAutoSeasonalTheme,
+  getSeasonalSplashConfig,
+  isSeasonalSplashEligible,
   resolveSeasonalTheme,
+  TET_LUCKY_CARDS,
   VN_MID_AUTUMN_DATES,
   VN_TET_DATES,
 } from '../src/lib/seasonalTheme';
@@ -67,5 +71,40 @@ describe('seasonalTheme (Vietnamese holiday calendar & preference resolver)', ()
     expect(previewTet?.id).toBe('tet');
     expect(previewTet?.particleKind).toBe('mai');
     expect(previewTet?.ornamentKind).toBe('mai_branch');
+  });
+
+  it('enables interactive greeting splash ONLY for the 6 shared major holidays and builds Tết lucky study cards', () => {
+    // 6 eligible all-student holidays
+    expect(isSeasonalSplashEligible('new_year')).toBe(true);
+    expect(isSeasonalSplashEligible('tet')).toBe(true);
+    expect(isSeasonalSplashEligible('mid_autumn')).toBe(true);
+    expect(isSeasonalSplashEligible('christmas')).toBe(true);
+    expect(isSeasonalSplashEligible('reunification')).toBe(true);
+    expect(isSeasonalSplashEligible('national_day')).toBe(true);
+
+    // 8/3, 20/10, and 20/11 stay subtle (no full-screen greeting splash)
+    expect(isSeasonalSplashEligible('womens_day')).toBe(false);
+    expect(isSeasonalSplashEligible('teachers_day')).toBe(false);
+
+    // Tết splash includes a lucky study card drawn from TET_LUCKY_CARDS
+    const tetSpec = buildSeasonalThemeSpec('tet', new Date(2027, 1, 6));
+    const splash0 = getSeasonalSplashConfig(tetSpec, 0);
+    const splash1 = getSeasonalSplashConfig(tetSpec, 1);
+    expect(splash0.luckyCard).toEqual(TET_LUCKY_CARDS[0]);
+    expect(splash1.luckyCard).toEqual(TET_LUCKY_CARDS[1]);
+    expect(splash0.ctaOpenLabel).toContain('Khui lì xì');
+
+    // New Year & Christmas splashes omit luckyCard and keep tailored opening prompts
+    const nySplash = getSeasonalSplashConfig(
+      buildSeasonalThemeSpec('new_year', new Date(2026, 11, 28)),
+    );
+    expect(nySplash.luckyCard).toBeUndefined();
+    expect(nySplash.ctaOpenLabel).toContain('pháo');
+
+    const xmasSplash = getSeasonalSplashConfig(
+      buildSeasonalThemeSpec('christmas', new Date(2026, 11, 24)),
+    );
+    expect(xmasSplash.luckyCard).toBeUndefined();
+    expect(xmasSplash.ctaOpenLabel).toContain('Giáng Sinh');
   });
 });

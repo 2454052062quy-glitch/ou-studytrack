@@ -75,8 +75,198 @@ export const VN_MID_AUTUMN_DATES: Record<number, string> = {
 
 const SEASONAL_PREF_KEY = 'ou-track-seasonal-pref-v1';
 const SEASONAL_DISMISS_PREFIX = 'ou-track-seasonal-dismiss-v1:';
+const SEASONAL_SPLASH_SEEN_PREFIX = 'ou-track-seasonal-splash-seen-v1:';
 type PrefListener = (pref: SeasonalPreference) => void;
 const prefListeners = new Set<PrefListener>();
+
+/**
+ * 6 major all-student holidays eligible for the interactive greeting splash modal
+ * (excludes 8/3, 20/10, and 20/11 which keep subtle background particles + Today greeting card).
+ */
+export const SPLASH_ELIGIBLE_SEASONS = new Set<SeasonalThemeId>([
+  'new_year',
+  'tet',
+  'mid_autumn',
+  'christmas',
+  'reunification',
+  'national_day',
+]);
+
+export interface TetLuckyCard {
+  badge: string;
+  title: string;
+  wish: string;
+}
+
+export const TET_LUCKY_CARDS: TetLuckyCard[] = [
+  {
+    badge: 'Quẻ Đại Cát • Học tập',
+    title: 'Lộc A+ Nguyên Học Kỳ',
+    wish: 'Mở bát năm mới rực rỡ: học đâu hiểu đó, môn nào cũng thẳng tiến 8.5–10 và kéo GPA vọt lên đúng mục tiêu!',
+  },
+  {
+    badge: 'Quẻ Đại Cát • Thi cử',
+    title: 'Lộc Trúng Tủ Mọi Đề Thi',
+    wish: 'Ôn câu nào ra ngay câu đó, bước vào phòng thi tự tin hết cỡ, làm bài mượt mà không vướng câu nào!',
+  },
+  {
+    badge: 'Quẻ Thượng Cát • Làm nhóm',
+    title: 'Lộc Team BTL Gánh Cực Mạnh',
+    wish: 'Cả năm toàn gặp đồng đội có tâm, làm slide đẹp, báo cáo đúng hẹn và thuyết trình điểm tối đa!',
+  },
+  {
+    badge: 'Quẻ Đại Cát • Rèn luyện',
+    title: 'Lộc ĐRL Chạm Đỉnh 90+',
+    wish: 'Săn hoạt động rèn luyện một phát ăn ngay, minh chứng đầy đủ và xuất sắc giữ vững mức 90–100 điểm!',
+  },
+  {
+    badge: 'Quẻ Như Ý • Đăng ký môn',
+    title: 'Lộc Xếp TKB Đẹp Như Mơ',
+    wish: 'Đăng ký môn học mượt không lag, chọn đúng giảng viên tâm huyết và khung giờ rảnh rỗi siêu hợp lý!',
+  },
+  {
+    badge: 'Quẻ An Nhiên • Sức khỏe',
+    title: 'Lộc Ngủ Sớm Vẫn Xong Deadline',
+    wish: 'Không còn cảnh thức trắng đêm chạy bài — làm gì cũng xong sớm, ăn ngon ngủ kỹ và giữ tinh thần thật chill!',
+  },
+  {
+    badge: 'Quẻ Tài Lộc • Thành tích',
+    title: 'Lộc Học Bổng Gõ Cửa',
+    wish: 'Cả học lực lẫn rèn luyện đều tỏa sáng — sẵn sàng đón tin vui học bổng và thật nhiều cơ hội mới trong năm nay!',
+  },
+  {
+    badge: 'Quẻ May Mắn • Qua môn',
+    title: 'Lộc Qua Môn Nhẹ Tựa Lông Hồng',
+    wish: 'Mọi môn khó nhằn nhất năm nay đều biến thành chuyện nhỏ — điểm chuyên cần, giữa kỳ, cuối kỳ đều đẹp rực rỡ!',
+  },
+];
+
+export interface SeasonalSplashConfig {
+  id: SeasonalThemeId;
+  promptBadge: string;
+  unopenedTitle: string;
+  unopenedSubtitle: string;
+  ctaOpenLabel: string;
+  openedHeadline: string;
+  openedMessage: string;
+  ctaContinueLabel: string;
+  burstColors: string[];
+  luckyCard?: TetLuckyCard;
+}
+
+export function isSeasonalSplashEligible(id: SeasonalThemeId | null | undefined): boolean {
+  return Boolean(id && SPLASH_ELIGIBLE_SEASONS.has(id));
+}
+
+export function hasSeenSeasonalSplash(dismissKey: string): boolean {
+  if (typeof window === 'undefined' || !dismissKey) return false;
+  try {
+    return window.localStorage.getItem(`${SEASONAL_SPLASH_SEEN_PREFIX}${dismissKey}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markSeasonalSplashSeen(dismissKey: string): void {
+  if (typeof window === 'undefined' || !dismissKey) return;
+  try {
+    window.localStorage.setItem(`${SEASONAL_SPLASH_SEEN_PREFIX}${dismissKey}`, '1');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getSeasonalSplashConfig(
+  theme: SeasonalThemeSpec,
+  seed?: number,
+): SeasonalSplashConfig {
+  const pickIndex =
+    typeof seed === 'number'
+      ? Math.abs(Math.floor(seed)) % TET_LUCKY_CARDS.length
+      : Math.floor(Math.random() * TET_LUCKY_CARDS.length);
+
+  switch (theme.id) {
+    case 'tet':
+      return {
+        id: 'tet',
+        promptBadge: theme.badge,
+        unopenedTitle: 'Bạn có 1 bao lì xì đầu năm!',
+        unopenedSubtitle: 'Chạm vào bao lì xì đang rung rinh để khui quẻ Lộc học tập năm mới nhé.',
+        ctaOpenLabel: 'Khui lì xì ngay',
+        openedHeadline: 'Chúc Mừng Năm Mới — Vạn Sự Như Ý!',
+        openedMessage:
+          'OUMate kính chúc bạn cùng gia đình năm mới sức khỏe dồi dào, lì xì rủng rỉnh và một năm học thật bứt phá tại OU!',
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#facc15', '#ef4444', '#fb923c', '#fde047', '#f43f5e'],
+        luckyCard: TET_LUCKY_CARDS[pickIndex],
+      };
+
+    case 'new_year':
+      return {
+        id: 'new_year',
+        promptBadge: theme.badge,
+        unopenedTitle: `${theme.name} đang tới gần!`,
+        unopenedSubtitle: 'Chạm để khai pháo hoa và mở lời chúc năm mới dành riêng cho bạn.',
+        ctaOpenLabel: 'Khai pháo chào năm mới',
+        openedHeadline: theme.headline,
+        openedMessage: theme.greeting,
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#facc15', '#38bdf8', '#f59e0b', '#a855f7', '#fde047'],
+      };
+
+    case 'christmas':
+      return {
+        id: 'christmas',
+        promptBadge: theme.badge,
+        unopenedTitle: 'Bạn nhận được 1 hộp quà Noel!',
+        unopenedSubtitle: 'Chạm vào hộp quà đang rung nhẹ để mở thiệp chúc Giáng Sinh ấm áp nhé.',
+        ctaOpenLabel: 'Mở thiệp Giáng Sinh',
+        openedHeadline: 'Merry Christmas — Giáng Sinh an lành!',
+        openedMessage: theme.greeting,
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#38bdf8', '#ef4444', '#22c55e', '#fde047', '#bae6fd'],
+      };
+
+    case 'mid_autumn':
+      return {
+        id: 'mid_autumn',
+        promptBadge: theme.badge,
+        unopenedTitle: 'Đêm Rằm Trung Thu thật ấm áp!',
+        unopenedSubtitle: 'Chạm vào chiếc đèn lồng đang đung đưa để thắp sáng và nhận lời chúc nhé.',
+        ctaOpenLabel: 'Thắp đèn phá cỗ',
+        openedHeadline: theme.headline,
+        openedMessage: theme.greeting,
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#fbbf24', '#ef4444', '#f97316', '#fde047', '#fcd34d'],
+      };
+
+    case 'reunification':
+      return {
+        id: 'reunification',
+        promptBadge: theme.badge,
+        unopenedTitle: 'Chào mừng kỳ nghỉ lễ 30/4 – 1/5!',
+        unopenedSubtitle: 'Chạm để mở thiệp mừng Đại lễ và nạp đầy năng lượng cho kỳ nghỉ nhé.',
+        ctaOpenLabel: 'Mở thiệp mừng lễ',
+        openedHeadline: theme.headline,
+        openedMessage: theme.greeting,
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#ef4444', '#facc15', '#f97316', '#fde047'],
+      };
+
+    default:
+      return {
+        id: theme.id,
+        promptBadge: theme.badge,
+        unopenedTitle: `Chào mừng ${theme.name}!`,
+        unopenedSubtitle: 'Chạm để mở thiệp chúc mừng và khởi đầu thật nhiều năng lượng nhé.',
+        ctaOpenLabel: 'Mở thiệp chúc mừng',
+        openedHeadline: theme.headline,
+        openedMessage: theme.greeting,
+        ctaContinueLabel: 'Tiếp tục vào OUMate',
+        burstColors: ['#ef4444', '#facc15', '#38bdf8', '#fde047'],
+      };
+  }
+}
 
 const VALID_PREFS = new Set<SeasonalPreference>([
   'auto',

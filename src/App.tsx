@@ -88,13 +88,18 @@ import {
 } from './lib/studyExtras';
 import { toLocalDateKey } from './lib/dateUtils';
 import {
+  hasSeenSeasonalSplash,
+  isSeasonalSplashEligible,
   loadSeasonalPreference,
+  markSeasonalSplashSeen,
   resolveSeasonalTheme,
   subscribeSeasonalPreference,
   type SeasonalPreference,
+  type SeasonalThemeSpec,
 } from './lib/seasonalTheme';
 import { Layout, type NavTab } from './components/Layout';
 import { SeasonalAmbientLayer } from './components/SeasonalOverlay';
+import { SeasonalSplashModal } from './components/SeasonalSplashModal';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { ExamImportModal } from './components/ExamImportModal';
 import { FocusModeModal } from './components/FocusModeModal';
@@ -245,6 +250,8 @@ export function App() {
   const [seasonalPref, setSeasonalPref] = useState<SeasonalPreference>(() =>
     loadSeasonalPreference(),
   );
+  const [splashAutoOpen, setSplashAutoOpen] = useState(false);
+  const [splashPreviewTheme, setSplashPreviewTheme] = useState<SeasonalThemeSpec | null>(null);
 
   const rawTasks = useLiveQuery(() => db.tasks.toArray(), []);
   const rawSessions = useLiveQuery(() => db.classSessions.toArray(), []);
@@ -651,6 +658,26 @@ export function App() {
     [now, seasonalPref],
   );
   const isSeasonalPreview = seasonalPref !== 'auto' && seasonalPref !== 'off';
+
+  // Auto-open the interactive holiday greeting splash ONCE per eligible holiday/year after hydration finishes
+  useEffect(() => {
+    if (!dataReady || !authReady) return;
+    if (seasonalPref !== 'auto' || !seasonalTheme) return;
+    if (!isSeasonalSplashEligible(seasonalTheme.id)) return;
+    if (hasSeenSeasonalSplash(seasonalTheme.dismissKey)) return;
+    setSplashAutoOpen(true);
+  }, [dataReady, authReady, seasonalPref, seasonalTheme]);
+
+  const handleCloseSeasonalSplash = useCallback(() => {
+    if (splashPreviewTheme) {
+      setSplashPreviewTheme(null);
+      return;
+    }
+    if (seasonalTheme) {
+      markSeasonalSplashSeen(seasonalTheme.dismissKey);
+    }
+    setSplashAutoOpen(false);
+  }, [splashPreviewTheme, seasonalTheme]);
 
   const inAppNotifications = useMemo(
     () =>
@@ -1346,11 +1373,18 @@ export function App() {
             onUpdateSettings={handleUpdateSettings}
             onSyncNow={handleSyncNow}
             onAuthChanged={refreshAuth}
+            onPreviewSeasonalSplash={(themeSpec) => setSplashPreviewTheme(themeSpec)}
           />
         )}
       </Layout>
 
       {/* Modals */}
+      <SeasonalSplashModal
+        theme={splashPreviewTheme ?? (splashAutoOpen ? seasonalTheme : null)}
+        open={Boolean(splashPreviewTheme || (splashAutoOpen && seasonalTheme))}
+        isPreview={Boolean(splashPreviewTheme)}
+        onClose={handleCloseSeasonalSplash}
+      />
       <UserGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       <NotificationCenterModal
         open={notifOpen}
