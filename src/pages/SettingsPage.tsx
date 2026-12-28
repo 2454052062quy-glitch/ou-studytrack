@@ -765,7 +765,7 @@ export function SettingsPage({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Sang học kỳ mới (VD: <code>/262/</code>) hoặc gần hết hạn 60 ngày, bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — hệ thống sẽ tự nhắc Push trước khi link hết hạn.
+                    Sang học kỳ mới (VD: <code>/262/</code>) hoặc khi link gần hết hạn (60 ngày hoặc 1 năm tùy loại xuất lịch), bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — hệ thống sẽ tự nhắc Push trước khi hết hạn.
                   </p>
                   {settings.lmsIcsUrl?.trim() && (
                     <div
@@ -986,14 +986,6 @@ export function SettingsPage({
                 <div>
                   <strong>Gợi ý cho Android:</strong> Bạn có thể bật Push ngay trên Chrome/Edge hoặc bấm <strong>Cài App lên màn hình chính</strong> (mục Ứng dụng bên dưới) để dùng toàn màn hình như ứng dụng gốc.
                 </div>
-              </div>
-            )}
-
-            {user && localPushReady === false && !iosNeedsInstall && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed">
-                <strong>Thiết bị / tên miền này chưa đăng ký Push:</strong> nếu bạn vừa đổi sang{' '}
-                <code className="text-amber-100">oumate.vercel.app</code> hoặc mới cài lại App, hãy bấm{' '}
-                <strong>Bật Push trên máy này</strong> trước rồi mới bấm <strong>Gửi Push thử nghiệm</strong> nhé!
               </div>
             )}
 

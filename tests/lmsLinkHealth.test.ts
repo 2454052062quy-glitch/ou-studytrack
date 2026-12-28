@@ -73,4 +73,33 @@ describe('lmsLinkHealth (60-day expiry, short preset & semester mismatch detecti
     expect(lmsAlert?.actionTab).toBe('settings');
     expect(lmsAlert?.title).toContain('sắp hết hạn');
   });
+
+  it('tracks preset_time=custom ("Khoảng tùy chọn") with a 365-day window instead of 60 days', () => {
+    const customUrl = baseUrl.replace('preset_time=recentupcoming', 'preset_time=custom');
+    const updatedAt = '2026-12-23T08:00:00+07:00';
+
+    // After 70 days, custom 1-year link is still completely healthy (NOT expired at 60 days!)
+    const day70 = evaluateLmsLinkHealth({
+      lmsIcsUrl: customUrl,
+      lmsUrlUpdatedAt: updatedAt,
+      semesterKey: '20261',
+      now: new Date('2027-03-03T08:00:00+07:00'),
+    });
+    expect(day70.status).toBe('ok');
+    expect(day70.maxDays).toBe(365);
+    expect(day70.daysUsed).toBe(70);
+    expect(day70.daysLeft).toBe(295);
+    expect(day70.badge).toContain('Khoảng tùy chọn');
+    expect(day70.badge).toContain('70/365 ngày');
+
+    // Warns cleanly at <= 14 days remaining (e.g., day 355 -> 10 days left)
+    const day355 = evaluateLmsLinkHealth({
+      lmsIcsUrl: customUrl,
+      lmsUrlUpdatedAt: updatedAt,
+      semesterKey: '20261',
+      now: new Date('2027-12-13T08:00:00+07:00'),
+    });
+    expect(day355.status).toBe('expiring');
+    expect(day355.daysLeft).toBe(10);
+  });
 });

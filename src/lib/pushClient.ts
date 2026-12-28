@@ -223,16 +223,6 @@ export async function sendTestPushNotification(customPayload?: {
       message: data.message || 'Đã gửi Thông báo thử nghiệm tới các thiết bị đã đăng ký!',
     };
   } catch (err) {
-    const isOldDomain =
-      typeof window !== 'undefined' &&
-      window.location.hostname.toLowerCase() === 'ou-studytrack.vercel.app';
-    if (isOldDomain) {
-      return {
-        ok: false,
-        message:
-          'Bạn đang mở app ở tên miền cũ ou-studytrack.vercel.app. Hãy mở https://oumate.vercel.app, đăng nhập lại rồi bấm Bật Push trên máy này nhé!',
-      };
-    }
     return {
       ok: false,
       message: err instanceof Error ? err.message : 'Không gọi được /api/push-test.',

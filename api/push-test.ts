@@ -1,7 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   applyApiCors,
-  isLegacyDomainOrigin,
   sendPushToUser,
   verifyUserJwtDetailed,
 } from './_shared.js';
@@ -18,15 +17,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const auth = await verifyUserJwtDetailed(req);
     if (!auth.user) {
-      if (auth.reason === 'missing_header' && isLegacyDomainOrigin(req)) {
-        return res.status(401).json({
-          error:
-            'Bạn đang mở App ở địa chỉ cũ (ou-studytrack.vercel.app) nên trình duyệt tự xóa phiên đăng nhập khi chuyển hướng. Hãy xóa icon cũ ngoài màn hình chính, mở Safari vào https://oumate.vercel.app rồi Thêm vào MH chính lại nhé!',
-        });
-      }
       const extra = auth.detail ? ` (${auth.detail})` : '';
       return res.status(401).json({
-        error: `Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn${extra}. Vui lòng đăng xuất rồi đăng nhập lại trên https://oumate.vercel.app.`,
+        error: `Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn${extra}. Vui lòng đăng xuất rồi đăng nhập lại.`,
       });
     }
     const user = auth.user;
@@ -135,7 +128,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         ok: false,
         message:
-          'Chưa có thiết bị nào đăng ký Push trên tên miền này — hãy bấm "Bật Push trên máy này" trước rồi gửi thử lại nhé!' +
+          'Chưa có thiết bị nào đăng ký Push — hãy bấm "Bật Push trên máy này" trước rồi gửi thử lại nhé!' +
           emailNote,
         ...result,
       });

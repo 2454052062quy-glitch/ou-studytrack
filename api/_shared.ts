@@ -1,14 +1,10 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-const ALLOWED_ORIGINS = new Set([
-  'https://oumate.vercel.app',
-  'https://ou-studytrack.vercel.app',
-]);
+const ALLOWED_ORIGINS = new Set(['https://oumate.vercel.app']);
 
 /**
- * Applies safe CORS headers for OUMate origins (including legacy ou-studytrack.vercel.app -> oumate.vercel.app redirects)
- * and responds to OPTIONS preflight requests with 204. Returns true if the request was handled as OPTIONS.
+ * Applies safe CORS headers for OUMate origins and responds to OPTIONS preflight requests with 204.
  */
 export function applyApiCors(req: VercelRequest, res: VercelResponse): boolean {
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
@@ -72,15 +68,6 @@ export async function verifyUserJwtDetailed(
 export async function verifyUserJwt(req: VercelRequest): Promise<User | null> {
   const res = await verifyUserJwtDetailed(req);
   return res.user;
-}
-
-export function isLegacyDomainOrigin(req: VercelRequest): boolean {
-  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
-  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
-  return (
-    origin === 'https://ou-studytrack.vercel.app' ||
-    referer.startsWith('https://ou-studytrack.vercel.app/')
-  );
 }
 
 export interface WebPushPayload {

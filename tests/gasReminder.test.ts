@@ -407,6 +407,17 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     );
     expect(mismatch?.stage).toBe('mismatch_261_262');
     expect(mismatch?.title.length).toBeLessThanOrEqual(24);
+
+    // preset_time=custom (1-year custom range) stays healthy at day 90 (does NOT expire at 60 days!)
+    const customUrl = url.replace('preset_time=recentupcoming', 'preset_time=custom');
+    expect(
+      gas.evaluateLmsLinkExpiryGas_(
+        customUrl,
+        '2026-12-23T00:00:00Z',
+        '20261',
+        new Date('2027-03-23T00:00:00Z'),
+      ),
+    ).toBeNull();
   });
 
   it('triggers seasonal Vietnamese holiday Push greetings at proper hours with iPhone-safe titles (<= 24 chars)', () => {

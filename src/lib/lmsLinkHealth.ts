@@ -104,7 +104,7 @@ export function detectLmsPresetTime(url?: string | null): LmsPresetTime {
  * Evaluates the freshness / expiry risk of a saved Moodle LMS `.ics` URL:
  * - Detects semester mismatch (`/261/` link when TKB is `20262`)
  * - Detects short export windows (`weeknow` = 7d, `monthnow` = 30d)
- * - Tracks 60-day refresh cycle (`recentupcoming` / `custom`) and warns at <= 7 days remaining
+ * - Tracks 60-day refresh cycle for `recentupcoming` and 365-day (~1 year) cycle for `custom` ("Khoảng tùy chọn")
  */
 export function evaluateLmsLinkHealth(params: {
   lmsIcsUrl?: string | null;
@@ -132,8 +132,22 @@ export function evaluateLmsLinkHealth(params: {
   }
 
   const presetTime = detectLmsPresetTime(url);
-  const maxDays = presetTime === 'weeknow' ? 7 : presetTime === 'monthnow' ? 30 : 60;
-  const warnThresholdDays = presetTime === 'weeknow' ? 2 : presetTime === 'monthnow' ? 5 : 7;
+  const maxDays =
+    presetTime === 'weeknow'
+      ? 7
+      : presetTime === 'monthnow'
+        ? 30
+        : presetTime === 'custom'
+          ? 365
+          : 60;
+  const warnThresholdDays =
+    presetTime === 'weeknow'
+      ? 2
+      : presetTime === 'monthnow'
+        ? 5
+        : presetTime === 'custom'
+          ? 14
+          : 7;
   const urlSemesterShort = extractLmsSemesterCode(url);
 
   const updatedMs = params.lmsUrlUpdatedAt ? Date.parse(params.lmsUrlUpdatedAt) : Number.NaN;
@@ -207,6 +221,8 @@ export function evaluateLmsLinkHealth(params: {
     };
   }
 
+  const presetLabel = presetTime === 'custom' ? 'Khoảng tùy chọn • ' : '';
+
   return {
     status: 'ok',
     presetTime,
@@ -217,8 +233,8 @@ export function evaluateLmsLinkHealth(params: {
     activeSemesterShort,
     badge:
       daysUsed !== null
-        ? `Còn hiệu lực • ${daysUsed}/${maxDays} ngày`
-        : `Đang kết nối (${maxDays} ngày)`,
+        ? `Còn hiệu lực • ${presetLabel}${daysUsed}/${maxDays} ngày`
+        : `Đang kết nối (${presetLabel}${maxDays} ngày)`,
     title: 'Link lịch LMS OU đang hoạt động tốt',
     detail:
       daysLeft !== null

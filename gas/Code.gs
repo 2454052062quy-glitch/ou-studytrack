@@ -2517,8 +2517,22 @@ function evaluateLmsLinkExpiryGas_(lmsUrl, updatedAtIso, semesterKey, now) {
 
   var presetMatch = url.match(/[?&]preset_time=([^&#]+)/i);
   var preset = presetMatch ? String(presetMatch[1]).toLowerCase() : 'recentupcoming';
-  var maxDays = preset === 'weeknow' ? 7 : preset === 'monthnow' ? 30 : 60;
-  var warnDays = preset === 'weeknow' ? 2 : preset === 'monthnow' ? 5 : 7;
+  var maxDays =
+    preset === 'weeknow'
+      ? 7
+      : preset === 'monthnow'
+        ? 30
+        : preset === 'custom'
+          ? 365
+          : 60;
+  var warnDays =
+    preset === 'weeknow'
+      ? 2
+      : preset === 'monthnow'
+        ? 5
+        : preset === 'custom'
+          ? 14
+          : 7;
 
   // Kiểm tra lệch học kỳ (VD link /261/ trong khi TKB đang kỳ 20262 -> 262)
   var urlSemMatch = url.match(/lms\.ou\.edu\.vn\/(20\d{3}|\d{3})\//i);

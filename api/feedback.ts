@@ -3,7 +3,6 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   applyApiCors,
   getSupabaseAdmin,
-  isLegacyDomainOrigin,
   sendPushToUser,
   verifyUserJwt,
   verifyUserJwtDetailed,
@@ -230,15 +229,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const auth = await verifyUserJwtDetailed(req);
     const caller = auth.user;
     if (!caller) {
-      if (auth.reason === 'missing_header' && isLegacyDomainOrigin(req)) {
-        return res.status(401).json({
-          ok: false,
-          isAdmin: false,
-          items: [],
-          error:
-            'Bạn đang mở App ở địa chỉ cũ (ou-studytrack.vercel.app). Hãy mở https://oumate.vercel.app để xem Hộp thư góp ý nhé!',
-        });
-      }
       if (req.method === 'GET' && auth.reason === 'missing_header') {
         return res.status(200).json({ ok: true, isAdmin: false, items: [] });
       }
