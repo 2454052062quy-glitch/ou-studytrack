@@ -421,20 +421,20 @@ export function SeasonalCornerArt({
   }
 
   if (theme.id === 'new_year') {
-    // Festive Champagne & Neon Firework Emblem
+    // Airy layered champagne gold & cyan firework bursts (no chunky base!)
     return (
-      <svg viewBox="0 0 132 144" fill="none" aria-hidden="true" className={className}>
+      <svg viewBox="0 0 132 132" fill="none" aria-hidden="true" className={className}>
         <defs>
           <radialGradient id={`${idPrefix}NyGlow`} cx="0.5" cy="0.5" r="0.5">
-            <stop stopColor="#fde047" stopOpacity="0.65" />
-            <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.22" />
+            <stop stopColor="#fde047" stopOpacity="0.55" />
+            <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.18" />
             <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        <circle cx="68" cy="54" r="46" fill={`url(#${idPrefix}NyGlow)`} />
+        <circle cx="72" cy="64" r="46" fill={`url(#${idPrefix}NyGlow)`} />
 
-        <g transform="translate(68 54)">
+        <g transform="translate(72 64)">
           {Array.from({ length: 12 }, (_, idx) => {
             const deg = idx * 30;
             const isMajor = idx % 2 === 0;
@@ -444,29 +444,26 @@ export function SeasonalCornerArt({
                   x1="0"
                   y1={isMajor ? '-12' : '-10'}
                   x2="0"
-                  y2={isMajor ? '-36' : '-25'}
+                  y2={isMajor ? '-36' : '-24'}
                   stroke={isMajor ? '#facc15' : '#38bdf8'}
-                  strokeWidth={isMajor ? '2.8' : '2.2'}
+                  strokeWidth={isMajor ? '2.5' : '1.9'}
                   strokeLinecap="round"
                 />
                 <circle
                   cx="0"
-                  cy={isMajor ? '-40' : '-29'}
-                  r={isMajor ? '2.6' : '1.9'}
+                  cy={isMajor ? '-40' : '-28'}
+                  r={isMajor ? '2.4' : '1.7'}
                   fill={isMajor ? '#fef08a' : '#bae6fd'}
                 />
               </g>
             );
           })}
-          <circle cx="0" cy="0" r="7.5" fill="#fde047" className="ou-seasonal-twinkle" />
-          <circle cx="0" cy="0" r="3.8" fill="#ffffff" />
+          <circle cx="0" cy="0" r="6.5" fill="#fde047" className="ou-seasonal-twinkle" />
+          <circle cx="0" cy="0" r="3.2" fill="#ffffff" />
         </g>
 
         <path d="M24 38l2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="#38bdf8" className="ou-seasonal-twinkle" />
-        <path d="M108 92l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2 2-5.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
-
-        <path d="M46 136L60 96L76 136H46Z" fill="#1d4ed8" stroke="#facc15" strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M53 116H69M49.5 126H72.5" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M106 102l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2 2-5.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
       </svg>
     );
   }
@@ -554,15 +551,306 @@ export function SeasonalCornerArt({
 }
 
 /**
- * Desktop-only grounded bottom-right seasonal art (mobile renders `SeasonalCornerArt` inline
- * beside "Tổng quan hôm nay" on DashboardPage so it NEVER overlaps nav bars or scrolled cards!).
+ * Soft, flowing, edge-anchored header accent designed specifically for the inline slot
+ * right beside "THỨ HAI / Tổng quan hôm nay" on Mobile & Tablet.
+ * Uses graceful curving branches, drifting celestial motifs, and silky breeze motion —
+ * NEVER places flat-bottomed pots, tree trunks, or pedestals floating awkwardly in mid-air!
+ */
+export function SeasonalHeaderAccent({
+  theme,
+  className = '',
+}: {
+  theme: SeasonalThemeSpec;
+  className?: string;
+}) {
+  const baseCls = `pointer-events-none select-none ou-seasonal-breeze origin-right ${className}`;
+
+  if (theme.id === 'tet') {
+    // Graceful, slender golden Hoa Mai branch sweeping organically from the right edge (no floating pot!)
+    return (
+      <svg viewBox="0 0 128 84" fill="none" aria-hidden="true" className={baseCls}>
+        {/* Flowing S-curve dark-amber branch emerging from right edge */}
+        <path
+          d="M128 16C106 20 88 30 62 40C44 47 28 50 14 48"
+          stroke="#92400e"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          opacity="0.82"
+        />
+        <path
+          d="M96 27C84 44 74 56 58 67"
+          stroke="#a16207"
+          strokeWidth="2"
+          strokeLinecap="round"
+          opacity="0.75"
+        />
+        <path
+          d="M78 34C68 23 56 17 42 15"
+          stroke="#a16207"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          opacity="0.72"
+        />
+        {/* Delicate spring leaves */}
+        <ellipse cx="106" cy="18" rx="6.5" ry="2.6" transform="rotate(-18 106 18)" fill="#22c55e" opacity="0.82" />
+        <ellipse cx="52" cy="45" rx="6" ry="2.4" transform="rotate(16 52 45)" fill="#4ade80" opacity="0.8" />
+        <ellipse cx="82" cy="48" rx="5.5" ry="2.3" transform="rotate(-38 82 48)" fill="#22c55e" opacity="0.75" />
+
+        {/* Airy 5-petal Golden Hoa Mai blossoms */}
+        {[
+          [102, 26, 0.92],
+          [72, 36, 1.02],
+          [38, 46, 0.88],
+          [66, 60, 0.84],
+          [52, 18, 0.72],
+        ].map(([cx, cy, sc], idx) => (
+          <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+            <ellipse cx="0" cy="-6" rx="3.3" ry="4.4" fill="#facc15" />
+            <ellipse cx="5.7" cy="-1.9" rx="3.3" ry="4.4" fill="#fde047" transform="rotate(72 5.7 -1.9)" />
+            <ellipse cx="3.5" cy="4.9" rx="3.3" ry="4.4" fill="#facc15" transform="rotate(144 3.5 4.9)" />
+            <ellipse cx="-3.5" cy="4.9" rx="3.3" ry="4.4" fill="#fde047" transform="rotate(-144 -3.5 4.9)" />
+            <ellipse cx="-5.7" cy="-1.9" rx="3.3" ry="4.4" fill="#facc15" transform="rotate(-72 -5.7 -1.9)" />
+            <circle cx="0" cy="0" r="2.5" fill="#d97706" />
+          </g>
+        ))}
+
+        {/* Soft floating petal & tiny buds */}
+        <circle cx="18" cy="48" r="2.6" fill="#fde047" />
+        <circle cx="54" cy="68" r="2.3" fill="#facc15" />
+        <ellipse cx="26" cy="64" rx="3.4" ry="2.2" transform="rotate(-24 26 64)" fill="#fde047" opacity="0.85" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'christmas') {
+    // Ethereal crystalline snowflakes + soft crimson-bow holly sprig (graceful & airy — no hovering tree trunk!)
+    return (
+      <svg viewBox="0 0 120 82" fill="none" aria-hidden="true" className={baseCls}>
+        <defs>
+          <radialGradient id="hdrXmasGlow" cx="0.65" cy="0.45" r="0.5">
+            <stop stopColor="#bae6fd" stopOpacity="0.42" />
+            <stop offset="1" stopColor="#bae6fd" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="78" cy="38" r="36" fill="url(#hdrXmasGlow)" />
+
+        {/* Soft evergreen holly leaves curving gently from right */}
+        <path d="M120 22C102 28 88 32 72 34" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" opacity="0.75" />
+        <ellipse cx="102" cy="24" rx="9" ry="4.2" transform="rotate(-22 102 24)" fill="#16a34a" opacity="0.88" />
+        <ellipse cx="94" cy="37" rx="8.5" ry="4" transform="rotate(24 94 37)" fill="#22c55e" opacity="0.88" />
+        <ellipse cx="78" cy="32" rx="7.5" ry="3.5" transform="rotate(-12 78 32)" fill="#16a34a" opacity="0.85" />
+        {/* Glossy ruby holly berries cluster */}
+        <circle cx="90" cy="30" r="3.4" fill="#ef4444" />
+        <circle cx="96" cy="33" r="3.1" fill="#dc2626" />
+        <circle cx="92" cy="36" r="2.9" fill="#ef4444" />
+        <circle cx="89" cy="29" r="0.9" fill="#ffffff" opacity="0.7" />
+
+        {/* Delicate sky-blue crystalline snowflakes drifting gracefully */}
+        <g transform="translate(50 28)" stroke="#38bdf8" strokeWidth="1.9" strokeLinecap="round">
+          <path d="M0 -13v26M-13 0h26M-9.2 -9.2l18.4 18.4M9.2 -9.2l-18.4 18.4" />
+          <circle cx="0" cy="0" r="2.4" fill="#bae6fd" stroke="none" />
+        </g>
+        <g transform="translate(26 52)" stroke="#0ea5e9" strokeWidth="1.5" strokeLinecap="round" opacity="0.82">
+          <path d="M0 -8v16M-8 0h16M-5.6 -5.6l11.2 11.2M5.6 -5.6l-11.2 11.2" />
+        </g>
+        {/* Warm twinkling star glint */}
+        <path d="M74 58l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8 1.8-5Z" fill="#facc15" className="ou-seasonal-twinkle" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'reunification' || theme.id === 'national_day') {
+    // Graceful waving Vietnamese Red Flag sweeping gently from a slender diagonal gold pole (no floating blocky pedestal!)
+    return (
+      <svg viewBox="0 0 120 82" fill="none" aria-hidden="true" className={baseCls}>
+        <defs>
+          <linearGradient id="hdrVnFlag" x1="42" y1="14" x2="108" y2="54" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#ef4444" />
+            <stop offset="0.52" stopColor="#dc2626" />
+            <stop offset="0.8" stopColor="#b91c1c" />
+            <stop offset="1" stopColor="#dc2626" />
+          </linearGradient>
+        </defs>
+        {/* Soft flowing golden wind ribbon behind */}
+        <path d="M120 66C92 64 70 72 34 68" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" opacity="0.45" />
+        {/* Slender tilted gold staff anchored organically toward bottom-right */}
+        <line x1="44" y1="14" x2="36" y2="74" stroke="#eab308" strokeWidth="3.2" strokeLinecap="round" />
+        <circle cx="44.3" cy="12" r="3.4" fill="#facc15" stroke="#fef08a" strokeWidth="1" />
+
+        {/* Authentic 3:2 waving Vietnamese Red Flag */}
+        <path
+          d="M45 17C61 11 76 23 93 17C102 14 109 15 114 18V56C108 53 101 52 93 55C76 61 61 49 45 55V17Z"
+          fill="url(#hdrVnFlag)"
+          stroke="#991b1b"
+          strokeWidth="0.9"
+        />
+        <path d="M58 16C64 16 69 18 73 19V55C69 54 64 52 58 52V16Z" fill="#ffffff" opacity="0.14" />
+        <path d="M88 18C93 17 98 16 102 16V54C98 54 93 55 88 56V18Z" fill="#7f1d1d" opacity="0.2" />
+
+        {/* Centered 5-point Golden Star */}
+        <path
+          d="M79 25.5L81.9 33.7L90.6 33.9L83.7 39.1L86.2 47.4L79 42.5L71.8 47.4L74.3 39.1L67.4 33.9L76.1 33.7L79 25.5Z"
+          fill="#facc15"
+          stroke="#fef08a"
+          strokeWidth="0.7"
+          strokeLinejoin="round"
+        />
+        <path d="M22 30l1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6 1.6-4.4Z" fill="#facc15" className="ou-seasonal-twinkle" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'mid_autumn') {
+    // Dreamy crescent/full moon + soft cloud + tiny glowing Star Lantern (celestial, naturally airy!)
+    return (
+      <svg viewBox="0 0 124 84" fill="none" aria-hidden="true" className={baseCls}>
+        <defs>
+          <radialGradient id="hdrMoonGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop stopColor="#fde047" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#fde047" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="82" cy="36" r="34" fill="url(#hdrMoonGlow)" />
+        <circle cx="82" cy="34" r="19" fill="#fef08a" />
+        {/* Soft wispy cloud gliding across the lower moon */}
+        <path
+          d="M52 58C52 53 56 50 61 50C64 45 71 44 76 47C80 44 87 45 90 49C95 49 99 53 99 58H52Z"
+          fill="#fef3c7"
+          opacity="0.9"
+        />
+        {/* Crisp mini Star Lantern tucked beside */}
+        <g transform="translate(42 38)">
+          <circle cx="0" cy="0" r="14.5" stroke="#facc15" strokeWidth="1.6" fill="rgba(220,38,38,0.14)" />
+          <path
+            d="M0 -13.5L3.6 -4.1L13.6 -3.7L5.8 2.4L8.5 12.2L0 6.6L-8.5 12.2L-5.8 2.4L-13.6 -3.7L-3.6 -4.1L0 -13.5Z"
+            fill="#dc2626"
+            stroke="#fde047"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="0" cy="0.5" r="3.4" fill="#fef08a" />
+        </g>
+        <path d="M18 22l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5 1.5-4Z" fill="#facc15" className="ou-seasonal-twinkle" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'new_year') {
+    // Pure airy champagne gold & cyan starbursts (effortless, crisp, celebratory!)
+    return (
+      <svg viewBox="0 0 120 82" fill="none" aria-hidden="true" className={baseCls}>
+        <defs>
+          <radialGradient id="hdrNyGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop stopColor="#fde047" stopOpacity="0.45" />
+            <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="78" cy="38" r="34" fill="url(#hdrNyGlow)" />
+        <g transform="translate(78 38)">
+          {Array.from({ length: 12 }, (_, idx) => {
+            const isMajor = idx % 2 === 0;
+            return (
+              <g key={idx} transform={`rotate(${idx * 30})`}>
+                <line
+                  x1="0"
+                  y1="-8"
+                  x2="0"
+                  y2={isMajor ? '-24' : '-16'}
+                  stroke={isMajor ? '#f59e0b' : '#38bdf8'}
+                  strokeWidth={isMajor ? '2.2' : '1.7'}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx="0"
+                  cy={isMajor ? '-27.5' : '-19.5'}
+                  r={isMajor ? '1.9' : '1.4'}
+                  fill={isMajor ? '#fde047' : '#7dd3fc'}
+                />
+              </g>
+            );
+          })}
+          <circle cx="0" cy="0" r="4.8" fill="#facc15" className="ou-seasonal-twinkle" />
+          <circle cx="0" cy="0" r="2.2" fill="#ffffff" />
+        </g>
+        <path d="M34 24l2 5.6 5.6 2-5.6 2-2 5.6-2-5.6-5.6-2 5.6-2 2-5.6Z" fill="#38bdf8" className="ou-seasonal-twinkle" />
+        <path d="M46 58l1.6 4.2 4.2 1.6-4.2 1.6-1.6 4.2-1.6-4.2-4.2-1.6 4.2-1.6 1.6-4.2Z" fill="#facc15" className="ou-seasonal-twinkle" />
+        <circle cx="24" cy="52" r="2" fill="#f59e0b" opacity="0.7" />
+      </svg>
+    );
+  }
+
+  if (theme.id === 'teachers_day') {
+    // Flowing golden sunflower & warm blossom sprig curving organically from the right edge
+    return (
+      <svg viewBox="0 0 124 82" fill="none" aria-hidden="true" className={baseCls}>
+        <path d="M124 28C100 32 76 38 42 48" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" opacity="0.78" />
+        <ellipse cx="96" cy="24" rx="9" ry="4" transform="rotate(-24 96 24)" fill="#22c55e" opacity="0.85" />
+        <ellipse cx="64" cy="48" rx="8" ry="3.5" transform="rotate(24 64 48)" fill="#4ade80" opacity="0.82" />
+        {/* Warm golden sunflower */}
+        <g transform="translate(82 36) scale(0.92)">
+          {Array.from({ length: 12 }, (_, idx) => (
+            <ellipse
+              key={idx}
+              cx="0"
+              cy="-14"
+              rx="3.8"
+              ry="7"
+              fill={idx % 2 === 0 ? '#facc15' : '#f59e0b'}
+              transform={`rotate(${idx * 30})`}
+            />
+          ))}
+          <circle cx="0" cy="0" r="8.2" fill="#78350f" stroke="#b45309" strokeWidth="1.4" />
+        </g>
+        {/* Delicate rose blossom bud */}
+        <g transform="translate(46 46) scale(0.76)">
+          <circle cx="0" cy="-6" r="4.6" fill="#fb7185" />
+          <circle cx="5.7" cy="-1.9" r="4.6" fill="#fda4af" />
+          <circle cx="3.5" cy="4.9" r="4.6" fill="#fb7185" />
+          <circle cx="-3.5" cy="4.9" r="4.6" fill="#fda4af" />
+          <circle cx="-5.7" cy="-1.9" r="4.6" fill="#fb7185" />
+          <circle cx="0" cy="0" r="2.8" fill="#fde047" />
+        </g>
+      </svg>
+    );
+  }
+
+  // 8/3 & 20/10 (womens_day): Soft curving pastel pink sakura branch sweeping from the right edge
+  return (
+    <svg viewBox="0 0 126 82" fill="none" aria-hidden="true" className={baseCls}>
+      <path d="M126 18C104 22 84 32 54 42C38 47 26 49 16 47" stroke="#9d174d" strokeWidth="2.3" strokeLinecap="round" opacity="0.68" />
+      <path d="M90 30C78 44 68 55 54 64" stroke="#be185d" strokeWidth="1.8" strokeLinecap="round" opacity="0.62" />
+      <ellipse cx="102" cy="18" rx="6.5" ry="2.6" transform="rotate(-18 102 18)" fill="#4ade80" opacity="0.82" />
+      <ellipse cx="48" cy="46" rx="6" ry="2.4" transform="rotate(18 48 46)" fill="#22c55e" opacity="0.78" />
+      {[
+        [98, 28, 0.95],
+        [68, 38, 1.02],
+        [36, 46, 0.85],
+        [60, 58, 0.8],
+      ].map(([cx, cy, sc], idx) => (
+        <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+          <circle cx="0" cy="-6" r="4.4" fill="#f472b6" />
+          <circle cx="5.7" cy="-1.9" r="4.4" fill="#fbcfe8" />
+          <circle cx="3.5" cy="4.9" r="4.4" fill="#f472b6" />
+          <circle cx="-3.5" cy="4.9" r="4.4" fill="#fbcfe8" />
+          <circle cx="-5.7" cy="-1.9" r="4.4" fill="#f472b6" />
+          <circle cx="0" cy="0" r="2.6" fill="#fef08a" />
+        </g>
+      ))}
+      <ellipse cx="22" cy="60" rx="3.4" ry="2.1" transform="rotate(-22 22 60)" fill="#f472b6" opacity="0.75" />
+    </svg>
+  );
+}
+
+/**
+ * Desktop-only grounded bottom-right seasonal art (mobile renders the flowing, edge-anchored
+ * `SeasonalHeaderAccent` inline beside "Tổng quan hôm nay" so nothing floats awkwardly in mid-air!).
  */
 function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
   return (
     <SeasonalCornerArt
       theme={theme}
       idPrefix="desk"
-      className="hidden lg:block fixed bottom-2 right-3 z-[16] w-[112px] xl:w-[130px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-95 drop-shadow-md"
+      className="hidden lg:block fixed bottom-2 right-3 z-[16] w-[112px] xl:w-[130px] h-auto pointer-events-none select-none ou-seasonal-breeze origin-bottom opacity-95 drop-shadow-md"
     />
   );
 }

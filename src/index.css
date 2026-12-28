@@ -699,12 +699,26 @@ input[type="range"].progress-slider {
   animation-iteration-count: infinite;
 }
 
+@keyframes ou-seasonal-breeze {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -1.5px, 0) rotate(-1.4deg);
+  }
+}
+
 .ou-seasonal-sway {
   animation: ou-seasonal-sway 4.4s ease-in-out infinite;
 }
 
 .ou-seasonal-sway-gentle {
   animation: ou-seasonal-sway 5.2s ease-in-out infinite;
+}
+
+.ou-seasonal-breeze {
+  animation: ou-seasonal-breeze 5.8s ease-in-out infinite;
+  will-change: transform;
 }
 
 .ou-seasonal-twinkle {
@@ -717,6 +731,7 @@ input[type="range"].progress-slider {
   }
   .ou-seasonal-sway,
   .ou-seasonal-sway-gentle,
+  .ou-seasonal-breeze,
   .ou-seasonal-twinkle,
   .ou-splash-wiggle,
   .ou-splash-pulse-ring,

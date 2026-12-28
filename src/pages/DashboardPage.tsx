@@ -58,7 +58,7 @@ import {
 } from '../lib/seasonalTheme';
 import { CampusWeatherCard } from '../components/CampusWeatherCard';
 import { CompanionBanner } from '../components/CompanionBanner';
-import { SeasonalCornerArt, SeasonalGreetingBanner } from '../components/SeasonalOverlay';
+import { SeasonalGreetingBanner, SeasonalHeaderAccent } from '../components/SeasonalOverlay';
 import { TaskCard } from '../components/TaskCard';
 
 interface DashboardPageProps {
@@ -528,12 +528,11 @@ export function DashboardPage({
             )}
           </div>
 
-          {/* Inline Seasonal Art beside Today's heading on Mobile/Tablet (never overlaps top buttons or bottom nav bar!) */}
+          {/* Soft, edge-anchored flowing seasonal accent beside Today's heading on Mobile/Tablet (zero hovering pots!) */}
           {seasonalTheme && (
-            <SeasonalCornerArt
+            <SeasonalHeaderAccent
               theme={seasonalTheme}
-              idPrefix="hdr"
-              className="lg:hidden w-[66px] sm:w-[78px] h-auto shrink-0 -my-2 pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom drop-shadow-sm"
+              className="lg:hidden w-[108px] sm:w-[126px] h-auto shrink-0 -mr-4 sm:-mr-6 -my-2 opacity-95"
             />
           )}
         </div>
