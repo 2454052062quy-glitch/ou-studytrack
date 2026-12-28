@@ -17,6 +17,26 @@ const supabaseAnonKey = (
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+/**
+ * Synchronous 0ms hint indicating whether a persisted Supabase auth session exists in localStorage,
+ * preventing logged-in users from seeing a brief "Đăng nhập" / onboarding flash on initial paint.
+ */
+export function hasCachedSupabaseSession(): boolean {
+  if (typeof window === 'undefined' || !isSupabaseConfigured) return false;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        const raw = window.localStorage.getItem(k);
+        if (raw && raw.includes('access_token')) return true;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
 export const supabaseDebugInfo = {
   url: supabaseUrl ?? '(chưa có)',
   keyPrefix: supabaseAnonKey ? `${supabaseAnonKey.slice(0, 18)}...` : '(chưa có)',

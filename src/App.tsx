@@ -28,7 +28,7 @@ import type {
   ParsedTranscriptResult,
   TaskItem,
 } from './types/models';
-import { getCurrentUser, supabase } from './lib/supabaseClient';
+import { getCurrentUser, hasCachedSupabaseSession, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
 import { formatOuSemesterShort, normalizeOuSemesterKey } from './lib/ouDrlParser';
 import {
@@ -62,6 +62,7 @@ import {
   subscribeLmsUrlUpdatedAt,
 } from './lib/lmsLinkHealth';
 import {
+  formatExamCountdown,
   loadExams,
   reconstructExamsFromTasks,
   saveExams,
@@ -91,7 +92,7 @@ import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { ExamImportModal } from './components/ExamImportModal';
 import { FocusModeModal } from './components/FocusModeModal';
 import { DashboardPage } from './pages/DashboardPage';
-import { SchedulePage } from './pages/SchedulePage';
+import { SchedulePage, type ScheduleSectionTab } from './pages/SchedulePage';
 import { TasksPage } from './pages/TasksPage';
 import { GradesPage, type GradesSubTab } from './pages/GradesPage';
 import { DrlPage } from './pages/DrlPage';
@@ -110,6 +111,9 @@ import { UserGuideModal } from './components/UserGuideModal';
 
 const VALID_NAV_TABS: NavTab[] = ['dashboard', 'schedule', 'tasks', 'grades', 'drl', 'settings'];
 const VALID_GRADES_SUBTABS: GradesSubTab[] = ['overview', 'stats', 'simulator', 'goal'];
+const VALID_SCHEDULE_SECTIONS: ScheduleSectionTab[] = ['official', 'exams', 'planner'];
+const EMPTY_TASKS: TaskItem[] = [];
+const EMPTY_SESSIONS: ClassSession[] = [];
 
 function getInitialNavTab(): NavTab {
   if (typeof window === 'undefined') return 'dashboard';
@@ -129,6 +133,17 @@ function getInitialGradesSubTab(): GradesSubTab {
   return 'overview';
 }
 
+function getInitialScheduleSectionTab(): ScheduleSectionTab {
+  if (typeof window === 'undefined') return 'official';
+  const view =
+    new URLSearchParams(window.location.search).get('view') ??
+    new URLSearchParams(window.location.search).get('sub');
+  if (view && VALID_SCHEDULE_SECTIONS.includes(view as ScheduleSectionTab)) {
+    return view as ScheduleSectionTab;
+  }
+  return 'official';
+}
+
 function getInitialAuthMode(): SettingsAuthMode {
   if (typeof window === 'undefined') return 'login';
   const mode = new URLSearchParams(window.location.search).get('auth');
@@ -145,6 +160,10 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialNavTab());
   const [gradesSubTab, setGradesSubTab] = useState<GradesSubTab>(() => getInitialGradesSubTab());
   const [gradesSubTabTrigger, setGradesSubTabTrigger] = useState(0);
+  const [scheduleSectionTab, setScheduleSectionTab] = useState<ScheduleSectionTab>(() =>
+    getInitialScheduleSectionTab(),
+  );
+  const [scheduleSectionTrigger, setScheduleSectionTrigger] = useState(0);
   const [settingsAuthMode, setSettingsAuthMode] = useState<SettingsAuthMode>(() =>
     getInitialAuthMode(),
   );
@@ -173,6 +192,8 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cachedAuthHint] = useState<boolean>(() => hasCachedSupabaseSession());
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -181,7 +202,9 @@ export function App() {
   const [readNotifIds, setReadNotifIds] = useState<Set<string>>(() =>
     loadReadNotificationIds(),
   );
-  const [weatherForecast, setWeatherForecast] = useState<CampusWeatherForecast | null>(null);
+  const [weatherForecast, setWeatherForecast] = useState<CampusWeatherForecast | null>(() =>
+    readCachedCampusWeather('nha_be'),
+  );
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [homeAddress, setHomeAddress] = useState<string>(() => loadHomeAddress());
   const [exams, setExams] = useState<ExamRecord[]>(() => loadExams());
@@ -213,8 +236,12 @@ export function App() {
     resolveEffectiveTheme(getSavedThemeMode()),
   );
 
-  const tasks = useLiveQuery(() => db.tasks.toArray(), [], [] as TaskItem[]);
-  const sessions = useLiveQuery(() => db.classSessions.toArray(), [], []);
+  const rawTasks = useLiveQuery(() => db.tasks.toArray(), []);
+  const rawSessions = useLiveQuery(() => db.classSessions.toArray(), []);
+  const dataReady = rawTasks !== undefined && rawSessions !== undefined;
+  const tasks = rawTasks ?? EMPTY_TASKS;
+  const sessions = rawSessions ?? EMPTY_SESSIONS;
+  const isLoggedInForUi = Boolean(user) || (!authReady && cachedAuthHint);
   const gradeRecords = useLiveQuery(() => db.gradeRecords.toArray(), [], []);
   const semesterSummaries = useLiveQuery(() => db.semesterSummaries.toArray(), [], []);
   const drlActivities = useLiveQuery(() => db.drlActivities.toArray(), [], []);
@@ -229,24 +256,41 @@ export function App() {
 
   // Android hardware/gesture Back button & Android Launcher App Shortcuts (?tab=...&sub=...) support
   const navigateTab = useCallback((nextTab: NavTab, subTab?: string) => {
-    const validSub =
+    const validGradesSub =
       nextTab === 'grades' && subTab && VALID_GRADES_SUBTABS.includes(subTab as GradesSubTab)
         ? (subTab as GradesSubTab)
         : undefined;
-    if (validSub) {
-      setGradesSubTab(validSub);
+    const validScheduleSub =
+      nextTab === 'schedule' &&
+      subTab &&
+      VALID_SCHEDULE_SECTIONS.includes(subTab as ScheduleSectionTab)
+        ? (subTab as ScheduleSectionTab)
+        : undefined;
+
+    if (validGradesSub) {
+      setGradesSubTab(validGradesSub);
       setGradesSubTabTrigger((v) => v + 1);
+    }
+    if (validScheduleSub) {
+      setScheduleSectionTab(validScheduleSub);
+      setScheduleSectionTrigger((v) => v + 1);
     }
     setActiveTab((prev) => {
       const nextUrl =
         nextTab === 'dashboard'
           ? '/'
-          : validSub
-            ? `/?tab=${nextTab}&sub=${validSub}`
-            : `/?tab=${nextTab}`;
-      if (prev === nextTab && !validSub) return prev;
+          : validGradesSub
+            ? `/?tab=grades&sub=${validGradesSub}`
+            : validScheduleSub
+              ? `/?tab=schedule&view=${validScheduleSub}`
+              : `/?tab=${nextTab}`;
+      if (prev === nextTab && !validGradesSub && !validScheduleSub) return prev;
       try {
-        window.history.pushState({ ouTab: nextTab, ouSub: validSub }, '', nextUrl);
+        window.history.pushState(
+          { ouTab: nextTab, ouSub: validGradesSub, ouScheduleView: validScheduleSub },
+          '',
+          nextUrl,
+        );
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       } catch {
         // Ignore History API restrictions in sandboxed iframes
@@ -257,21 +301,35 @@ export function App() {
 
   useEffect(() => {
     try {
-      const currentState = window.history.state as { ouTab?: NavTab; ouSub?: GradesSubTab } | null;
+      const currentState = window.history.state as {
+        ouTab?: NavTab;
+        ouSub?: GradesSubTab;
+        ouScheduleView?: ScheduleSectionTab;
+      } | null;
       if (!currentState?.ouTab) {
         const initialUrl =
           activeTab === 'dashboard'
             ? '/'
             : activeTab === 'grades' && gradesSubTab !== 'overview'
               ? `/?tab=grades&sub=${gradesSubTab}`
-              : `/?tab=${activeTab}`;
-        window.history.replaceState({ ouTab: activeTab, ouSub: gradesSubTab }, '', initialUrl);
+              : activeTab === 'schedule' && scheduleSectionTab !== 'official'
+                ? `/?tab=schedule&view=${scheduleSectionTab}`
+                : `/?tab=${activeTab}`;
+        window.history.replaceState(
+          { ouTab: activeTab, ouSub: gradesSubTab, ouScheduleView: scheduleSectionTab },
+          '',
+          initialUrl,
+        );
       }
     } catch {
       // Ignore
     }
     const onPopState = (ev: PopStateEvent) => {
-      const st = ev.state as { ouTab?: NavTab; ouSub?: GradesSubTab } | null;
+      const st = ev.state as {
+        ouTab?: NavTab;
+        ouSub?: GradesSubTab;
+        ouScheduleView?: ScheduleSectionTab;
+      } | null;
       const stateTab = st?.ouTab;
       if (stateTab && VALID_NAV_TABS.includes(stateTab)) {
         setActiveTab(stateTab);
@@ -281,6 +339,10 @@ export function App() {
       if (st?.ouSub && VALID_GRADES_SUBTABS.includes(st.ouSub)) {
         setGradesSubTab(st.ouSub);
         setGradesSubTabTrigger((v) => v + 1);
+      }
+      if (st?.ouScheduleView && VALID_SCHEDULE_SECTIONS.includes(st.ouScheduleView)) {
+        setScheduleSectionTab(st.ouScheduleView);
+        setScheduleSectionTrigger((v) => v + 1);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -340,8 +402,12 @@ export function App() {
   );
 
   const refreshAuth = useCallback(async () => {
-    const u = await getCurrentUser();
-    setUser(u);
+    try {
+      const u = await getCurrentUser();
+      setUser(u);
+    } finally {
+      setAuthReady(true);
+    }
   }, []);
 
   const runCloudSync = useCallback(async () => {
@@ -672,6 +738,32 @@ export function App() {
         : undefined,
     );
     if (navigator.onLine) void runCloudSync();
+  };
+
+  const handleClearPastExams = () => {
+    const pastCount = exams.filter((e) => formatExamCountdown(e, now).urgency === 'past').length;
+    if (pastCount === 0) return;
+    const prevExams = exams;
+    const kept = prevExams.filter((e) => formatExamCountdown(e, now).urgency !== 'past');
+    setConfirmDialog({
+      title: 'Dọn các lịch thi đã hoàn thành?',
+      message: `Xóa gọn ${pastCount} môn thi đã qua khỏi danh sách (giữ nguyên ${kept.length} môn sắp tới).`,
+      confirmLabel: `Dọn ${pastCount} môn đã qua`,
+      onConfirm: () => {
+        const next = saveExams(kept);
+        setExams(next);
+        showToast(`Đã dọn ${pastCount} lịch thi đã qua.`, {
+          label: 'Hoàn tác',
+          onAction: () => {
+            const restored = saveExams(prevExams);
+            setExams(restored);
+            showToast('Đã khôi phục lại lịch thi.');
+            if (navigator.onLine) void runCloudSync();
+          },
+        });
+        if (navigator.onLine) void runCloudSync();
+      },
+    });
   };
 
   const handleClearExams = () => {
@@ -1065,7 +1157,7 @@ export function App() {
         effectiveTheme={effectiveTheme}
         onToggleTheme={() => void handleToggleTheme()}
         isOnline={isOnline}
-        isLoggedIn={Boolean(user)}
+        isLoggedIn={isLoggedInForUi}
         isSyncing={isSyncing}
         syncError={syncError}
         dirtyCount={dirtyCount}
@@ -1087,7 +1179,9 @@ export function App() {
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
-            isLoggedIn={Boolean(user)}
+            isLoggedIn={isLoggedInForUi}
+            authReady={authReady}
+            dataReady={dataReady}
             hasGrades={gradeRecords.length > 0}
             activeCampus={activeCampus}
             homeAddress={homeAddress}
@@ -1105,7 +1199,8 @@ export function App() {
             onOpenTranscriptImport={() => setTranscriptModalOpen(true)}
             onOpenAuth={handleOpenAuth}
             onOpenGuide={() => setGuideOpen(true)}
-            onGoSchedule={() => navigateTab('schedule')}
+            onGoSchedule={() => navigateTab('schedule', 'official')}
+            onGoExams={() => navigateTab('schedule', 'exams')}
             onGoTasks={() => navigateTab('tasks')}
             onGoGradeSimulator={() => navigateTab('grades', 'simulator')}
             onEditCourseLink={(courseCode, courseName) =>
@@ -1136,12 +1231,15 @@ export function App() {
             semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             timetablePalette={settings.timetablePalette}
+            initialSectionTab={scheduleSectionTab}
+            sectionTabTrigger={scheduleSectionTrigger}
             onUpdateTimetablePalette={(timetablePalette) =>
               void handleUpdateSettings({ timetablePalette })
             }
             onOpenImport={() => setImportModalOpen(true)}
             onOpenExamImport={() => setExamImportOpen(true)}
             onDeleteExam={handleDeleteExam}
+            onClearPastExams={handleClearPastExams}
             onClearExams={handleClearExams}
             onSaveSessionMarker={handleSaveSessionMarker}
             onUpdateAttendance={handleUpdateAttendance}

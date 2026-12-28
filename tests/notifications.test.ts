@@ -143,6 +143,8 @@ describe('notifications (Notification Bell Aggregator)', () => {
     const examItems = list.filter((n) => n.title.includes('Phân tích dữ liệu'));
     expect(examItems).toHaveLength(1);
     expect(examItems[0].highlightKind).toBe('final_exam');
+    expect(examItems[0].actionTab).toBe('schedule');
+    expect(examItems[0].actionSubTab).toBe('exams');
 
     const presItem = list.find((n) => n.highlightKind === 'presentation');
     expect(presItem).toBeDefined();

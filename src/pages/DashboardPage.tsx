@@ -65,6 +65,8 @@ interface DashboardPageProps {
   courseLinks: Record<string, string>;
   lastSyncedAt?: string | null;
   isLoggedIn: boolean;
+  authReady: boolean;
+  dataReady: boolean;
   hasGrades: boolean;
   activeCampus: CampusLocation;
   homeAddress: string;
@@ -79,6 +81,7 @@ interface DashboardPageProps {
   onOpenAuth: (mode: 'login' | 'signup') => void;
   onOpenGuide: () => void;
   onGoSchedule: () => void;
+  onGoExams: () => void;
   onGoTasks: () => void;
   onGoGradeSimulator: () => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
@@ -109,6 +112,8 @@ export function DashboardPage({
   courseLinks,
   lastSyncedAt,
   isLoggedIn,
+  authReady,
+  dataReady,
   hasGrades,
   activeCampus,
   homeAddress,
@@ -123,6 +128,7 @@ export function DashboardPage({
   onOpenAuth,
   onOpenGuide,
   onGoSchedule,
+  onGoExams,
   onGoTasks,
   onGoGradeSimulator,
   onEditCourseLink,
@@ -138,7 +144,9 @@ export function DashboardPage({
     isOnboardingDismissed(),
   );
   const hasAnySessions = sessions.some((s) => !s.deletedAt);
-  const showOnboardingCard = !onboardingDismissed && (!isLoggedIn || !hasAnySessions);
+  // Wait for both IndexedDB & Auth hydration before showing the onboarding card so returning users NEVER see a startup jump!
+  const showOnboardingCard =
+    dataReady && authReady && !onboardingDismissed && (!isLoggedIn || !hasAnySessions);
 
   const handleDismissOnboarding = () => {
     setOnboardingDismissed(true);
@@ -658,7 +666,7 @@ export function DashboardPage({
             </h3>
             <button
               type="button"
-              onClick={onGoSchedule}
+              onClick={onGoExams}
               className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Xem lịch thi →
@@ -770,7 +778,12 @@ export function DashboardPage({
           </button>
         </div>
 
-        {sessions.length === 0 ? (
+        {!dataReady ? (
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/50 border border-slate-800/70 animate-pulse space-y-2.5">
+            <div className="h-3.5 w-36 rounded bg-slate-800" />
+            <div className="h-3 w-56 rounded bg-slate-800/70" />
+          </div>
+        ) : sessions.length === 0 ? (
           <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center">
             <p className="text-xs sm:text-sm text-slate-400">
               Bạn chưa nhập thời khóa biểu học kỳ này.
@@ -920,7 +933,12 @@ export function DashboardPage({
           ))}
         </div>
 
-        {visibleIncompleteTasks.length === 0 ? (
+        {!dataReady ? (
+          <div className="p-4 rounded-2xl bg-slate-900/50 border border-slate-800/70 animate-pulse space-y-2.5">
+            <div className="h-3.5 w-44 rounded bg-slate-800" />
+            <div className="h-3 w-64 rounded bg-slate-800/70" />
+          </div>
+        ) : visibleIncompleteTasks.length === 0 ? (
           <div className="p-5 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2">
             <p className="text-sm text-slate-400">
               {taskFilter === 'personal'
@@ -980,7 +998,7 @@ export function DashboardPage({
             </h3>
             <button
               type="button"
-              onClick={onGoSchedule}
+              onClick={onGoExams}
               className="text-xs font-medium ou-exam-accent hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Xem lịch thi →

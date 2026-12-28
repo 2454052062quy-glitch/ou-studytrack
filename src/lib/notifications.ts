@@ -26,7 +26,7 @@ export interface InAppNotificationItem {
   body: string;
   badge: string;
   actionTab?: 'dashboard' | 'schedule' | 'tasks' | 'grades' | 'settings';
-  actionSubTab?: 'overview' | 'stats' | 'simulator' | 'goal';
+  actionSubTab?: 'overview' | 'stats' | 'simulator' | 'goal' | 'official' | 'exams' | 'planner';
   actionLabel?: string;
   externalUrl?: string;
   externalLabel?: string;
@@ -161,6 +161,7 @@ export function buildInAppNotifications(params: {
       body: `${d}/${m} lúc ${ex.startTime} • Phòng ${ex.room || 'Chưa xếp'}${ex.note ? ` • ${ex.note}` : ''}`,
       badge: `Thi cuối kỳ • ${cd.label}`,
       actionTab: 'schedule',
+      actionSubTab: 'exams',
       actionLabel: 'Xem lịch thi',
       sortWeight: cd.urgency === 'today' ? 4 : cd.urgency === 'soon' ? 14 : 30,
     });
