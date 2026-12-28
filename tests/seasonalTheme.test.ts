@@ -73,16 +73,16 @@ describe('seasonalTheme (Vietnamese holiday calendar & preference resolver)', ()
     expect(previewTet?.ornamentKind).toBe('mai_branch');
   });
 
-  it('enables interactive greeting splash ONLY for the 6 shared major holidays and builds Tết lucky study cards', () => {
-    // 6 eligible all-student holidays
+  it('enables interactive greeting splash ONLY for New Year, Tết, and Christmas and builds Tết lucky study cards', () => {
+    // Only the 3 gift / firework / lucky-card holidays show the interactive splash modal
     expect(isSeasonalSplashEligible('new_year')).toBe(true);
     expect(isSeasonalSplashEligible('tet')).toBe(true);
-    expect(isSeasonalSplashEligible('mid_autumn')).toBe(true);
     expect(isSeasonalSplashEligible('christmas')).toBe(true);
-    expect(isSeasonalSplashEligible('reunification')).toBe(true);
-    expect(isSeasonalSplashEligible('national_day')).toBe(true);
 
-    // 8/3, 20/10, and 20/11 stay subtle (no full-screen greeting splash)
+    // National holidays, Mid-Autumn, 8/3, 20/10, and 20/11 stay clean & dignified (no splash popup)
+    expect(isSeasonalSplashEligible('mid_autumn')).toBe(false);
+    expect(isSeasonalSplashEligible('reunification')).toBe(false);
+    expect(isSeasonalSplashEligible('national_day')).toBe(false);
     expect(isSeasonalSplashEligible('womens_day')).toBe(false);
     expect(isSeasonalSplashEligible('teachers_day')).toBe(false);
 

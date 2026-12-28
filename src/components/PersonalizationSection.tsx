@@ -528,7 +528,7 @@ export function PersonalizationSection({
                   </span>
                 </button>
                 <p className="text-[11px] text-slate-400 leading-snug">
-                  Màn hình khui lì xì / pháo hoa / thiệp quà có âm thanh chỉ tự bật đúng 1 lần cho 6 dịp lễ lớn chung (Năm mới, Tết Nguyên Đán, Trung Thu, Giáng Sinh, 30/4–1/5, 2/9).
+                  Màn hình khui lì xì / pháo hoa / hộp quà có âm thanh chỉ tự bật đúng 1 lần cho 3 dịp: Chào Năm Mới, Tết Nguyên Đán và Giáng Sinh (các dịp lễ khác chỉ trang trí giao diện &amp; hiện thẻ chúc gọn gàng).
                 </p>
               </div>
             )}

@@ -80,16 +80,15 @@ type PrefListener = (pref: SeasonalPreference) => void;
 const prefListeners = new Set<PrefListener>();
 
 /**
- * 6 major all-student holidays eligible for the interactive greeting splash modal
- * (excludes 8/3, 20/10, and 20/11 which keep subtle background particles + Today greeting card).
+ * Only the 3 playful gift/firework/countdown holidays show the interactive opening splash modal
+ * (New Year fireworks, Tết Bao Lì Xì + Lucky Study Card, Christmas Gift Box).
+ * All other holidays (30/4–1/5, 2/9, Mid-Autumn, 8/3, 20/10, 20/11) stay dignified & subtle
+ * with corner decorations, ambient particles, and the clean Today greeting banner only.
  */
 export const SPLASH_ELIGIBLE_SEASONS = new Set<SeasonalThemeId>([
   'new_year',
   'tet',
-  'mid_autumn',
   'christmas',
-  'reunification',
-  'national_day',
 ]);
 
 export interface TetLuckyCard {
