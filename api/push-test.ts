@@ -1,5 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { applyApiCors, sendPushToUser, verifyUserJwt } from './_shared.js';
+import {
+  applyApiCors,
+  isLegacyDomainOrigin,
+  sendPushToUser,
+  verifyUserJwtDetailed,
+} from './_shared.js';
 
 /**
  * Authenticated endpoint triggered from PWA Settings to test Push on Mac & iPhone.
@@ -11,10 +16,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const user = await verifyUserJwt(req);
-    if (!user) {
-      return res.status(401).json({ error: 'Phiên đăng nhập đã hết hạn. Vui lòng thử lại hoặc đăng nhập lại.' });
+    const auth = await verifyUserJwtDetailed(req);
+    if (!auth.user) {
+      if (auth.reason === 'missing_header' && isLegacyDomainOrigin(req)) {
+        return res.status(401).json({
+          error:
+            'Bạn đang mở App ở địa chỉ cũ (ou-studytrack.vercel.app) nên trình duyệt tự xóa phiên đăng nhập khi chuyển hướng. Hãy xóa icon cũ ngoài màn hình chính, mở Safari vào https://oumate.vercel.app rồi Thêm vào MH chính lại nhé!',
+        });
+      }
+      const extra = auth.detail ? ` (${auth.detail})` : '';
+      return res.status(401).json({
+        error: `Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn${extra}. Vui lòng đăng xuất rồi đăng nhập lại trên https://oumate.vercel.app.`,
+      });
     }
+    const user = auth.user;
 
     let rawBody: unknown = {};
     try {

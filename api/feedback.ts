@@ -1,6 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { applyApiCors, getSupabaseAdmin, sendPushToUser, verifyUserJwt } from './_shared.js';
+import {
+  applyApiCors,
+  getSupabaseAdmin,
+  isLegacyDomainOrigin,
+  sendPushToUser,
+  verifyUserJwt,
+  verifyUserJwtDetailed,
+} from './_shared.js';
 
 type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
 
@@ -220,18 +227,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // ------------------------------------------------------------------------
     // Owner-only Admin Inbox endpoints (GET / PATCH / DELETE)
     // ------------------------------------------------------------------------
-    const hasAuthHeader = Boolean(req.headers.authorization?.startsWith('Bearer '));
-    const caller = await verifyUserJwt(req);
+    const auth = await verifyUserJwtDetailed(req);
+    const caller = auth.user;
     if (!caller) {
-      if (req.method === 'GET' && !hasAuthHeader) {
+      if (auth.reason === 'missing_header' && isLegacyDomainOrigin(req)) {
+        return res.status(401).json({
+          ok: false,
+          isAdmin: false,
+          items: [],
+          error:
+            'Bạn đang mở App ở địa chỉ cũ (ou-studytrack.vercel.app). Hãy mở https://oumate.vercel.app để xem Hộp thư góp ý nhé!',
+        });
+      }
+      if (req.method === 'GET' && auth.reason === 'missing_header') {
         return res.status(200).json({ ok: true, isAdmin: false, items: [] });
       }
       return res.status(401).json({
         ok: false,
-        authExpired: hasAuthHeader,
+        authExpired: auth.reason === 'invalid_token',
         isAdmin: false,
         items: [],
-        error: 'Phiên đăng nhập đã hết hạn — đang tự làm mới.',
+        error: `Phiên đăng nhập đã hết hạn${auth.detail ? ` (${auth.detail})` : ''} — đang tự làm mới.`,
       });
     }
 

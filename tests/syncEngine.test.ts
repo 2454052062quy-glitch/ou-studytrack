@@ -8,6 +8,7 @@ import {
   packCourseLinksWithExtras,
   reconcileDirtyTasksForUpsert,
   reconcileUserScopedRecords,
+  resolveMergedLmsIcsUrl,
   type SyncedStudyExtrasEnvelope,
 } from '../src/lib/syncEngine';
 import type { ExamRecord } from '../src/lib/ouExamParser';
@@ -389,5 +390,22 @@ describe('syncEngine (Error formatting & external_id conflict reconciliation)', 
     );
     expect(Object.keys(localDelete.merged.courseNotes)).toHaveLength(0);
     expect(localDelete.shouldPush).toBe(true);
+  });
+
+  it('never wipes a saved Cloud LMS .ics URL when logging in on a fresh device (even with dirty local settings)', () => {
+    const cloudUrl = 'https://lms.ou.edu.vn/261/calendar/export_execute.php?userid=1529&authtoken=abc';
+    const newerUrl = 'https://lms.ou.edu.vn/262/calendar/export_execute.php?userid=1529&authtoken=xyz';
+
+    // Fresh device (empty localUrl) with settingsDirty=false -> restores Cloud URL
+    expect(resolveMergedLmsIcsUrl('', cloudUrl, false)).toBe(cloudUrl);
+
+    // Fresh device (empty localUrl) with settingsDirty=true (e.g. user toggled campus before login) -> STILL preserves Cloud URL!
+    expect(resolveMergedLmsIcsUrl('', cloudUrl, true)).toBe(cloudUrl);
+
+    // Device explicitly saved a newer semester URL -> local dirty URL wins
+    expect(resolveMergedLmsIcsUrl(newerUrl, cloudUrl, true)).toBe(newerUrl);
+
+    // Non-dirty device still holding old URL pulls newer Cloud URL cleanly
+    expect(resolveMergedLmsIcsUrl(cloudUrl, newerUrl, false)).toBe(newerUrl);
   });
 });

@@ -41,16 +41,46 @@ export function getSupabaseAdmin(): SupabaseClient {
   });
 }
 
-export async function verifyUserJwt(req: VercelRequest): Promise<User | null> {
+export async function verifyUserJwtDetailed(
+  req: VercelRequest,
+): Promise<{
+  user: User | null;
+  reason: 'ok' | 'missing_header' | 'invalid_token';
+  detail?: string;
+}> {
   const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) return null;
+  if (!authHeader?.startsWith('Bearer ')) {
+    return { user: null, reason: 'missing_header' };
+  }
   const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) return null;
+  if (!token) {
+    return { user: null, reason: 'missing_header' };
+  }
 
   const admin = getSupabaseAdmin();
   const { data, error } = await admin.auth.getUser(token);
-  if (error || !data.user) return null;
-  return data.user;
+  if (error || !data.user) {
+    return {
+      user: null,
+      reason: 'invalid_token',
+      detail: error?.message || 'Token rejected by Supabase Auth',
+    };
+  }
+  return { user: data.user, reason: 'ok' };
+}
+
+export async function verifyUserJwt(req: VercelRequest): Promise<User | null> {
+  const res = await verifyUserJwtDetailed(req);
+  return res.user;
+}
+
+export function isLegacyDomainOrigin(req: VercelRequest): boolean {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
+  return (
+    origin === 'https://ou-studytrack.vercel.app' ||
+    referer.startsWith('https://ou-studytrack.vercel.app/')
+  );
 }
 
 export interface WebPushPayload {

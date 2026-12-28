@@ -818,6 +818,26 @@ export function mergeSyncedStudyExtras(
 }
 
 /**
+ * Safely resolves the merged LMS .ics URL during bidirectional settings sync:
+ * - When not dirty, prefers the latest non-empty Cloud URL (falling back to local).
+ * - When local settings are dirty (e.g. user changed campus/palette on a fresh device before login),
+ *   never overwrites a non-empty Cloud URL with an empty string `""`.
+ *   (Explicit URL removal is handled directly by saveLmsIcsUrl('').)
+ */
+export function resolveMergedLmsIcsUrl(
+  localUrl: string | undefined | null,
+  remoteUrl: string | undefined | null,
+  settingsDirty: boolean,
+): string {
+  const localClean = (localUrl ?? '').trim();
+  const remoteClean = (remoteUrl ?? '').trim();
+  if (!settingsDirty) {
+    return remoteClean || localClean;
+  }
+  return localClean || remoteClean;
+}
+
+/**
  * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
  */
 export async function syncWithCloud(): Promise<SyncResult> {
@@ -1050,7 +1070,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
 
     // 5. Sync user_settings + embedded study extras (Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn)
     const localSettings = await ensureDefaultSettings();
-    const { data: remoteSettings } = await supabase
+    const { data: remoteSettings, error: remoteSettingsErr } = await supabase
       .from('user_settings')
       .select('*')
       .eq('user_id', user.id)
@@ -1123,15 +1143,31 @@ export async function syncWithCloud(): Promise<SyncResult> {
         ? remoteCleanLinks
         : localCleanLinks;
 
-    let effectiveSettings = { ...localSettings, courseLinks: mergedCleanLinks };
+    const mergedLmsIcsUrl = resolveMergedLmsIcsUrl(
+      localSettings.lmsIcsUrl,
+      typeof remoteSettings?.lms_ics_url === 'string' ? remoteSettings.lms_ics_url : '',
+      Boolean(localSettings.settingsDirty),
+    );
+
+    let effectiveSettings = {
+      ...localSettings,
+      courseLinks: mergedCleanLinks,
+      lmsIcsUrl: mergedLmsIcsUrl,
+    };
+
+    // Always restore a non-empty Cloud LMS .ics URL onto a fresh device even if another local setting was dirty!
+    if (
+      mergedLmsIcsUrl &&
+      mergedLmsIcsUrl !== (localSettings.lmsIcsUrl ?? '').trim() &&
+      localSettings.settingsDirty
+    ) {
+      await updateSettings({ lmsIcsUrl: mergedLmsIcsUrl });
+    }
+
     if (!localSettings.settingsDirty && remoteSettings) {
       const patch: Partial<typeof localSettings> = {};
-      if (
-        typeof remoteSettings.lms_ics_url === 'string' &&
-        remoteSettings.lms_ics_url.trim() &&
-        remoteSettings.lms_ics_url.trim() !== (localSettings.lmsIcsUrl ?? '').trim()
-      ) {
-        patch.lmsIcsUrl = remoteSettings.lms_ics_url.trim();
+      if (mergedLmsIcsUrl !== (localSettings.lmsIcsUrl ?? '').trim()) {
+        patch.lmsIcsUrl = mergedLmsIcsUrl;
       }
       if (stableJson(mergedCleanLinks) !== stableJson(localSettings.courseLinks ?? {})) {
         patch.courseLinks = mergedCleanLinks;
@@ -1167,14 +1203,16 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    if (localSettings.settingsDirty || extrasShouldPush) {
+    if (!remoteSettingsErr && (localSettings.settingsDirty || extrasShouldPush)) {
       const packedCourseLinks = packCourseLinksWithExtras(mergedCleanLinks, mergedExtras);
-      const basePayload = {
+      const safeLmsUrlToPush = (effectiveSettings.lmsIcsUrl ?? '').trim();
+      const basePayload: Record<string, unknown> = {
         user_id: user.id,
-        lms_ics_url: (effectiveSettings.lmsIcsUrl ?? '').trim(),
         campus_preset: effectiveSettings.campusPreset,
         semester_key: effectiveSettings.semesterKey,
         updated_at: new Date().toISOString(),
+        // Only write lms_ics_url when non-empty (explicit clearing happens solely via saveLmsIcsUrl(''))
+        ...(safeLmsUrlToPush ? { lms_ics_url: safeLmsUrlToPush } : {}),
       };
       const extendedPayload = {
         ...basePayload,
