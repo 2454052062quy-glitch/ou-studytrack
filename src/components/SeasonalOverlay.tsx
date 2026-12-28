@@ -134,182 +134,117 @@ function ParticleGlyph({ kind, size, variant }: { kind: SeasonalParticleKind; si
 }
 
 /**
- * Lush, handcrafted swaying seasonal corner tree / branch anchored cleanly to the screen's top-right corner
- * (below mobile sticky header, right at top-right on desktop) + delicate desktop bottom-left accent.
- * 100% pointer-events-none so it adds genuine festive warmth across every tab without blocking any button.
+ * Grounded, storybook-quality seasonal miniature anchored cleanly to the bottom-right corner
+ * (resting right above the mobile bottom bar and at the bottom-right floor on Desktop/MacBook).
+ * NEVER floats over top header buttons or scrolled content — 100% pointer-events-none.
  */
 function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
+  const cornerCls =
+    'fixed bottom-[64px] md:bottom-2 right-1.5 md:right-3 z-[16] w-[64px] sm:w-[76px] lg:w-[114px] xl:w-[132px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-95 drop-shadow-md';
+
   if (theme.id === 'tet') {
-    // Iconic swaying Southern Vietnamese Golden Hoa Mai branch with buds, spring leaves & hanging mini Bao Lì Xì!
+    // Potted Southern Vietnamese Golden Hoa Mai Tree (Chậu Mai Vàng Ngày Tết) with lucky red ceramic pot & mini Bao Lì Xì!
     return (
-      <>
-        <svg
-          viewBox="0 0 220 175"
-          fill="none"
-          aria-hidden="true"
-          className="fixed top-[56px] md:top-0 right-0 z-[16] w-[124px] sm:w-[162px] lg:w-[114px] 2xl:w-[215px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
-        >
-          {/* Main curved dark-wood mai trunk & sub-twigs */}
-          <path
-            d="M220 4C185 18 158 34 114 48C86 57 58 64 26 60"
-            stroke="#78350f"
-            strokeWidth="4.6"
-            strokeLinecap="round"
-          />
-          <path
-            d="M178 24C160 52 146 78 118 106"
-            stroke="#92400e"
-            strokeWidth="3.4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M138 42C120 26 98 18 76 16"
-            stroke="#92400e"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
-          <path
-            d="M150 68C168 82 184 96 196 118"
-            stroke="#92400e"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          {/* Tender spring leaves */}
-          <ellipse cx="192" cy="14" rx="10" ry="4.2" transform="rotate(-24 192 14)" fill="#22c55e" opacity="0.85" />
-          <ellipse cx="94" cy="52" rx="9" ry="3.8" transform="rotate(20 94 52)" fill="#4ade80" opacity="0.85" />
-          <ellipse cx="164" cy="56" rx="8.5" ry="3.6" transform="rotate(-48 164 56)" fill="#22c55e" opacity="0.8" />
-          <ellipse cx="136" cy="90" rx="8" ry="3.5" transform="rotate(30 136 90)" fill="#4ade80" opacity="0.8" />
-          {/* Hanging mini red-gold Bao Lì Xì swaying softly from the lower twig */}
-          <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '164px 72px' }}>
-            <line x1="164" y1="72" x2="164" y2="88" stroke="#facc15" strokeWidth="1.6" />
-            <rect x="155" y="88" width="18" height="25" rx="3.5" fill="#dc2626" stroke="#facc15" strokeWidth="1.4" />
-            <circle cx="164" cy="98" r="3.6" fill="#fde047" />
-            <line x1="164" y1="113" x2="164" y2="124" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" />
+      <svg viewBox="0 0 132 152" fill="none" aria-hidden="true" className={cornerCls}>
+        <defs>
+          <linearGradient id="ouMaiPot" x1="66" y1="104" x2="66" y2="146" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#ef4444" />
+            <stop offset="1" stopColor="#991b1b" />
+          </linearGradient>
+        </defs>
+
+        {/* Woody gnarled mai trunk & graceful upward branches */}
+        <path d="M66 112C65 94 61 82 54 68C48 56 38 46 26 42" stroke="#78350f" strokeWidth="5.2" strokeLinecap="round" />
+        <path d="M64 102C70 84 82 70 100 58" stroke="#78350f" strokeWidth="4.4" strokeLinecap="round" />
+        <path d="M60 80C66 60 72 42 74 22" stroke="#92400e" strokeWidth="3.8" strokeLinecap="round" />
+        <path d="M48 60C44 46 46 34 52 24" stroke="#92400e" strokeWidth="2.8" strokeLinecap="round" />
+        <path d="M82 70C92 74 102 74 112 68" stroke="#92400e" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M52 72C40 76 30 76 20 70" stroke="#92400e" strokeWidth="2.4" strokeLinecap="round" />
+
+        {/* Tender green spring leaves */}
+        <ellipse cx="44" cy="48" rx="7.5" ry="3.2" transform="rotate(-32 44 48)" fill="#22c55e" />
+        <ellipse cx="86" cy="54" rx="7.5" ry="3.2" transform="rotate(26 86 54)" fill="#4ade80" />
+        <ellipse cx="64" cy="36" rx="7" ry="3" transform="rotate(-18 64 36)" fill="#22c55e" />
+        <ellipse cx="96" cy="76" rx="6.5" ry="2.8" transform="rotate(14 96 76)" fill="#4ade80" />
+        <ellipse cx="36" cy="74" rx="6.5" ry="2.8" transform="rotate(-15 36 74)" fill="#22c55e" />
+
+        {/* Two cute tiny red-gold Bao Lì Xì hanging from side branches */}
+        <g>
+          <line x1="34" y1="60" x2="34" y2="72" stroke="#facc15" strokeWidth="1.4" />
+          <rect x="27" y="72" width="14" height="19" rx="2.8" fill="#dc2626" stroke="#facc15" strokeWidth="1.2" />
+          <circle cx="34" cy="80" r="2.7" fill="#fde047" />
+        </g>
+        <g>
+          <line x1="98" y1="64" x2="98" y2="75" stroke="#facc15" strokeWidth="1.4" />
+          <rect x="91" y="75" width="14" height="19" rx="2.8" fill="#dc2626" stroke="#facc15" strokeWidth="1.2" />
+          <circle cx="98" cy="83" r="2.7" fill="#fde047" />
+        </g>
+
+        {/* 9 Lush 5-petal Golden Hoa Mai Blossoms */}
+        {[
+          [74, 22, 1.04],
+          [52, 27, 0.96],
+          [94, 42, 0.94],
+          [32, 43, 0.96],
+          [66, 48, 1.08],
+          [106, 61, 0.9],
+          [48, 64, 0.92],
+          [82, 66, 0.95],
+          [22, 68, 0.82],
+        ].map(([cx, cy, sc], idx) => (
+          <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
+            <ellipse cx="0" cy="-6.2" rx="3.4" ry="4.5" fill="#facc15" />
+            <ellipse cx="5.9" cy="-1.9" rx="3.4" ry="4.5" fill="#fde047" transform="rotate(72 5.9 -1.9)" />
+            <ellipse cx="3.6" cy="5" rx="3.4" ry="4.5" fill="#facc15" transform="rotate(144 3.6 5)" />
+            <ellipse cx="-3.6" cy="5" rx="3.4" ry="4.5" fill="#fde047" transform="rotate(-144 -3.6 5)" />
+            <ellipse cx="-5.9" cy="-1.9" rx="3.4" ry="4.5" fill="#facc15" transform="rotate(-72 -5.9 -1.9)" />
+            <circle cx="0" cy="0" r="2.7" fill="#d97706" />
           </g>
-          {/* 7 Blooming 5-petal Golden Hoa Mai Blossoms */}
-          {[
-            [184, 28, 1.12],
-            [140, 44, 1.05],
-            [106, 52, 0.92],
-            [62, 60, 0.85],
-            [124, 96, 0.95],
-            [86, 20, 0.8],
-            [192, 112, 0.78],
-          ].map(([cx, cy, sc], idx) => (
-            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
-              <ellipse cx="0" cy="-7" rx="3.8" ry="5" fill="#facc15" />
-              <ellipse cx="6.7" cy="-2.2" rx="3.8" ry="5" fill="#fde047" transform="rotate(72 6.7 -2.2)" />
-              <ellipse cx="4.1" cy="5.7" rx="3.8" ry="5" fill="#facc15" transform="rotate(144 4.1 5.7)" />
-              <ellipse cx="-4.1" cy="5.7" rx="3.8" ry="5" fill="#fde047" transform="rotate(-144 -4.1 5.7)" />
-              <ellipse cx="-6.7" cy="-2.2" rx="3.8" ry="5" fill="#facc15" transform="rotate(-72 -6.7 -2.2)" />
-              <circle cx="0" cy="0" r="3.1" fill="#d97706" />
-            </g>
-          ))}
-          {/* Unopened golden mai buds */}
-          <circle cx="34" cy="58" r="3.5" fill="#fde047" />
-          <circle cx="108" cy="112" r="3.2" fill="#facc15" />
-          <circle cx="72" cy="14" r="3" fill="#fde047" />
-        </svg>
+        ))}
 
-        {/* Lush desktop bottom-right swaying golden Hoa Mai corner tree (never blocks header buttons on 1280px Mac!) */}
-        <svg
-          viewBox="0 0 180 140"
-          fill="none"
-          aria-hidden="true"
-          className="hidden lg:block fixed bottom-0 right-0 z-[16] w-[156px] xl:w-[185px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom-right opacity-85 drop-shadow-sm"
-        >
-          <path d="M180 138C144 114 114 96 66 86" stroke="#78350f" strokeWidth="4.2" strokeLinecap="round" />
-          <path d="M132 104C116 76 104 54 84 34" stroke="#92400e" strokeWidth="3" strokeLinecap="round" />
-          <path d="M148 118C156 92 162 72 170 50" stroke="#92400e" strokeWidth="2.4" strokeLinecap="round" />
-          <ellipse cx="152" cy="124" rx="9.5" ry="3.8" transform="rotate(30 152 124)" fill="#22c55e" opacity="0.85" />
-          <ellipse cx="96" cy="92" rx="8.5" ry="3.5" transform="rotate(-20 96 92)" fill="#4ade80" opacity="0.85" />
-          {[
-            [128, 100, 1.08],
-            [86, 88, 0.96],
-            [92, 46, 0.92],
-            [164, 62, 0.85],
-            [148, 86, 0.88],
-          ].map(([cx, cy, sc], idx) => (
-            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
-              <ellipse cx="0" cy="-6.8" rx="3.7" ry="4.8" fill="#facc15" />
-              <ellipse cx="6.5" cy="-2.1" rx="3.7" ry="4.8" fill="#fde047" transform="rotate(72 6.5 -2.1)" />
-              <ellipse cx="4" cy="5.5" rx="3.7" ry="4.8" fill="#facc15" transform="rotate(144 4 5.5)" />
-              <ellipse cx="-4" cy="5.5" rx="3.7" ry="4.8" fill="#fde047" transform="rotate(-144 -4 5.5)" />
-              <ellipse cx="-6.5" cy="-2.1" rx="3.7" ry="4.8" fill="#facc15" transform="rotate(-72 -6.5 -2.1)" />
-              <circle cx="0" cy="0" r="2.9" fill="#d97706" />
-            </g>
-          ))}
-          <circle cx="62" cy="84" r="3.2" fill="#fde047" />
-          <circle cx="80" cy="30" r="3" fill="#facc15" />
-        </svg>
+        {/* Golden buds */}
+        <circle cx="66" cy="12" r="2.8" fill="#fde047" />
+        <circle cx="114" cy="54" r="2.6" fill="#facc15" />
+        <circle cx="20" cy="40" r="2.6" fill="#fde047" />
 
-        {/* Subtle desktop bottom-left companion golden mai sprig */}
-        <svg
-          viewBox="0 0 130 96"
-          fill="none"
-          aria-hidden="true"
-          className="hidden xl:block fixed bottom-0 left-64 z-[16] w-[124px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom-left opacity-70"
-        >
-          <path d="M0 94C28 74 52 60 94 52" stroke="#78350f" strokeWidth="3.6" strokeLinecap="round" />
-          <path d="M40 68C54 46 66 32 82 22" stroke="#92400e" strokeWidth="2.4" strokeLinecap="round" />
-          <ellipse cx="26" cy="76" rx="8" ry="3.4" transform="rotate(-30 26 76)" fill="#22c55e" opacity="0.8" />
-          {[
-            [52, 62, 0.9],
-            [88, 52, 0.8],
-            [78, 24, 0.78],
-          ].map(([cx, cy, sc], idx) => (
-            <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
-              <ellipse cx="0" cy="-6.5" rx="3.5" ry="4.5" fill="#facc15" />
-              <ellipse cx="6.2" cy="-2" rx="3.5" ry="4.5" fill="#fde047" transform="rotate(72 6.2 -2)" />
-              <ellipse cx="3.8" cy="5.3" rx="3.5" ry="4.5" fill="#facc15" transform="rotate(144 3.8 5.3)" />
-              <ellipse cx="-3.8" cy="5.3" rx="3.5" ry="4.5" fill="#fde047" transform="rotate(-144 -3.8 5.3)" />
-              <ellipse cx="-6.2" cy="-2" rx="3.5" ry="4.5" fill="#facc15" transform="rotate(-72 -6.2 -2)" />
-              <circle cx="0" cy="0" r="2.7" fill="#d97706" />
-            </g>
-          ))}
-        </svg>
-      </>
+        {/* Traditional Crimson & Gold Vietnamese Ceramic Pot */}
+        <ellipse cx="66" cy="109" rx="28" ry="5.5" fill="#451a03" />
+        <path d="M36 108C36 105 40 103 44 103H88C92 103 96 105 96 108L94 114H38L36 108Z" fill="#dc2626" stroke="#facc15" strokeWidth="1.8" />
+        <path d="M40 114H92L86 142C85 145 82 147 78 147H54C50 147 47 145 46 142L40 114Z" fill="url(#ouMaiPot)" stroke="#facc15" strokeWidth="1.8" />
+        {/* Gold diamond emblem on the pot */}
+        <rect x="60.5" y="123.5" width="11" height="11" rx="1.8" transform="rotate(45 66 129)" fill="#facc15" stroke="#fef08a" strokeWidth="1" />
+        <circle cx="66" cy="129" r="2.4" fill="#b91c1c" />
+      </svg>
     );
   }
 
   if (theme.id === 'christmas') {
     // Cozy illustrated 3-tier Snow-Capped Christmas Tree with warm fairy lights, star & mini gift box
-    // (No awkward dangling pine branches!)
-    const renderCozyTreeSvg = (className: string, gradPrefix: string) => (
-      <svg
-        viewBox="0 0 120 148"
-        fill="none"
-        aria-hidden="true"
-        className={className}
-      >
+    return (
+      <svg viewBox="0 0 120 148" fill="none" aria-hidden="true" className={cornerCls}>
         <defs>
-          <linearGradient id={`${gradPrefix}T1`} x1="60" y1="18" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <linearGradient id="ouTreeCornerT1" x1="60" y1="18" x2="60" y2="62" gradientUnits="userSpaceOnUse">
             <stop stopColor="#4ade80" />
             <stop offset="1" stopColor="#16a34a" />
           </linearGradient>
-          <linearGradient id={`${gradPrefix}T2`} x1="60" y1="40" x2="60" y2="92" gradientUnits="userSpaceOnUse">
+          <linearGradient id="ouTreeCornerT2" x1="60" y1="40" x2="60" y2="92" gradientUnits="userSpaceOnUse">
             <stop stopColor="#22c55e" />
             <stop offset="1" stopColor="#15803d" />
           </linearGradient>
-          <linearGradient id={`${gradPrefix}T3`} x1="60" y1="66" x2="60" y2="124" gradientUnits="userSpaceOnUse">
+          <linearGradient id="ouTreeCornerT3" x1="60" y1="66" x2="60" y2="124" gradientUnits="userSpaceOnUse">
             <stop stopColor="#16a34a" />
             <stop offset="1" stopColor="#14532d" />
           </linearGradient>
         </defs>
 
-        {/* Soft starlight halo */}
         <circle cx="60" cy="17" r="15" fill="#fde047" opacity="0.22" className="ou-seasonal-twinkle" />
-
-        {/* Wooden trunk */}
         <rect x="52" y="118" width="16" height="19" rx="4" fill="#92400e" />
         <rect x="52" y="118" width="6" height="19" rx="3" fill="#b45309" opacity="0.55" />
 
-        {/* Tier 3 (Bottom lush pine foliage) */}
         <path
           d="M60 66C41 84 22 104 16 116C14 120.5 18.5 123.5 25 122.5C37 120.5 48 124 60 124C72 124 83 120.5 95 122.5C101.5 123.5 106 120.5 104 116C98 104 79 84 60 66Z"
-          fill={`url(#${gradPrefix}T3)`}
+          fill="url(#ouTreeCornerT3)"
         />
-        {/* Soft snow drape on Tier 3 */}
         <path
           d="M23 117C32 114 40 119 50 117C60 115 68 119 78 117C86 115 92 118 97 116"
           stroke="#e0f2fe"
@@ -318,12 +253,10 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           opacity="0.88"
         />
 
-        {/* Tier 2 (Middle pine foliage) */}
         <path
           d="M60 40C44 57 29 73 24 84C22 88.5 26.5 91.5 33 90.5C43 89 51 92 60 92C69 92 77 89 87 90.5C93.5 91.5 98 88.5 96 84C91 73 76 57 60 40Z"
-          fill={`url(#${gradPrefix}T2)`}
+          fill="url(#ouTreeCornerT2)"
         />
-        {/* Soft snow drape on Tier 2 */}
         <path
           d="M31 85C39 82 46 87 55 85C65 83 72 87 82 85C86 84 89 85 90 85"
           stroke="#f0f9ff"
@@ -332,10 +265,9 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           opacity="0.9"
         />
 
-        {/* Tier 1 (Top pine crown) */}
         <path
           d="M60 19C49 33 38 46 34 55C32 59 36 62 42 61C49 59.8 54 62 60 62C66 62 71 59.8 78 61C84 62 88 59 86 55C82 46 71 33 60 19Z"
-          fill={`url(#${gradPrefix}T1)`}
+          fill="url(#ouTreeCornerT1)"
         />
         <path
           d="M41 55C47 53 53 56 60 55C67 54 73 56 79 55"
@@ -345,12 +277,10 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           opacity="0.9"
         />
 
-        {/* Delicate golden fairy-light garlands swept across the tree */}
         <path d="M40 50C51 55 67 54 78 48" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
         <path d="M31 77C47 84 71 83 88 75" stroke="#fde047" strokeWidth="1.6" strokeLinecap="round" opacity="0.75" />
         <path d="M24 106C45 114 75 113 95 104" stroke="#fde047" strokeWidth="1.7" strokeLinecap="round" opacity="0.75" />
 
-        {/* Tucked-in glossy round ornaments nestled cleanly on the tree */}
         <circle cx="52" cy="46" r="4.2" fill="#ef4444" />
         <circle cx="50.7" cy="44.7" r="1.2" fill="#ffffff" opacity="0.7" />
         <circle cx="69" cy="52" r="3.6" fill="#facc15" />
@@ -369,7 +299,6 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
         <circle cx="78" cy="104" r="5" fill="#facc15" />
         <circle cx="76.5" cy="102.5" r="1.4" fill="#ffffff" opacity="0.7" />
 
-        {/* Warm twinkling fairy-light dots */}
         <g fill="#fef08a" className="ou-seasonal-twinkle">
           <circle cx="61" cy="37" r="1.8" />
           <circle cx="54" cy="69" r="1.9" />
@@ -378,7 +307,6 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           <circle cx="68" cy="112" r="1.9" />
         </g>
 
-        {/* Brilliant golden topper star */}
         <path
           d="M60 4l2.9 6.6 7.2.6-5.5 4.7 1.7 7L60 19.2l-6.3 3.7 1.7-7-5.5-4.7 7.2-.6L60 4Z"
           fill="#facc15"
@@ -387,124 +315,268 @@ function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
           strokeLinejoin="round"
         />
 
-        {/* Mini red & gold gift box nestled neatly beside trunk */}
         <rect x="74" y="121" width="21" height="16" rx="3" fill="#dc2626" />
         <rect x="83" y="121" width="3.5" height="16" fill="#facc15" />
         <rect x="74" y="127.5" width="21" height="3" fill="#facc15" />
         <path d="M84.5 121c-2.5-3.5-6-2.5-4.8 0M84.8 121c2.5-3.5 6-2.5 4.8 0" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     );
+  }
 
-    return renderCozyTreeSvg(
-      'fixed bottom-[64px] md:bottom-2 right-1.5 md:right-3 z-[16] w-[62px] sm:w-[74px] lg:w-[112px] xl:w-[132px] h-auto pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom opacity-92 drop-shadow-md',
-      'ouTreeCorner',
+  if (theme.id === 'reunification' || theme.id === 'national_day') {
+    // Authentic proud waving Vietnamese National Flag (Cờ Đỏ Sao Vàng) on a golden flagpole & pedestal!
+    return (
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+        <defs>
+          <linearGradient id="ouVnFlagCloth" x1="28" y1="22" x2="118" y2="78" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#ef4444" />
+            <stop offset="0.48" stopColor="#dc2626" />
+            <stop offset="0.76" stopColor="#b91c1c" />
+            <stop offset="1" stopColor="#dc2626" />
+          </linearGradient>
+          <linearGradient id="ouVnPole" x1="22" y1="16" x2="28" y2="16" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#fde047" />
+            <stop offset="0.5" stopColor="#eab308" />
+            <stop offset="1" stopColor="#a16207" />
+          </linearGradient>
+        </defs>
+
+        {/* Ground pedestal base */}
+        <path d="M12 140C12 136 16 133 25 133C34 133 38 136 38 140V143H12V140Z" fill="#ca8a04" stroke="#fde047" strokeWidth="1.4" />
+        <rect x="17" y="129" width="16" height="5" rx="2" fill="#eab308" />
+
+        {/* Golden flagpole & finial ball */}
+        <rect x="22.5" y="18" width="5" height="113" rx="2.5" fill="url(#ouVnPole)" />
+        <circle cx="25" cy="15" r="5.2" fill="#facc15" stroke="#fef08a" strokeWidth="1.2" />
+
+        {/* Waving red flag fabric (authentic 3:2 proportion with gentle cloth folds!) */}
+        <path
+          d="M27.5 23C46 16 66 30 88 23C101 19 112 20 120 24V80C111 76 100 75 88 79C66 86 46 72 27.5 79V23Z"
+          fill="url(#ouVnFlagCloth)"
+          stroke="#991b1b"
+          strokeWidth="1"
+        />
+        {/* Sunlit fold highlight + shadow crease for realistic waving cloth depth */}
+        <path
+          d="M44 21.5C52 21.5 58 24 64 25.5V79.5C58 78 52 76 44 76V21.5Z"
+          fill="#ffffff"
+          opacity="0.12"
+        />
+        <path
+          d="M84 24C90 22.5 96 21 102 21V77C96 77 90 78.5 84 80V24Z"
+          fill="#7f1d1d"
+          opacity="0.22"
+        />
+
+        {/* Authentic centered 5-point Golden Star */}
+        <path
+          d="M73 35L77.1 46.8L89.6 47.1L79.7 54.6L83.3 66.6L73 59.5L62.7 66.6L66.3 54.6L56.4 47.1L68.9 46.8L73 35Z"
+          fill="#facc15"
+          stroke="#fef08a"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+
+        {/* Delicate golden celebration sparkles */}
+        <path d="M114 96l1.8 4.4 4.4 1.8-4.4 1.8-1.8 4.4-1.8-4.4-4.4-1.8 4.4-1.8 1.8-4.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
+        <circle cx="96" cy="96" r="2.2" fill="#facc15" opacity="0.85" />
+      </svg>
     );
   }
 
   if (theme.id === 'mid_autumn') {
-    // Swaying bamboo sprig + glowing pair of Mid-Autumn lanterns & crescent moon!
+    // Iconic Vietnamese Mid-Autumn Scene: Glowing Full Moon + 5-point Red-Gold Star Lantern (Đèn Ông Sao) + Soft Clouds
     return (
-      <svg
-        viewBox="0 0 200 165"
-        fill="none"
-        aria-hidden="true"
-        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[114px] sm:w-[150px] lg:w-[108px] 2xl:w-[195px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-90 lg:opacity-80 2xl:opacity-90 drop-shadow-sm"
-      >
-        <path d="M200 8C164 16 130 24 88 22" stroke="#15803d" strokeWidth="3.6" strokeLinecap="round" />
-        <ellipse cx="174" cy="14" rx="11" ry="3.5" transform="rotate(-20 174 14)" fill="#22c55e" opacity="0.85" />
-        <ellipse cx="110" cy="24" rx="10" ry="3.2" transform="rotate(18 110 24)" fill="#4ade80" opacity="0.8" />
-        {/* Crescent moon */}
-        <path d="M72 26a13 13 0 1 0 11 19 10.5 10.5 0 1 1-11-19Z" fill="#fde047" opacity="0.92" />
-        {/* Primary red-gold lantern */}
-        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '152px 16px' }}>
-          <line x1="152" y1="16" x2="152" y2="38" stroke="#fbbf24" strokeWidth="1.8" />
-          <rect x="142" y="36" width="20" height="5" rx="2" fill="#f59e0b" />
-          <ellipse cx="152" cy="60" rx="20" ry="19" fill="#dc2626" stroke="#facc15" strokeWidth="1.8" />
-          <ellipse cx="152" cy="60" rx="10" ry="18.5" stroke="#fde047" strokeWidth="1.2" opacity="0.65" />
-          <path d="M152 50l2.2 5.2 5.6.5-4.3 3.7 1.3 5.5-4.8-2.9-4.8 2.9 1.3-5.5-4.3-3.7 5.6-.5L152 50Z" fill="#fde047" />
-          <rect x="143" y="78" width="18" height="4.5" rx="2" fill="#f59e0b" />
-          <line x1="152" y1="83" x2="152" y2="104" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" />
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+        <defs>
+          <radialGradient id="ouMoonHalo" cx="0.5" cy="0.5" r="0.5">
+            <stop stopColor="#fef08a" stopOpacity="0.95" />
+            <stop offset="0.65" stopColor="#facc15" stopOpacity="0.5" />
+            <stop offset="1" stopColor="#facc15" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Radiant Full Moon (Trăng Rằm) halo */}
+        <circle cx="68" cy="52" r="46" fill="url(#ouMoonHalo)" />
+        <circle cx="68" cy="52" r="28" fill="#fef08a" />
+        <circle cx="58" cy="44" r="5" fill="#fde047" opacity="0.65" />
+        <circle cx="78" cy="60" r="3.5" fill="#fde047" opacity="0.6" />
+
+        {/* Classic Vietnamese 5-point Star Lantern (Đèn Ông Sao) */}
+        <g transform="translate(68 78)">
+          <circle cx="0" cy="0" r="28" stroke="#facc15" strokeWidth="2.4" fill="rgba(220,38,38,0.16)" />
+          <path
+            d="M0 -27L7.2 -8.2L27.2 -7.4L11.5 4.8L17 24.4L0 13.2L-17 24.4L-11.5 4.8L-27.2 -7.4L-7.2 -8.2L0 -27Z"
+            fill="#dc2626"
+            stroke="#fde047"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {/* Inner glowing warm lantern core */}
+          <circle cx="0" cy="1" r="7.5" fill="#fef08a" opacity="0.9" className="ou-seasonal-twinkle" />
+          {/* Wooden handle & silk tassel */}
+          <rect x="-2.2" y="28" width="4.4" height="24" rx="2" fill="#b45309" />
+          <line x1="0" y1="28" x2="-9" y2="44" stroke="#facc15" strokeWidth="2" strokeLinecap="round" />
+          <line x1="0" y1="28" x2="9" y2="44" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" />
         </g>
-        {/* Smaller companion lantern */}
-        <g className="ou-seasonal-sway-gentle" style={{ transformOrigin: '112px 22px' }}>
-          <line x1="112" y1="22" x2="112" y2="46" stroke="#fbbf24" strokeWidth="1.5" />
-          <ellipse cx="112" cy="60" rx="13" ry="12" fill="#ea580c" stroke="#fde047" strokeWidth="1.5" />
-          <line x1="112" y1="72" x2="112" y2="86" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" />
-        </g>
+
+        {/* Soft dreamy clouds grounding the scene */}
+        <path
+          d="M22 134C22 128 27 124 33 124C36 118 44 116 50 120C54 116 62 117 65 122C71 122 76 127 76 134H22Z"
+          fill="#fef3c7"
+          opacity="0.88"
+        />
+        <path
+          d="M72 138C72 133 77 129 83 129C86 124 94 123 99 127C105 127 110 132 110 138H72Z"
+          fill="#fde68a"
+          opacity="0.82"
+        />
       </svg>
     );
   }
 
   if (theme.id === 'new_year') {
-    // Sparkling champagne firework burst & gold ribbons in the top-right sky
+    // Festive Champagne & Neon Firework Emblem rising cleanly from bottom-right
     return (
-      <svg
-        viewBox="0 0 190 140"
-        fill="none"
-        aria-hidden="true"
-        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[108px] sm:w-[140px] lg:w-[106px] 2xl:w-[180px] h-auto pointer-events-none select-none ou-seasonal-twinkle origin-top-right opacity-85 lg:opacity-75 2xl:opacity-85"
-      >
-        <g stroke="#facc15" strokeWidth="2.4" strokeLinecap="round">
-          <line x1="138" y1="14" x2="138" y2="30" />
-          <line x1="138" y1="54" x2="138" y2="70" />
-          <line x1="110" y1="42" x2="126" y2="42" />
-          <line x1="150" y1="42" x2="166" y2="42" />
-          <line x1="118" y1="22" x2="129" y2="33" />
-          <line x1="147" y1="51" x2="158" y2="62" />
-          <line x1="158" y1="22" x2="147" y2="33" />
-          <line x1="129" y1="51" x2="118" y2="62" />
+      <svg viewBox="0 0 132 144" fill="none" aria-hidden="true" className={cornerCls}>
+        <defs>
+          <radialGradient id="ouNyGlow" cx="0.5" cy="0.5" r="0.5">
+            <stop stopColor="#fde047" stopOpacity="0.65" />
+            <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.22" />
+            <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Soft firework bloom glow */}
+        <circle cx="68" cy="54" r="46" fill="url(#ouNyGlow)" />
+
+        {/* Layered chrysanthemum firework burst */}
+        <g transform="translate(68 54)">
+          {Array.from({ length: 12 }, (_, idx) => {
+            const deg = idx * 30;
+            const isMajor = idx % 2 === 0;
+            return (
+              <g key={idx} transform={`rotate(${deg})`}>
+                <line
+                  x1="0"
+                  y1={isMajor ? '-12' : '-10'}
+                  x2="0"
+                  y2={isMajor ? '-36' : '-25'}
+                  stroke={isMajor ? '#facc15' : '#38bdf8'}
+                  strokeWidth={isMajor ? '2.8' : '2.2'}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx="0"
+                  cy={isMajor ? '-40' : '-29'}
+                  r={isMajor ? '2.6' : '1.9'}
+                  fill={isMajor ? '#fef08a' : '#bae6fd'}
+                />
+              </g>
+            );
+          })}
+          <circle cx="0" cy="0" r="7.5" fill="#fde047" className="ou-seasonal-twinkle" />
+          <circle cx="0" cy="0" r="3.8" fill="#ffffff" />
         </g>
-        <circle cx="138" cy="42" r="4.5" fill="#fde047" />
-        <path d="M90 22l2.6 7.4L100 32l-7.4 2.6L90 42l-2.6-7.4L80 32l7.4-2.6L90 22Z" fill="#38bdf8" />
-        <path d="M164 84l2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="#fde047" />
-        <circle cx="114" cy="78" r="2.8" fill="#f59e0b" />
-        <circle cx="174" cy="18" r="2.5" fill="#38bdf8" />
+
+        {/* Secondary crisp 4-point sparkles */}
+        <path d="M24 38l2.2 6.2 6.2 2.2-6.2 2.2-2.2 6.2-2.2-6.2-6.2-2.2 6.2-2.2 2.2-6.2Z" fill="#38bdf8" className="ou-seasonal-twinkle" />
+        <path d="M108 92l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2 2-5.4Z" fill="#fde047" className="ou-seasonal-twinkle" />
+
+        {/* Cute festive golden party popper / firework base grounding the bottom */}
+        <path d="M46 136L60 96L76 136H46Z" fill="#1d4ed8" stroke="#facc15" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d="M53 116H69M49.5 126H72.5" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
       </svg>
     );
   }
 
-  if (theme.id === 'reunification' || theme.id === 'national_day') {
-    // Festive crimson ribbon & brilliant golden stars waving from the top-right corner
+  if (theme.id === 'teachers_day') {
+    // Warm Vietnamese 20/11 Tribute Sunflower Bouquet (Bó Hoa Hướng Dương Tri Ân)
     return (
-      <svg
-        viewBox="0 0 190 140"
-        fill="none"
-        aria-hidden="true"
-        className="fixed top-[56px] md:top-0 right-0 z-[16] w-[112px] sm:w-[144px] lg:w-[108px] 2xl:w-[184px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-85 lg:opacity-75 2xl:opacity-85"
-      >
-        <path d="M190 6C156 26 128 24 88 46" stroke="#ef4444" strokeWidth="6" strokeLinecap="round" opacity="0.88" />
-        <path d="M190 16C162 42 146 56 124 82" stroke="#facc15" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
-        <path d="M142 30l4.6 10.8 11.7 1-8.9 7.7 2.7 11.4-10.1-6-10.1 6 2.7-11.4-8.9-7.7 11.7-1L142 30Z" fill="#facc15" />
-        <path d="M98 48l2.5 5.8 6.3.5-4.8 4.2 1.4 6.1-5.4-3.2-5.4 3.2 1.4-6.1-4.8-4.2 6.3-.5L98 48Z" fill="#fde047" />
+      <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+        {/* Bouquet kraft wrap cone */}
+        <path d="M36 74L66 140L96 74L66 64L36 74Z" fill="#fef3c7" stroke="#d97706" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M42 78L66 134L90 78" fill="#fde68a" opacity="0.7" />
+        {/* Sage leaves behind blooms */}
+        <ellipse cx="42" cy="60" rx="12" ry="5.5" transform="rotate(-38 42 60)" fill="#16a34a" />
+        <ellipse cx="90" cy="60" rx="12" ry="5.5" transform="rotate(38 90 60)" fill="#22c55e" />
+
+        {/* Primary Radiant Golden Sunflower */}
+        <g transform="translate(66 52)">
+          {Array.from({ length: 12 }, (_, idx) => (
+            <ellipse
+              key={idx}
+              cx="0"
+              cy="-19"
+              rx="5"
+              ry="9.5"
+              fill={idx % 2 === 0 ? '#facc15' : '#f59e0b'}
+              transform={`rotate(${idx * 30})`}
+            />
+          ))}
+          <circle cx="0" cy="0" r="11.5" fill="#78350f" stroke="#b45309" strokeWidth="2" />
+          <circle cx="-3" cy="-3" r="1.8" fill="#f59e0b" opacity="0.6" />
+          <circle cx="3.5" cy="1.5" r="1.5" fill="#f59e0b" opacity="0.6" />
+        </g>
+
+        {/* Two companion warm blossoms */}
+        <g transform="translate(40 68) scale(0.75)">
+          <circle cx="0" cy="-7" r="5.5" fill="#fb7185" />
+          <circle cx="6.6" cy="-2.2" r="5.5" fill="#fda4af" />
+          <circle cx="4.1" cy="5.7" r="5.5" fill="#fb7185" />
+          <circle cx="-4.1" cy="5.7" r="5.5" fill="#fda4af" />
+          <circle cx="-6.6" cy="-2.2" r="5.5" fill="#fb7185" />
+          <circle cx="0" cy="0" r="3.5" fill="#fde047" />
+        </g>
+        <g transform="translate(92 68) scale(0.75)">
+          <circle cx="0" cy="-7" r="5.5" fill="#fda4af" />
+          <circle cx="6.6" cy="-2.2" r="5.5" fill="#fb7185" />
+          <circle cx="4.1" cy="5.7" r="5.5" fill="#fda4af" />
+          <circle cx="-4.1" cy="5.7" r="5.5" fill="#fb7185" />
+          <circle cx="-6.6" cy="-2.2" r="5.5" fill="#fda4af" />
+          <circle cx="0" cy="0" r="3.5" fill="#fde047" />
+        </g>
+
+        {/* Warm crimson ribbon bow tying bouquet */}
+        <path d="M66 106C56 100 49 104 53 110C56 113 62 110 66 106Z" fill="#dc2626" />
+        <path d="M66 106C76 100 83 104 79 110C76 113 70 110 66 106Z" fill="#dc2626" />
+        <circle cx="66" cy="106" r="3.5" fill="#facc15" />
       </svg>
     );
   }
 
-  // 8/3, 20/10 & 20/11: Soft swaying pastel blossom branch
+  // 8/3 & 20/10 (womens_day): Soft Aesthetic Pastel Pink Rose Bouquet (Bó Hoa Pastel)
   return (
-    <svg
-      viewBox="0 0 200 150"
-      fill="none"
-      aria-hidden="true"
-      className="fixed top-[56px] md:top-0 right-0 z-[16] w-[116px] sm:w-[150px] lg:w-[110px] 2xl:w-[192px] h-auto pointer-events-none select-none ou-seasonal-sway origin-top-right opacity-88 lg:opacity-75 2xl:opacity-88"
-    >
-      <path d="M200 8C166 24 134 38 78 46" stroke="#9d174d" strokeWidth="3.6" strokeLinecap="round" opacity="0.72" />
-      <path d="M164 26C152 50 140 72 118 92" stroke="#be185d" strokeWidth="2.6" strokeLinecap="round" opacity="0.68" />
+    <svg viewBox="0 0 132 146" fill="none" aria-hidden="true" className={cornerCls}>
+      {/* Soft cream-blush bouquet paper cone */}
+      <path d="M36 74L66 140L96 74L66 64L36 74Z" fill="#fdf2f8" stroke="#f472b6" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M43 79L66 133L89 79" fill="#fce7f3" opacity="0.85" />
+      {/* Delicate sage leaves */}
+      <ellipse cx="38" cy="56" rx="12" ry="5" transform="rotate(-40 38 56)" fill="#4ade80" />
+      <ellipse cx="94" cy="56" rx="12" ry="5" transform="rotate(40 94 56)" fill="#22c55e" />
+      <ellipse cx="66" cy="30" rx="7" ry="12" fill="#4ade80" />
+
+      {/* Three plush layered pastel pink blossoms */}
       {[
-        [174, 24, 1.05],
-        [134, 40, 0.96],
-        [94, 46, 0.85],
-        [124, 82, 0.9],
+        [66, 52, 1.1],
+        [44, 66, 0.88],
+        [88, 66, 0.88],
       ].map(([cx, cy, sc], idx) => (
         <g key={idx} transform={`translate(${cx} ${cy}) scale(${sc})`}>
-          <circle cx="0" cy="-6.5" r="4.5" fill="#f472b6" />
-          <circle cx="6.2" cy="-2" r="4.5" fill="#fbcfe8" />
-          <circle cx="3.8" cy="5.3" r="4.5" fill="#f472b6" />
-          <circle cx="-3.8" cy="5.3" r="4.5" fill="#fbcfe8" />
-          <circle cx="-6.2" cy="-2" r="4.5" fill="#f472b6" />
-          <circle cx="0" cy="0" r="2.8" fill="#fde047" />
+          <circle cx="0" cy="-8" r="6.5" fill="#f472b6" />
+          <circle cx="7.6" cy="-2.5" r="6.5" fill="#fbcfe8" />
+          <circle cx="4.7" cy="6.5" r="6.5" fill="#f472b6" />
+          <circle cx="-4.7" cy="6.5" r="6.5" fill="#fbcfe8" />
+          <circle cx="-7.6" cy="-2.5" r="6.5" fill="#f472b6" />
+          <circle cx="0" cy="0" r="4.5" fill="#ec4899" />
+          <circle cx="0" cy="0" r="2.2" fill="#fef08a" />
         </g>
       ))}
+
+      {/* Satin pink bow */}
+      <path d="M66 106C56 100 49 104 53 110C56 113 62 110 66 106Z" fill="#ec4899" />
+      <path d="M66 106C76 100 83 104 79 110C76 113 70 110 66 106Z" fill="#ec4899" />
+      <circle cx="66" cy="106" r="3.4" fill="#fbcfe8" />
     </svg>
   );
 }
@@ -637,18 +709,25 @@ export function SeasonalLogoBadge({ theme }: { theme: SeasonalThemeSpec | null }
   }
 
   if (theme.id === 'reunification' || theme.id === 'national_day') {
+    // Mini authentic waving Vietnamese Red Flag with 5-point Gold Star perched on logo
     return (
       <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
+        width="19"
+        height="15"
+        viewBox="0 0 26 20"
         fill="none"
         aria-hidden="true"
-        className="absolute -top-1.5 -right-1.5 pointer-events-none drop-shadow-sm ou-seasonal-twinkle"
+        className="absolute -top-1.5 -right-2 pointer-events-none drop-shadow-sm ou-seasonal-sway-gentle"
       >
-        <circle cx="12" cy="12" r="10" fill="#dc2626" />
+        <rect x="1.5" y="1.5" width="2" height="17" rx="1" fill="#eab308" />
         <path
-          d="M12 5.2l1.8 4.1 4.5.4-3.4 2.9 1 4.4L12 14.6 8.1 17l1-4.4-3.4-2.9 4.5-.4L12 5.2Z"
+          d="M3.5 3C9 1.2 14 4.8 23.5 2.8V14.5C14 16.5 9 12.8 3.5 14.5V3Z"
+          fill="#dc2626"
+          stroke="#991b1b"
+          strokeWidth="0.7"
+        />
+        <path
+          d="M13.5 5.2L14.5 8.1L17.6 8.2L15.1 10L16 12.9L13.5 11.2L11 12.9L11.9 10L9.4 8.2L12.5 8.1L13.5 5.2Z"
           fill="#facc15"
         />
       </svg>
@@ -741,24 +820,29 @@ export function SeasonalCornerOrnament({
   }
 
   if (kind === 'lantern') {
-    // Swinging Mid-Autumn lantern + crescent moon
+    // Crisp Vietnamese Star Lantern (Đèn Ông Sao) + glowing Full Moon
     return (
       <svg
-        width="56"
-        height="54"
-        viewBox="0 0 56 54"
+        width="52"
+        height="52"
+        viewBox="0 0 56 56"
         fill="none"
         aria-hidden="true"
-        className={`pointer-events-none select-none ou-seasonal-sway origin-top ${className}`}
+        className={`pointer-events-none select-none ou-seasonal-sway-gentle origin-center ${className}`}
       >
-        <line x1="34" y1="0" x2="34" y2="11" stroke="#f59e0b" strokeWidth="1.8" />
-        <rect x="28" y="10" width="12" height="3.2" rx="1.4" fill="#fbbf24" />
-        <ellipse cx="34" cy="24" rx="11.5" ry="11" fill="#dc2626" stroke="#fbbf24" strokeWidth="1.6" />
-        <path d="M29 14c-2.5 5-2.5 15 0 20M39 14c2.5 5 2.5 15 0 20M34 13v22" stroke="#fde047" strokeWidth="1.1" opacity="0.65" />
-        <rect x="29" y="34.5" width="10" height="3" rx="1.2" fill="#fbbf24" />
-        <path d="M34 38v11M31.5 38l-1 8M36.5 38l1 8" stroke="#f59e0b" strokeWidth="1.4" strokeLinecap="round" />
-        {/* Crescent moon beside */}
-        <path d="M16 14a6.5 6.5 0 0 1-8.5-8.5 6.5 6.5 0 1 0 8.5 8.5Z" fill="#fde047" opacity="0.9" />
+        <circle cx="24" cy="24" r="16" fill="#fef08a" opacity="0.32" />
+        <circle cx="18" cy="18" r="10" fill="#fef08a" opacity="0.9" />
+        <g transform="translate(34 32)">
+          <circle cx="0" cy="0" r="14.5" stroke="#facc15" strokeWidth="1.5" fill="rgba(220,38,38,0.16)" />
+          <path
+            d="M0 -14L3.7 -4.2L14 -3.8L5.9 2.5L8.8 12.6L0 6.8L-8.8 12.6L-5.9 2.5L-14 -3.8L-3.7 -4.2L0 -14Z"
+            fill="#dc2626"
+            stroke="#fde047"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <circle cx="0" cy="0.5" r="3.6" fill="#fef08a" />
+        </g>
       </svg>
     );
   }
@@ -795,77 +879,97 @@ export function SeasonalCornerOrnament({
   }
 
   if (kind === 'firework') {
-    // New Year golden sparkle burst
+    // Layered golden-cyan chrysanthemum firework burst
     return (
       <svg
-        width="62"
-        height="46"
-        viewBox="0 0 62 46"
+        width="56"
+        height="50"
+        viewBox="0 0 60 54"
         fill="none"
         aria-hidden="true"
         className={`pointer-events-none select-none ou-seasonal-twinkle ${className}`}
       >
-        <g stroke="#fbbf24" strokeWidth="1.8" strokeLinecap="round">
-          <line x1="38" y1="5" x2="38" y2="12" />
-          <line x1="38" y1="24" x2="38" y2="31" />
-          <line x1="25" y1="18" x2="32" y2="18" />
-          <line x1="44" y1="18" x2="51" y2="18" />
-          <line x1="29" y1="9" x2="34" y2="14" />
-          <line x1="42" y1="22" x2="47" y2="27" />
-          <line x1="47" y1="9" x2="42" y2="14" />
-          <line x1="34" y1="22" x2="29" y2="27" />
+        <g transform="translate(36 24)">
+          {Array.from({ length: 10 }, (_, idx) => {
+            const isMajor = idx % 2 === 0;
+            return (
+              <g key={idx} transform={`rotate(${idx * 36})`}>
+                <line
+                  x1="0"
+                  y1="-5"
+                  x2="0"
+                  y2={isMajor ? '-16' : '-11'}
+                  stroke={isMajor ? '#facc15' : '#38bdf8'}
+                  strokeWidth={isMajor ? '2' : '1.6'}
+                  strokeLinecap="round"
+                />
+                <circle cx="0" cy={isMajor ? '-18.5' : '-13.5'} r={isMajor ? '1.6' : '1.2'} fill={isMajor ? '#fde047' : '#7dd3fc'} />
+              </g>
+            );
+          })}
+          <circle cx="0" cy="0" r="3.4" fill="#fde047" />
         </g>
-        <circle cx="38" cy="18" r="2.6" fill="#fde047" />
-        <path d="M16 14l1.7 4.8L22.5 20.5l-4.8 1.7L16 27l-1.7-4.8-4.8-1.7 4.8-1.7L16 14Z" fill="#38bdf8" />
-        <circle cx="54" cy="34" r="2" fill="#fde047" />
+        <path d="M12 18l1.6 4.6L18.2 24.2l-4.6 1.6L12 30.4l-1.6-4.6-4.6-1.6 4.6-1.6L12 18Z" fill="#38bdf8" />
       </svg>
     );
   }
 
   if (kind === 'blossom') {
+    // Neat clustered pastel blossoms with leaves
     return (
       <svg
-        width="62"
-        height="46"
-        viewBox="0 0 62 46"
+        width="54"
+        height="48"
+        viewBox="0 0 58 52"
         fill="none"
         aria-hidden="true"
-        className={`pointer-events-none select-none ou-seasonal-sway origin-top-right ${className}`}
+        className={`pointer-events-none select-none ou-seasonal-sway-gentle origin-center ${className}`}
       >
-        <path d="M60 4C46 11 33 18 14 21" stroke="#be185d" strokeWidth="2" strokeLinecap="round" opacity="0.65" />
-        <g transform="translate(38 14) scale(0.7)">
-          <circle cx="0" cy="-5.5" r="4" fill="#f472b6" />
-          <circle cx="5.2" cy="-1.7" r="4" fill="#fbcfe8" />
-          <circle cx="3.2" cy="4.5" r="4" fill="#f472b6" />
-          <circle cx="-3.2" cy="4.5" r="4" fill="#fbcfe8" />
-          <circle cx="-5.2" cy="-1.7" r="4" fill="#f472b6" />
-          <circle cx="0" cy="0" r="2.4" fill="#fde047" />
+        <ellipse cx="20" cy="30" rx="8" ry="3.6" transform="rotate(-30 20 30)" fill="#4ade80" opacity="0.85" />
+        <ellipse cx="42" cy="30" rx="8" ry="3.6" transform="rotate(30 42 30)" fill="#22c55e" opacity="0.85" />
+        <g transform="translate(32 22) scale(0.95)">
+          <circle cx="0" cy="-6" r="4.6" fill="#f472b6" />
+          <circle cx="5.7" cy="-1.9" r="4.6" fill="#fbcfe8" />
+          <circle cx="3.5" cy="4.9" r="4.6" fill="#f472b6" />
+          <circle cx="-3.5" cy="4.9" r="4.6" fill="#fbcfe8" />
+          <circle cx="-5.7" cy="-1.9" r="4.6" fill="#f472b6" />
+          <circle cx="0" cy="0" r="2.8" fill="#fde047" />
         </g>
-        <g transform="translate(18 22) scale(0.58)">
-          <circle cx="0" cy="-5.5" r="4" fill="#fbcfe8" />
-          <circle cx="5.2" cy="-1.7" r="4" fill="#f472b6" />
-          <circle cx="3.2" cy="4.5" r="4" fill="#fbcfe8" />
-          <circle cx="-3.2" cy="4.5" r="4" fill="#f472b6" />
-          <circle cx="-5.2" cy="-1.7" r="4" fill="#fbcfe8" />
-          <circle cx="0" cy="0" r="2.4" fill="#fde047" />
+        <g transform="translate(18 32) scale(0.72)">
+          <circle cx="0" cy="-6" r="4.4" fill="#fbcfe8" />
+          <circle cx="5.7" cy="-1.9" r="4.4" fill="#f472b6" />
+          <circle cx="3.5" cy="4.9" r="4.4" fill="#fbcfe8" />
+          <circle cx="-3.5" cy="4.9" r="4.4" fill="#f472b6" />
+          <circle cx="-5.7" cy="-1.9" r="4.4" fill="#fbcfe8" />
+          <circle cx="0" cy="0" r="2.6" fill="#fde047" />
         </g>
       </svg>
     );
   }
 
-  // 'star_ribbon' (30/4 - 1/5 & 2/9)
+  // 'star_ribbon' (30/4 - 1/5 & 2/9): Authentic miniature waving Vietnamese National Flag (Cờ Đỏ Sao Vàng)
   return (
     <svg
-      width="56"
-      height="44"
-      viewBox="0 0 56 44"
+      width="54"
+      height="48"
+      viewBox="0 0 60 52"
       fill="none"
       aria-hidden="true"
-      className={`pointer-events-none select-none ou-seasonal-sway origin-top-right ${className}`}
+      className={`pointer-events-none select-none ou-seasonal-sway-gentle origin-bottom-left ${className}`}
     >
-      <path d="M52 4C42 12 34 10 22 18" stroke="#ef4444" strokeWidth="3.2" strokeLinecap="round" opacity="0.85" />
-      <path d="M40 16l2.2 5 5.4.5-4.1 3.5 1.2 5.3L40 27.5l-4.7 2.8 1.2-5.3-4.1-3.5 5.4-.5L40 16Z" fill="#facc15" />
-      <path d="M18 14l1.2 2.8 3 .3-2.3 2 .7 3-2.6-1.6-2.6 1.6.7-3-2.3-2 3-.3L18 14Z" fill="#fde047" />
+      <rect x="8" y="8" width="2.8" height="38" rx="1.4" fill="#eab308" />
+      <circle cx="9.4" cy="7" r="2.6" fill="#fde047" />
+      <path
+        d="M10.8 10C21 6.5 32 13.5 48 9.5V35.5C32 39.5 21 32.5 10.8 36V10Z"
+        fill="#dc2626"
+        stroke="#991b1b"
+        strokeWidth="0.9"
+      />
+      <path d="M19 9.5C23 9.5 26 11 29 11.5V35.5C26 35 23 34 19 34V9.5Z" fill="#ffffff" opacity="0.12" />
+      <path
+        d="M29.5 15.5L31.4 21L37.2 21.1L32.6 24.6L34.3 30.2L29.5 26.9L24.7 30.2L26.4 24.6L21.8 21.1L27.6 21L29.5 15.5Z"
+        fill="#facc15"
+      />
     </svg>
   );
 }

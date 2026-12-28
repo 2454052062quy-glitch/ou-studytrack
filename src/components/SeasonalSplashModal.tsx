@@ -225,17 +225,43 @@ function FestiveEnvelopeIllustration({ id }: { id: SeasonalThemeId }) {
     );
   }
 
-  // 30/4 - 1/5 & 2/9: Crimson Card with Brilliant 5-Point Gold Star
+  // 30/4 - 1/5 & 2/9: Authentic proud waving Vietnamese National Flag (Cờ Đỏ Sao Vàng) on golden flagpole
   return (
-    <svg width="144" height="144" viewBox="0 0 144 144" fill="none" aria-hidden="true">
-      <rect x="18" y="24" width="108" height="96" rx="18" fill="#dc2626" stroke="#facc15" strokeWidth="3" />
-      <rect x="26" y="32" width="92" height="80" rx="12" stroke="#fde047" strokeWidth="1.2" strokeOpacity="0.55" />
+    <svg width="148" height="148" viewBox="0 0 148 148" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="ouSplashVnFlag" x1="26" y1="22" x2="132" y2="90" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#ef4444" />
+          <stop offset="0.5" stopColor="#dc2626" />
+          <stop offset="0.78" stopColor="#b91c1c" />
+          <stop offset="1" stopColor="#dc2626" />
+        </linearGradient>
+      </defs>
+      {/* Pedestal & golden flagpole */}
+      <rect x="14" y="132" width="26" height="7" rx="3.5" fill="#ca8a04" stroke="#fde047" strokeWidth="1.2" />
+      <rect x="24" y="18" width="6" height="116" rx="3" fill="#eab308" />
+      <circle cx="27" cy="14" r="6" fill="#facc15" stroke="#fef08a" strokeWidth="1.5" />
+
+      {/* Waving red flag cloth (3:2 ratio) with sunlit fold depth */}
       <path
-        d="M72 44l6.8 16.4 17.7 1.5-13.4 11.7 4 17.4L72 81.8 56.9 91l4-17.4-13.4-11.7 17.7-1.5L72 44Z"
-        fill="#facc15"
+        d="M30 24C52 16 74 32 98 24C112 19 124 21 134 26V88C124 83 112 81 98 86C74 94 52 78 30 86V24Z"
+        fill="url(#ouSplashVnFlag)"
+        stroke="#fca5a5"
+        strokeWidth="1.2"
+        strokeOpacity="0.45"
       />
-      <path d="M12 22l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Z" fill="#fde047" />
-      <path d="M132 108l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6 1.6-4Z" fill="#fde047" />
+      <path d="M50 22C58 22 65 25 72 27V87C65 85 58 83 50 83V22Z" fill="#ffffff" opacity="0.14" />
+      <path d="M94 25C101 23 108 21.5 114 22V84C108 83.5 101 85 94 87V25Z" fill="#7f1d1d" opacity="0.22" />
+
+      {/* Centered brilliant 5-point golden star */}
+      <path
+        d="M82 37L86.7 50.4L100.8 50.7L89.6 59.2L93.7 72.7L82 64.6L70.3 72.7L74.4 59.2L63.2 50.7L77.3 50.4L82 37Z"
+        fill="#facc15"
+        stroke="#fef08a"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path d="M124 102l2.2 5.4 5.4 2.2-5.4 2.2-2.2 5.4-2.2-5.4-5.4-2.2 5.4-2.2 2.2-5.4Z" fill="#fde047" />
+      <circle cx="102" cy="108" r="2.6" fill="#facc15" />
     </svg>
   );
 }
