@@ -1,8 +1,8 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   applyApiCors,
   getSupabaseAdmin,
+  resolveOwnerUserId,
   sendPushToUser,
   verifyUserJwt,
   verifyUserJwtDetailed,
@@ -27,50 +27,6 @@ interface StoredFeedbackDetails {
   appPath: string;
   resolved: boolean;
   resolvedAt?: string | null;
-}
-
-/**
- * Resolves the single app-owner admin user_id without requiring extra SQL tables or mandatory env vars:
- * 1. Explicit FEEDBACK_ADMIN_USER_ID / SUPABASE_OWNER_USER_ID / SUPABASE_USER_ID if configured on Vercel
- * 2. Matching FEEDBACK_ADMIN_EMAIL / OWNER_EMAIL in Supabase Auth
- * 3. Fallback: earliest registered user account in Supabase Auth (the project creator)
- */
-async function resolveOwnerUserId(admin: SupabaseClient): Promise<string | null> {
-  const explicitId = (
-    process.env.FEEDBACK_ADMIN_USER_ID ||
-    process.env.SUPABASE_OWNER_USER_ID ||
-    process.env.SUPABASE_USER_ID ||
-    ''
-  ).trim();
-  if (explicitId) return explicitId;
-
-  const explicitEmail = (
-    process.env.FEEDBACK_ADMIN_EMAIL ||
-    process.env.OWNER_EMAIL ||
-    ''
-  )
-    .trim()
-    .toLowerCase();
-
-  const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const users = (data?.users ?? []) as Array<{
-    id: string;
-    email?: string | null;
-    created_at?: string | null;
-  }>;
-  if (error || users.length === 0) return null;
-
-  if (explicitEmail) {
-    const matched = users.find(
-      (u) => (u.email || '').trim().toLowerCase() === explicitEmail,
-    );
-    if (matched) return matched.id;
-  }
-
-  const sorted = [...users].sort((a, b) =>
-    String(a.created_at || '').localeCompare(String(b.created_at || '')),
-  );
-  return sorted[0]?.id ?? null;
 }
 
 function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDetails {

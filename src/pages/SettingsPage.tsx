@@ -93,10 +93,12 @@ import { formatReminderLabel } from '../lib/reminderLogic';
 import type { SeasonalThemeSpec } from '../lib/seasonalTheme';
 import { PersonalizationSection } from '../components/PersonalizationSection';
 import { FeedbackSection } from '../components/FeedbackSection';
+import { OwnerStatsSection } from '../components/OwnerStatsSection';
 import { UserGuideModal } from '../components/UserGuideModal';
+import { notifyNewAccountSignup } from '../lib/usageClient';
 
 export type SettingsAuthMode = 'login' | 'signup';
-export type SettingsFocusSection = 'cloud' | 'feedback';
+export type SettingsFocusSection = 'cloud' | 'feedback' | 'stats';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -228,13 +230,15 @@ export function SettingsPage({
   const [backupMsg, setBackupMsg] = useState<{ ok: boolean; msg: string } | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const feedbackSectionRef = useRef<HTMLElement | null>(null);
+  const statsSectionRef = useRef<HTMLElement | null>(null);
   const [openSections, setOpenSections] = useState<
-    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'feedback' | 'logs', boolean>
+    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'stats' | 'feedback' | 'logs', boolean>
   >({
     cloud: true,
     notifications: true,
     campus: false,
     app_backup: false,
+    stats: initialSection === 'stats',
     feedback: initialSection === 'feedback',
     logs: false,
   });
@@ -247,12 +251,21 @@ export function SettingsPage({
   }, [initialAuthMode, authModeTrigger, allowSignup]);
 
   useEffect(() => {
-    if (initialSection !== 'feedback') return;
-    setOpenSections((prev) => (prev.feedback ? prev : { ...prev, feedback: true }));
-    const t = window.setTimeout(() => {
-      feedbackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
-    return () => window.clearTimeout(t);
+    if (initialSection === 'feedback') {
+      setOpenSections((prev) => (prev.feedback ? prev : { ...prev, feedback: true }));
+      const t = window.setTimeout(() => {
+        feedbackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+      return () => window.clearTimeout(t);
+    }
+    if (initialSection === 'stats') {
+      setOpenSections((prev) => (prev.stats ? prev : { ...prev, stats: true }));
+      const t = window.setTimeout(() => {
+        statsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
   }, [initialSection, sectionTrigger]);
 
   const toggleSection = (key: keyof typeof openSections) => {
@@ -556,11 +569,13 @@ export function SettingsPage({
           setAuthStatus(`Tạo tài khoản thất bại: ${formatSupabaseAuthError(error.message)}`);
         } else if (data.session && data.user) {
           setPassword('');
+          void notifyNewAccountSignup();
           await handleAfterAuthSuccess(
             data.user.id,
             'Đã tạo tài khoản & đăng nhập thành công! Dữ liệu của bạn được tách biệt hoàn toàn theo tài khoản riêng.',
           );
         } else {
+          void notifyNewAccountSignup();
           setAuthStatus(
             'Đã gửi email xác nhận đăng ký! Hãy kiểm tra hộp thư (hoặc Spam) rồi bấm link xác nhận để đăng nhập.',
           );
@@ -2029,6 +2044,14 @@ export function SettingsPage({
           </div>
         )}
       </section>
+
+      {/* Owner-Only Anonymous Usage Analytics & Weekly Digest (invisible to regular users & guests) */}
+      <OwnerStatsSection
+        expanded={openSections.stats}
+        onToggle={() => toggleSection('stats')}
+        sectionRef={statsSectionRef}
+        userId={user?.id ?? null}
+      />
 
       {/* Collapsible Group 6: User Feedback & Owner Admin Inbox */}
       <FeedbackSection

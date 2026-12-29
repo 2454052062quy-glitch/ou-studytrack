@@ -81,6 +81,7 @@ import {
   prepareWorkspaceForLogin,
   setActiveProfileOwner,
 } from './lib/profileIsolation';
+import { sendDailyUsagePing } from './lib/usageClient';
 import {
   loadAttendanceMap,
   loadCourseNotes,
@@ -187,7 +188,8 @@ function getInitialAuthMode(): SettingsAuthMode {
 function getInitialSettingsSection(): SettingsFocusSection | null {
   if (typeof window === 'undefined') return null;
   const sec = new URLSearchParams(window.location.search).get('section');
-  return sec === 'feedback' ? 'feedback' : null;
+  if (sec === 'feedback' || sec === 'stats') return sec;
+  return null;
 }
 
 export function App() {
@@ -583,6 +585,12 @@ export function App() {
       window.clearInterval(ticker);
     };
   }, [refreshAuth, runCloudSync]);
+
+  // Privacy-safe daily anonymous device usage ping (runs once per VN day per browser, skips localhost)
+  useEffect(() => {
+    if (!authReady) return;
+    void sendDailyUsagePing({ signedIn: Boolean(user) });
+  }, [authReady, user?.id]);
 
   const dirtyCount = useMemo(() => {
     const extrasDirty = loadExtrasSyncMeta().dirty ? 1 : 0;

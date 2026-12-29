@@ -78,6 +78,18 @@ function makeQueryBuilder(tableName: string) {
       filters.push((r) => r[col] !== val);
       return builder;
     },
+    not(col: string, op: string, val: unknown) {
+      if (op === 'in' && typeof val === 'string') {
+        const items = new Set(
+          val
+            .replace(/^\(|\)$/g, '')
+            .split(',')
+            .map((s) => s.trim()),
+        );
+        filters.push((r) => !items.has(String(r[col] ?? '')));
+      }
+      return builder;
+    },
     order() {
       return builder;
     },

@@ -1,4 +1,10 @@
 {
+  "crons": [
+    {
+      "path": "/api/usage?cron=weekly",
+      "schedule": "0 13 * * 0"
+    }
+  ],
   "headers": [
     {
       "source": "/(sw\\.js|registerSW\\.js|index\\.html|manifest\\.webmanifest)",
