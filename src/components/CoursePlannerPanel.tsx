@@ -29,6 +29,7 @@ import {
   resolveCustomSlotHex,
 } from '../lib/timetablePalette';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
+import { isGradeExcludedFromGpa } from '../lib/ouTranscriptParser';
 import {
   DEFAULT_PLANNER_FILTERS,
   findFirstConflict,
@@ -521,7 +522,7 @@ export function CoursePlannerPanel({
   const retakeGradeMap = useMemo(() => {
     const map = new Map<string, { letter: string; score4: number }>();
     for (const g of grades) {
-      if (g.deletedAt || g.inProgress || g.isExcludedFromGpa || g.isExempt) continue;
+      if (g.deletedAt || g.inProgress || isGradeExcludedFromGpa(g)) continue;
       if (g.score4 !== null && g.score4 < 4.0) {
         const prev = map.get(g.courseCode.toUpperCase());
         if (!prev || g.score4 > prev.score4) {

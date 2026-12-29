@@ -223,16 +223,80 @@ function isNonCourseCode(code: string): boolean {
   return up.startsWith('_') || up.startsWith('TEST');
 }
 
+const OU_EXCLUDED_COURSE_NAME_PATTERN =
+  /\b(tieng anh can ban|anh van can ban|ngoai ngu can ban|giao duc quoc phong|gdqp|giao duc the chat|gdtc|sinh hoat cong dan|chuan dau ra|khong tich luy|khong tinh diem)\b/;
+
 /**
- * OU official rule: GDQP (DEDU*) and GDTC (PEDU*) are required pass/fail credits
- * and are excluded from GPA & accumulated credit count.
+ * Official HCMCOU (OU) non-accumulated / condition course rules:
+ * Excluded from GPA & accumulated credits:
+ * - Credits <= 0 or non-course entries (`_*`, `TEST*`)
+ * - GDQP (`DEDU*`), GDTC (`PEDU*`), Sinh hoạt công dân (`SHCD*`)
+ * - Preparatory non-major foreign language basics (`GENG0311..GENG0315` / `GENG0*`,
+ *   new 9-char `GEEN03010..GEEN03050`, `GFRE0*`, `GCHI0*`, `GJAP0*`, `GKOR0*`)
+ *   NOTE: `GENG1311..GENG1315` & `GEEN03060..GEEN03100` (Tiếng Anh nâng cao 1–5)
+ *   and normal 9-char courses (`ACCO03010`, `PSYC03010`, `GLAW03220`) ARE included!
+ * - Course names explicitly naming basic English / GDQP / GDTC / SHCD / Chuẩn đầu ra / Không tích lũy.
  */
-export function isExcludedFromOuGpa(courseCode: string, credits: number): boolean {
-  const up = courseCode.toUpperCase();
+export function isExcludedFromOuGpa(
+  courseCode: string,
+  credits: number,
+  courseName = '',
+): boolean {
+  const up = (courseCode || '').trim().toUpperCase();
   if (credits <= 0) return true;
-  if (up.startsWith('DEDU') || up.startsWith('PEDU')) return true;
-  if (isNonCourseCode(up)) return true;
+  if (
+    up.startsWith('DEDU') ||
+    up.startsWith('PEDU') ||
+    up.startsWith('SHCD') ||
+    isNonCourseCode(up)
+  ) {
+    return true;
+  }
+  if (
+    /^G(ENG|FRE|CHI|JAP|KOR|GER|RUS)0\d+/.test(up) ||
+    /^GEEN030[1-5]0$/.test(up)
+  ) {
+    return true;
+  }
+  if (courseName) {
+    const normName = normalizeText(courseName);
+    if (OU_EXCLUDED_COURSE_NAME_PATTERN.test(normName)) {
+      return true;
+    }
+  }
   return false;
+}
+
+/**
+ * Evaluates effective GPA exclusion dynamically on any GradeRecord,
+ * so previously synced records self-heal immediately without requiring re-import.
+ */
+export function isGradeExcludedFromGpa(
+  g: Pick<GradeRecord, 'courseCode' | 'credits' | 'courseName' | 'isExcludedFromGpa' | 'isExempt'>,
+): boolean {
+  return Boolean(
+    g.isExcludedFromGpa ||
+      g.isExempt ||
+      isExcludedFromOuGpa(g.courseCode, g.credits, g.courseName),
+  );
+}
+
+// Official HCMCOU non-numeric cell tokens that legitimately appear on Edusoft transcripts:
+const OU_FAIL_STATUS_TOKENS = new Set(['VT', 'V', 'CT', 'K', 'KD', 'KDAT', 'KĐ']);
+const OU_PENDING_STATUS_TOKENS = new Set(['H', 'HT', 'I']);
+const OU_WITHDRAWN_STATUS_TOKENS = new Set(['W', 'R', 'RM']);
+const OU_EXEMPT_STATUS_TOKENS = new Set(['M', 'BL', 'MT']);
+const OU_PASS_STATUS_TOKENS = new Set(['P', 'Đ', 'DAT']);
+
+function isKnownOuStatusToken(raw: string): boolean {
+  const up = raw.trim().toUpperCase();
+  return (
+    OU_FAIL_STATUS_TOKENS.has(up) ||
+    OU_PENDING_STATUS_TOKENS.has(up) ||
+    OU_WITHDRAWN_STATUS_TOKENS.has(up) ||
+    OU_EXEMPT_STATUS_TOKENS.has(up) ||
+    OU_PASS_STATUS_TOKENS.has(up)
+  );
 }
 
 function normalizeLetterGrade(raw: string): LetterGrade {
@@ -361,6 +425,10 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
   let colScore10 = 9;
   let colScore4 = 10;
   let colLetter = 11;
+  let colResult = -1;
+  let colNote = -1;
+  let colNoGpa = -1;
+  let colAccumFlag = -1;
 
   for (let i = 0; i < Math.min(rows.length, 15); i++) {
     const row = rows[i];
@@ -386,6 +454,18 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
       if (s4Idx !== -1) colScore4 = s4Idx;
       const lIdx = norm.findIndex((c) => c.includes('tk (c)') || c.includes('diem chu'));
       if (lIdx !== -1) colLetter = lIdx;
+      const rIdx = norm.findIndex((c) => c === 'ket qua' || c.includes('ket qua'));
+      if (rIdx !== -1) colResult = rIdx;
+      const nIdx = norm.findIndex((c) => c.includes('ghi chu'));
+      if (nIdx !== -1) colNote = nIdx;
+      const noGpaIdx = norm.findIndex(
+        (c) => c.includes('khong tinh') || c.includes('khong tich luy'),
+      );
+      if (noGpaIdx !== -1) colNoGpa = noGpaIdx;
+      const accumIdx = norm.findIndex(
+        (c) => c === 'tich luy' || c === 'tinh dtb' || c === 'tinh gpa',
+      );
+      if (accumIdx !== -1) colAccumFlag = accumIdx;
       break;
     }
   }
@@ -535,20 +615,53 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
     const score10Raw = cellStr(row[colScore10]);
     const score4RawStr = cellStr(row[colScore4]);
     const letterRawStr = cellStr(row[colLetter]);
+    const resultNorm = colResult >= 0 ? normalizeText(row[colResult]) : '';
+    const noteNorm = colNote >= 0 ? normalizeText(row[colNote]) : '';
+    const noGpaRaw = colNoGpa >= 0 ? normalizeText(row[colNoGpa]) : '';
+    const accumRaw = colAccumFlag >= 0 ? normalizeText(row[colAccumFlag]) : '';
+
+    const processUp = processRaw.toUpperCase();
+    const examUp = examRaw.toUpperCase();
+    const score10Up = score10Raw.toUpperCase();
+    const score4Up = score4RawStr.toUpperCase();
+    const letterUp = letterRawStr.toUpperCase();
 
     const processScore = cellNum(row[colProcess]);
     const examScore = cellNum(row[colExam]);
-    const score10 = cellNum(row[colScore10]);
+    let score10 = cellNum(row[colScore10]);
     const score4Raw = cellNum(row[colScore4]);
     const letterRaw = normalizeLetterGrade(letterRawStr);
+
+    const metaNote = `${resultNorm} ${noteNorm}`.trim();
+    const hasExplicitExemptNote =
+      score10 === null &&
+      score4Raw === null &&
+      /\b(mien hoc|mien thi|bao luu|chuyen diem)\b/.test(metaNote);
 
     const isExempt =
       currentOrder === 0 ||
       letterRaw === 'M' ||
-      score10Raw.toUpperCase() === 'M';
+      OU_EXEMPT_STATUS_TOKENS.has(letterUp) ||
+      OU_EXEMPT_STATUS_TOKENS.has(score10Up) ||
+      hasExplicitExemptNote;
+
+    const isWithdrawn =
+      OU_WITHDRAWN_STATUS_TOKENS.has(letterUp) ||
+      OU_WITHDRAWN_STATUS_TOKENS.has(score10Up) ||
+      /\b(rut mon|huy mon)\b/.test(metaNote);
+
+    const isPassFailTokenOnly =
+      score10 === null &&
+      score4Raw === null &&
+      (OU_PASS_STATUS_TOKENS.has(letterUp) || OU_PASS_STATUS_TOKENS.has(score10Up));
+
+    const isExcludedByMetaColumn =
+      /\b(khong tinh diem|khong tinh dtb|khong tinh gpa|khong tich luy)\b/.test(metaNote) ||
+      (colNoGpa >= 0 && ['x', '1', 'co', 'true', '✓', '✔'].includes(noGpaRaw)) ||
+      (colAccumFlag >= 0 && ['0', 'khong', 'false', 'no', 'k'].includes(accumRaw));
 
     if (!isExempt) {
-      if (!isEmptyOrDash(processRaw) && processRaw.toUpperCase() !== 'M') {
+      if (!isEmptyOrDash(processRaw) && !isKnownOuStatusToken(processRaw)) {
         if (processScore === null || processScore < 0 || processScore > 10) {
           rowValidationErrors.push({
             column: 'Điểm quá trình',
@@ -557,7 +670,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           });
         }
       }
-      if (!isEmptyOrDash(examRaw) && examRaw.toUpperCase() !== 'M') {
+      if (!isEmptyOrDash(examRaw) && !isKnownOuStatusToken(examRaw)) {
         if (examScore === null || examScore < 0 || examScore > 10) {
           rowValidationErrors.push({
             column: 'Điểm thi',
@@ -566,7 +679,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           });
         }
       }
-      if (!isEmptyOrDash(score10Raw)) {
+      if (!isEmptyOrDash(score10Raw) && !isKnownOuStatusToken(score10Raw)) {
         if (score10 === null || score10 < 0 || score10 > 10) {
           rowValidationErrors.push({
             column: 'Điểm TK (10)',
@@ -575,7 +688,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           });
         }
       }
-      if (!isEmptyOrDash(score4RawStr)) {
+      if (!isEmptyOrDash(score4RawStr) && !isKnownOuStatusToken(score4RawStr)) {
         if (score4Raw === null || score4Raw < 0 || score4Raw > 4) {
           rowValidationErrors.push({
             column: 'Điểm TK (4)',
@@ -584,7 +697,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           });
         }
       }
-      if (!isEmptyOrDash(letterRawStr) && !letterRaw) {
+      if (!isEmptyOrDash(letterRawStr) && !letterRaw && !isKnownOuStatusToken(letterRawStr)) {
         rowValidationErrors.push({
           column: 'Điểm TK (C)',
           value: letterRawStr,
@@ -623,20 +736,48 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
 
     let score4 = score4Raw;
     let letterGrade: LetterGrade = letterRaw;
+
+    // Handle explicit OU fail tokens (VT = Vắng thi, CT = Cấm thi) when total cells carry token instead of numeric 0/F
+    const isFailTokenInTotal =
+      !isExempt &&
+      !isWithdrawn &&
+      (OU_FAIL_STATUS_TOKENS.has(score10Up) ||
+        OU_FAIL_STATUS_TOKENS.has(score4Up) ||
+        OU_FAIL_STATUS_TOKENS.has(letterUp));
+    if (isFailTokenInTotal) {
+      if (score10 === null) score10 = 0;
+      if (score4 === null) score4 = 0;
+      if (!letterGrade) letterGrade = 'F';
+    }
+
     if (!isExempt && score10 !== null && (score4 === null || !letterGrade)) {
       const converted = score10ToOuGrade(score10);
       if (score4 === null) score4 = converted.score4;
       if (!letterGrade) letterGrade = converted.letter;
     }
 
-    const isExcludedFromGpa =
-      isExempt || isExcludedFromOuGpa(courseCode, credits);
-
-    const inProgress =
+    const isPendingDeferred =
       !isExempt &&
       score10 === null &&
       score4 === null &&
-      !letterGrade;
+      !letterGrade &&
+      (OU_PENDING_STATUS_TOKENS.has(examUp) ||
+        OU_PENDING_STATUS_TOKENS.has(processUp) ||
+        OU_PENDING_STATUS_TOKENS.has(score10Up) ||
+        OU_PENDING_STATUS_TOKENS.has(letterUp));
+
+    const isExcludedFromGpa =
+      isExempt ||
+      isWithdrawn ||
+      isPassFailTokenOnly ||
+      isExcludedByMetaColumn ||
+      isExcludedFromOuGpa(courseCode, credits, courseName);
+
+    const inProgress =
+      !isExempt &&
+      !isWithdrawn &&
+      !isPassFailTokenOnly &&
+      (isPendingDeferred || (score10 === null && score4 === null && !letterGrade));
 
     const id = deterministicTranscriptUuid(`grade|${currentOrder}|${courseCode}|${groupCode}`);
     const record: GradeRecord = {
@@ -1062,6 +1203,7 @@ export interface GpaAnalytics {
   inProgressCredits: number;
   inProgressBySemester: InProgressSemesterBucket[];
   exemptCredits: number;
+  exemptAccumulatedCredits: number;
   conditionCredits: number;
   academicRank: string;
   letterCounts: Record<Exclude<LetterGrade, '' | 'M'>, number>;
@@ -1069,6 +1211,30 @@ export interface GpaAnalytics {
   latestCumDrl: number | null;
   bestCourses: GradeRecord[];
   lowestGpaCourses: GradeRecord[];
+  officialCumGpa4: number | null;
+  officialCumCredits: number | null;
+  officialGpaDiff: number | null;
+  officialCreditsDiff: number | null;
+}
+
+function computeExemptAccumulatedCredits(
+  activeGrades: GradeRecord[],
+  alreadyPassedCodes: Set<string>,
+): number {
+  const exemptByCode = new Map<string, number>();
+  for (const g of activeGrades) {
+    if (g.deletedAt || !g.isExempt || g.credits <= 0) continue;
+    // Preparatory / non-accumulated exempt courses (e.g. GENG0311..0315, GENG4001) do NOT add to accumulatedCredits;
+    // Curriculum exempt courses (e.g. GENG1313..1315 Tiếng Anh nâng cao 3-5) DO count toward accumulatedCredits in OU!
+    if (isExcludedFromOuGpa(g.courseCode, g.credits, g.courseName)) continue;
+    const codeKey = g.courseCode.trim().toUpperCase();
+    if (!codeKey || alreadyPassedCodes.has(codeKey)) continue;
+    const prev = exemptByCode.get(codeKey) ?? 0;
+    if (g.credits > prev) exemptByCode.set(codeKey, g.credits);
+  }
+  let total = 0;
+  for (const cr of exemptByCode.values()) total += cr;
+  return total;
 }
 
 export function formatShortSemesterLabel(semesterOrder: number, fallback: string): string {
@@ -1094,7 +1260,7 @@ export function getEffectiveGpaGrades(
   >();
 
   for (const g of grades) {
-    if (g.deletedAt || g.isExcludedFromGpa || g.isExempt) continue;
+    if (g.deletedAt || isGradeExcludedFromGpa(g)) continue;
 
     const hasOverride = overrides && Object.prototype.hasOwnProperty.call(overrides, g.id);
     if (g.inProgress && !hasOverride) continue;
@@ -1160,14 +1326,21 @@ export function computeGpaAnalytics(
   const gpa4 = hasGpa ? Math.round((weighted4 / gradedCredits) * 100) / 100 : null;
   const gpa10 = hasGpa ? Math.round((weighted10 / gradedCredits) * 100) / 100 : null;
 
-  const passedCredits = effective
-    .filter((e) => e.effectiveScore4 > 0)
-    .reduce((acc, e) => acc + e.grade.credits, 0);
+  const passedItems = effective.filter((e) => e.effectiveScore4 > 0);
+  const passedCredits = passedItems.reduce((acc, e) => acc + e.grade.credits, 0);
+  const passedCourseCodes = new Set(
+    passedItems.map((e) => e.grade.courseCode.trim().toUpperCase()),
+  );
+  const exemptAccumulatedCredits = computeExemptAccumulatedCredits(
+    active,
+    passedCourseCodes,
+  );
+  const accumulatedCredits = passedCredits + exemptAccumulatedCredits;
 
   // G05: Track in-progress / ungraded credits broken down per semester (never lump two semesters together!)
   const inProgressBucketMap = new Map<number, InProgressSemesterBucket>();
   for (const g of active) {
-    if (!g.inProgress || g.isExcludedFromGpa) continue;
+    if (!g.inProgress || isGradeExcludedFromGpa(g)) continue;
     const existing = inProgressBucketMap.get(g.semesterOrder);
     if (!existing) {
       inProgressBucketMap.set(g.semesterOrder, {
@@ -1192,7 +1365,7 @@ export function computeGpaAnalytics(
     .reduce((acc, g) => acc + g.credits, 0);
 
   const conditionCredits = active
-    .filter((g) => g.isExcludedFromGpa && !g.isExempt && g.credits > 0)
+    .filter((g) => isGradeExcludedFromGpa(g) && !g.isExempt && g.credits > 0)
     .reduce((acc, g) => acc + g.credits, 0);
 
   // Build chronological semester trends (G08: cumulative GPA uses SAME best-attempt rule up to each term!)
@@ -1208,7 +1381,7 @@ export function computeGpaAnalytics(
 
   for (const order of orders) {
     const semGrades = active.filter(
-      (g) => g.semesterOrder === order && !g.isExcludedFromGpa && !g.isExempt && !g.inProgress && g.score4 !== null,
+      (g) => g.semesterOrder === order && !isGradeExcludedFromGpa(g) && !g.inProgress && g.score4 !== null,
     );
     const semSummary = summaryByOrder.get(order);
     const semName =
@@ -1251,6 +1424,27 @@ export function computeGpaAnalytics(
     .sort((a, b) => b.semesterOrder - a.semesterOrder);
   const latestCumDrl = drlWithScores[0]?.cumDrlScore ?? null;
 
+  // Official OU cumulative summary cross-check (only when summary is at least as recent as the latest finalized grade)
+  const latestFinalizedOrder = effective.reduce(
+    (max, e) => (e.grade.semesterOrder > max ? e.grade.semesterOrder : max),
+    0,
+  );
+  const latestOfficialSummary = [...summaries]
+    .filter((s) => s.cumGpa4 !== null || s.cumCredits !== null)
+    .sort((a, b) => b.semesterOrder - a.semesterOrder)[0];
+  const isOfficialSummaryCurrent =
+    Boolean(latestOfficialSummary) &&
+    (latestFinalizedOrder === 0 || latestOfficialSummary.semesterOrder >= latestFinalizedOrder);
+
+  const officialCumGpa4 = isOfficialSummaryCurrent ? (latestOfficialSummary?.cumGpa4 ?? null) : null;
+  const officialCumCredits = isOfficialSummaryCurrent ? (latestOfficialSummary?.cumCredits ?? null) : null;
+  const officialGpaDiff =
+    officialCumGpa4 !== null && gpa4 !== null
+      ? Math.round((gpa4 - officialCumGpa4) * 100) / 100
+      : null;
+  const officialCreditsDiff =
+    officialCumCredits !== null ? accumulatedCredits - officialCumCredits : null;
+
   const sortedByScore = effective.map((e) => e.grade).sort((a, b) => (b.score10 ?? 0) - (a.score10 ?? 0));
   const bestCourses = sortedByScore.slice(0, 5);
   const lowestGpaCourses = [...effective]
@@ -1263,10 +1457,11 @@ export function computeGpaAnalytics(
     gpa10,
     hasGpa,
     gradedCredits,
-    accumulatedCredits: passedCredits,
+    accumulatedCredits,
     inProgressCredits,
     inProgressBySemester,
     exemptCredits,
+    exemptAccumulatedCredits,
     conditionCredits,
     academicRank: classifyAcademicGpa4(gpa4),
     letterCounts,
@@ -1274,6 +1469,10 @@ export function computeGpaAnalytics(
     latestCumDrl,
     bestCourses,
     lowestGpaCourses,
+    officialCumGpa4,
+    officialCumCredits,
+    officialGpaDiff,
+    officialCreditsDiff,
   };
 }
 
@@ -1376,7 +1575,14 @@ export function planGpaGoal(
   const currentGpa4 =
     currentCredits > 0 ? Math.round((currentWeighted / currentCredits) * 100) / 100 : null;
 
-  const remainingCredits = Math.max(0, totalProgramCredits - currentCredits);
+  const passedCodes = new Set(
+    eff
+      .filter((e) => e.effectiveScore4 > 0)
+      .map((e) => e.grade.courseCode.trim().toUpperCase()),
+  );
+  const exemptAccumCredits = computeExemptAccumulatedCredits(active, passedCodes);
+  const remainingCredits = Math.max(0, totalProgramCredits - currentCredits - exemptAccumCredits);
+  const totalGradedTargetCredits = currentCredits + remainingCredits;
 
   let requiredAvgGpa4: number | null = null;
   let status: GoalPlanResult['status'] = 'comfortable';
@@ -1384,7 +1590,7 @@ export function planGpaGoal(
   if (remainingCredits === 0) {
     status = currentGpa4 !== null && currentGpa4 >= targetGpa4 ? 'achieved' : 'needs_retake';
   } else {
-    const neededPoints = targetGpa4 * totalProgramCredits - currentWeighted;
+    const neededPoints = targetGpa4 * totalGradedTargetCredits - currentWeighted;
     requiredAvgGpa4 = Math.round((neededPoints / remainingCredits) * 100) / 100;
 
     if (requiredAvgGpa4 <= 0) {
@@ -1399,7 +1605,7 @@ export function planGpaGoal(
     }
   }
 
-  const denom = Math.max(currentCredits, totalProgramCredits);
+  const denom = Math.max(currentCredits, totalGradedTargetCredits);
   const retakeRecommendations: RetakeRecommendation[] = eff
     .filter((e) => e.effectiveScore4 < 4.0)
     .map((e) => ({
@@ -1472,7 +1678,7 @@ export function reconcileSimulatorCourses<
   simCourseEdits: Record<string, TEdit>;
   changed: boolean;
 } {
-  const active = activeGrades.filter((g) => !g.deletedAt && !g.isExcludedFromGpa);
+  const active = activeGrades.filter((g) => !g.deletedAt && !isGradeExcludedFromGpa(g));
   const nextEdits: Record<string, TEdit> = { ...simCourseEdits };
   const nextCustom: TCustom[] = [];
   let changed = false;

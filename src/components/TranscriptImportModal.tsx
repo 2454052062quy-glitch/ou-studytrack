@@ -487,6 +487,12 @@ export function TranscriptImportModal({
                       Trước: {beforeStats.gpa4.toFixed(2)}
                     </div>
                   )}
+                  {afterStats.officialCumGpa4 !== null &&
+                    Math.abs(afterStats.officialGpaDiff ?? 0) >= 0.02 && (
+                      <div className="text-[10px] text-amber-300 mt-0.5">
+                        Cổng OU: {afterStats.officialCumGpa4.toFixed(2)}
+                      </div>
+                    )}
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
                   <div className="text-[11px] text-slate-400">TC tích lũy</div>

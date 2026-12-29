@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateOuWeightedScore,
   computeGpaAnalytics,
+  isExcludedFromOuGpa,
   parseOuTranscriptRows,
   planGpaGoal,
   requiredFinalScoreForTarget,
@@ -207,5 +208,122 @@ describe('ouTranscriptParser (Official OU GPA & DRL Extraction)', () => {
     ]);
     expect(simWithCustom.simulatedCredits).toBe(97);
     expect(simWithCustom.simulatedGpa4).toBe(3.82);
+  });
+
+  it('excludes Tiếng Anh căn bản (GENG0* / GEEN03010..03050) while keeping Tiếng Anh nâng cao & normal 9-char courses included', () => {
+    expect(isExcludedFromOuGpa('GENG0311', 3, 'Tiếng Anh căn bản 1')).toBe(true);
+    expect(isExcludedFromOuGpa('GENG0315', 3, 'Tiếng Anh căn bản 5')).toBe(true);
+    expect(isExcludedFromOuGpa('GEEN03020', 3, 'Tiếng Anh căn bản 2')).toBe(true);
+    expect(isExcludedFromOuGpa('SHCD0001', 1, 'Sinh hoạt công dân')).toBe(true);
+
+    // Must NOT exclude Tiếng Anh nâng cao or regular 9-char OU courses starting with 0!
+    expect(isExcludedFromOuGpa('GENG1311', 3, 'Tiếng Anh nâng cao 1')).toBe(false);
+    expect(isExcludedFromOuGpa('GEEN03080', 3, 'Tiếng Anh nâng cao 3')).toBe(false);
+    expect(isExcludedFromOuGpa('GEEN03100', 3, 'Tiếng Anh nâng cao 5')).toBe(false);
+    expect(isExcludedFromOuGpa('GLAW03220', 3, 'Pháp luật đại cương')).toBe(false);
+    expect(isExcludedFromOuGpa('PSYC03010', 3, 'Tâm lý học đại cương')).toBe(false);
+    expect(isExcludedFromOuGpa('ACCO03010', 3, 'Nguyên lý kế toán')).toBe(false);
+
+    // Real-world scenario: student studied GENG0312..0315 (low/high grades) + regular courses
+    const rows: unknown[][] = [
+      ['Stt', 'Mã MH', 'Nhóm', 'Tên môn học', 'Số tín chỉ', 'Quá trình', 'Điểm thi', 'Điểm TK (10)', 'Điểm TK (4)', 'Điểm TK (C)', 'Kết quả'],
+      ['Học kỳ 1 - Năm học 2024 - 2025'],
+      [1, 'GENG0312', '01', 'Tiếng Anh căn bản 2', 3, 5, 5, 5.0, 1.5, 'D+', ''],
+      [2, 'GENG0313', '01', 'Tiếng Anh căn bản 3', 3, 5.5, 5.5, 5.5, 2.0, 'C', ''],
+      [3, 'ITEC1401', '01', 'Nhập môn tin học', 3, 9, 9, 9.0, 4.0, 'A+', ''],
+      [4, 'GEEN03080', '01', 'Tiếng Anh nâng cao 3', 3, 8, 8, 8.0, 3.5, 'B+', ''],
+      ['- Điểm trung bình tích lũy hệ 4:', 3.75],
+      ['- Số tín chỉ tích lũy:', 6],
+    ];
+
+    const parsed = parseOuTranscriptRows(rows);
+    const stats = computeGpaAnalytics(parsed.grades, parsed.semesters);
+    expect(stats.gpa4).toBe(3.75);
+    expect(stats.accumulatedCredits).toBe(6);
+    expect(stats.conditionCredits).toBe(6);
+    expect(stats.officialCumGpa4).toBe(3.75);
+    expect(stats.officialGpaDiff).toBe(0);
+    expect(stats.officialCreditsDiff).toBe(0);
+
+    // Self-healing: even legacy GradeRecords saved with isExcludedFromGpa = false still compute 3.75 & 6 TC!
+    const legacyGrades = parsed.grades.map((g) =>
+      g.courseCode.startsWith('GENG0') ? { ...g, isExcludedFromGpa: false } : g,
+    );
+    const healedStats = computeGpaAnalytics(legacyGrades, parsed.semesters);
+    expect(healedStats.gpa4).toBe(3.75);
+    expect(healedStats.accumulatedCredits).toBe(6);
+    expect(healedStats.conditionCredits).toBe(6);
+  });
+
+  it('counts curriculum exempt (M) credits like GENG1313..1315 toward accumulatedCredits without entering GPA denominator', () => {
+    const rows: unknown[][] = [
+      ['Stt', 'Mã MH', 'Nhóm', 'Tên môn học', 'Số tín chỉ', 'Quá trình', 'Điểm thi', 'Điểm TK (10)', 'Điểm TK (4)', 'Điểm TK (C)', 'Kết quả'],
+      ['Học kỳ 1 - Năm học 2024 - 2025'],
+      [1, 'ITEC1401', '01', 'Nhập môn tin học', 3, 9, 9, 9.0, 4.0, 'A+', ''],
+      [2, 'MATH1315', '01', 'Xác suất và Thống kê', 3, 8.2, 8.2, 8.2, 3.5, 'B+', ''],
+      ['- Điểm trung bình tích lũy hệ 4:', 3.75],
+      ['- Số tín chỉ tích lũy:', 15],
+      ['Bảo lưu'],
+      [1, 'GENG0311', '', 'Tiếng Anh căn bản 1', 3, '', 'M', 'M', '', 'M', ''],
+      [2, 'GENG1313', '', 'Tiếng Anh nâng cao 3', 3, '', 'M', 'M', '', 'M', ''],
+      [3, 'GENG1314', '', 'Tiếng Anh nâng cao 4', 3, '', 'M', 'M', '', 'M', ''],
+      [4, 'GENG1315', '', 'Tiếng Anh nâng cao 5', 3, '', 'M', 'M', '', 'M', ''],
+    ];
+
+    const parsed = parseOuTranscriptRows(rows);
+    const stats = computeGpaAnalytics(parsed.grades, parsed.semesters);
+    expect(stats.gpa4).toBe(3.75);
+    expect(stats.gradedCredits).toBe(6);
+    expect(stats.exemptAccumulatedCredits).toBe(9);
+    expect(stats.accumulatedCredits).toBe(15);
+    expect(stats.officialCreditsDiff).toBe(0);
+
+    const plan = planGpaGoal(parsed.grades, 3.8, 125);
+    expect(plan.remainingCredits).toBe(110);
+  });
+
+  it('parses OU exam status tokens (VT, CT, H, W) and Ghi chú non-accumulated notes while still blocking invalid scores', () => {
+    const rows: unknown[][] = [
+      ['Stt', 'Mã MH', 'Nhóm', 'Tên môn học', 'Số tín chỉ', 'Quá trình', 'Điểm thi', 'Điểm TK (10)', 'Điểm TK (4)', 'Điểm TK (C)', 'Ghi chú'],
+      ['Học kỳ 3 - Năm học 2025 - 2026'],
+      [1, 'MATH2402', '01', 'Toán rời rạc', 4, 10, 10, 10, 4.0, 'A+', ''],
+      [2, 'POLI1208', '01', 'Tư tưởng Hồ Chí Minh', 2, 8.5, 'VT', 0, 0, 'F', ''],
+      [3, 'ECON2304', '01', 'Kinh tế lượng', 3, 'CT', 'CT', 'CT', '', 'CT', ''],
+      [4, 'BADM1301', '01', 'Quản trị học', 3, 8, 'H', '', '', '', ''],
+      [5, 'STAT1301', '01', 'Thống kê ứng dụng', 3, '', '', '', '', 'W', 'Rút môn'],
+      [6, 'SPEC0101', '01', 'Môn kỹ năng riêng của khoa', 2, 9, 9, 9.0, 4.0, 'A+', 'Không tích lũy'],
+      [7, 'BADX9999', '01', 'Môn điểm lỗi thật', 3, 12, 9, 12, 5, 'XYZ', ''],
+    ];
+
+    const parsed = parseOuTranscriptRows(rows);
+    expect(parsed.invalidRows?.some((r) => r.courseCode === 'BADX9999')).toBe(true);
+    expect(parsed.grades).toHaveLength(6);
+
+    const poli = parsed.grades.find((g) => g.courseCode === 'POLI1208')!;
+    expect(poli.score4).toBe(0);
+    expect(poli.letterGrade).toBe('F');
+    expect(poli.inProgress).toBe(false);
+    expect(poli.isExcludedFromGpa).toBe(false);
+
+    const econ = parsed.grades.find((g) => g.courseCode === 'ECON2304')!;
+    expect(econ.score4).toBe(0);
+    expect(econ.letterGrade).toBe('F');
+    expect(econ.inProgress).toBe(false);
+
+    const badm = parsed.grades.find((g) => g.courseCode === 'BADM1301')!;
+    expect(badm.inProgress).toBe(true);
+
+    const stat = parsed.grades.find((g) => g.courseCode === 'STAT1301')!;
+    expect(stat.isExcludedFromGpa).toBe(true);
+    expect(stat.inProgress).toBe(false);
+
+    const spec = parsed.grades.find((g) => g.courseCode === 'SPEC0101')!;
+    expect(spec.isExcludedFromGpa).toBe(true);
+
+    const stats = computeGpaAnalytics(parsed.grades, parsed.semesters);
+    expect(stats.gradedCredits).toBe(9);
+    expect(stats.accumulatedCredits).toBe(4);
+    expect(stats.gpa4).toBe(1.78);
+    expect(stats.inProgressCredits).toBe(3);
   });
 });

@@ -27,6 +27,8 @@ import {
   classifyAcademicGpa4,
   computeGpaAnalytics,
   formatShortSemesterLabel,
+  isExcludedFromOuGpa,
+  isGradeExcludedFromGpa,
   OU_GRADE_SCALE,
   planGpaGoal,
   reconcileSimulatorCourses,
@@ -186,7 +188,7 @@ export function GradesPage({
   );
 
   const inProgressCourses = useMemo(
-    () => activeGrades.filter((g) => g.inProgress && !g.isExcludedFromGpa),
+    () => activeGrades.filter((g) => g.inProgress && !isGradeExcludedFromGpa(g)),
     [activeGrades],
   );
 
@@ -331,7 +333,7 @@ export function GradesPage({
     const existingKeys = new Set<string>();
     const existingAnySemCodes = new Set<string>();
     for (const c of activeGrades) {
-      if (c.isExcludedFromGpa) continue;
+      if (isGradeExcludedFromGpa(c)) continue;
       const code = c.courseCode.toUpperCase();
       existingKeys.add(`${c.semesterOrder}|${code}`);
       if (c.inProgress) existingAnySemCodes.add(code);
@@ -366,7 +368,7 @@ export function GradesPage({
       const key = `${semOrder ?? 0}|${code}`;
       if (!code || existingKeys.has(key) || map.has(key)) continue;
       if (!semOrder && existingAnySemCodes.has(code)) continue;
-      if (/^(DEDU|PEDU|_|TEST)/.test(code)) continue;
+      if (isExcludedFromOuGpa(code, s.credits > 0 ? s.credits : 3, s.courseName)) continue;
       map.set(key, {
         courseCode: s.courseCode,
         courseName: s.courseName,
@@ -456,8 +458,7 @@ export function GradesPage({
         .filter(
           (g) =>
             !g.inProgress &&
-            !g.isExcludedFromGpa &&
-            !g.isExempt &&
+            !isGradeExcludedFromGpa(g) &&
             (g.score4 ?? 4) < 4.0,
         )
         .sort((a, b) => (a.score4 ?? 0) - (b.score4 ?? 0) || b.credits - a.credits),
@@ -560,7 +561,7 @@ export function GradesPage({
             Bảng điểm &amp; Phân tích GPA
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Phân tích chuẩn quy chế OU (tự loại GDQP/GDTC/Bảo lưu), giả lập cải thiện &amp; lộ trình mục tiêu GPA.
+            Phân tích chuẩn quy chế OU (tự loại GDQP, GDTC, Tiếng Anh căn bản &amp; Bảo lưu), giả lập cải thiện &amp; lộ trình mục tiêu GPA.
           </p>
         </div>
 
@@ -628,6 +629,15 @@ export function GradesPage({
                       {analytics.gpa10 !== null ? analytics.gpa10.toFixed(2) : '—'}
                     </strong>
                   </div>
+                  {analytics.officialCumGpa4 !== null &&
+                    Math.abs(analytics.officialGpaDiff ?? 0) >= 0.02 && (
+                      <div
+                        className="text-[10.5px] text-amber-300/95 mt-1 leading-snug"
+                        title="Nếu lệch do môn vắng/cấm thi (VT/CT) ở bản cũ hoặc môn điều kiện riêng của ngành, hãy bấm Import lại file bảng điểm mới nhất từ tienichsv.ou.edu.vn."
+                      >
+                        Cổng OU: <strong>{analytics.officialCumGpa4.toFixed(2)}</strong> · Import lại nếu thiếu môn VT/CT
+                      </div>
+                    )}
                 </>
               ) : (
                 <>
@@ -661,6 +671,12 @@ export function GradesPage({
                         .join(' • ')
                     : 'Không còn môn chờ điểm'}
               </div>
+              {analytics.officialCumCredits !== null &&
+                analytics.officialCreditsDiff !== 0 && (
+                  <div className="text-[10.5px] text-amber-300/95 mt-0.5">
+                    Cổng OU ghi nhận: <strong>{analytics.officialCumCredits} TC</strong>
+                  </div>
+                )}
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
@@ -810,13 +826,15 @@ export function GradesPage({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/60">
-                            {sem.courses.map((c) => (
+                            {sem.courses.map((c) => {
+                              const excludedFromGpa = isGradeExcludedFromGpa(c);
+                              return (
                               <tr key={c.id} className="hover:bg-slate-800/30">
                                 <td className="py-2.5 pl-3 pr-2 sm:px-4">
                                   <div className="font-medium text-slate-100 leading-snug">{c.courseName}</div>
                                   <div className="text-[11px] font-mono text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                                     <span>{c.courseCode}</span>
-                                    {c.isExcludedFromGpa && !c.isExempt && (
+                                    {excludedFromGpa && !c.isExempt && (
                                       <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
                                         Không tính GPA
                                       </span>
@@ -842,7 +860,7 @@ export function GradesPage({
                                   <span
                                     className={`inline-flex items-center justify-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
                                       c.letterGrade,
-                                      c.isExcludedFromGpa,
+                                      excludedFromGpa,
                                       c.inProgress,
                                     )}`}
                                   >
@@ -850,7 +868,8 @@ export function GradesPage({
                                   </span>
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
