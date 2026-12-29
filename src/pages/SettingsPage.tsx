@@ -988,7 +988,7 @@ export function SettingsPage({
                       value={lmsUrlInput}
                       onChange={(e) => setLmsUrlInput(e.target.value)}
                       placeholder="https://lms.ou.edu.vn/262/calendar/export_execute.php?userid=...&authtoken=..."
-                      className="ou-compact-input flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500"
+                      className="flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500"
                     />
                     <button
                       type="submit"
