@@ -1709,7 +1709,11 @@ export async function syncWithCloud(): Promise<SyncResult> {
       .from('sync_logs')
       .select('*')
       .eq('user_id', user.id)
-      .not('source', 'in', '(feedback,usage_ping,usage_signup_notified,usage_weekly_digest)')
+      .not(
+        'source',
+        'in',
+        '(feedback,usage_ping,usage_signup_notified,usage_signup_batch_push,usage_signup_pending,usage_weekly_digest)',
+      )
       .order('created_at', { ascending: false })
       .limit(20);
 

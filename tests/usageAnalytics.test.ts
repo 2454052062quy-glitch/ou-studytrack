@@ -24,6 +24,23 @@ interface UsageApiModule {
     title: string;
     body: string;
   };
+  evaluateSignupBatchDecision: (params: {
+    nowMs: number;
+    lastPushMs: number | null;
+    unnotifiedCount: number;
+    batchWindowMs?: number;
+  }) => {
+    shouldSend: boolean;
+    waitMsRemaining: number;
+  };
+  buildBatchedSignupPush: (params: {
+    newCount: number;
+    totalAccounts: number;
+    windowMinutes?: number;
+  }) => {
+    title: string;
+    body: string;
+  };
 }
 
 async function loadUsageApi(): Promise<UsageApiModule> {
@@ -176,5 +193,43 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     expect(shouldSendUsagePing('2026-12-29', true, false)).toBe(true);
     // Next day -> send fresh ping
     expect(shouldSendUsagePing('2026-12-30', false, false)).toBe(true);
+  });
+
+  it('batches signup Push notifications into at most 1 push per 10 minutes with aggregated count', async () => {
+    const { evaluateSignupBatchDecision, buildBatchedSignupPush } = await loadUsageApi();
+    const baseMs = Date.parse('2026-12-29T20:00:00+07:00');
+
+    // No previous push -> allowed
+    expect(
+      evaluateSignupBatchDecision({ nowMs: baseMs, lastPushMs: null, unnotifiedCount: 1 }),
+    ).toEqual({ shouldSend: true, waitMsRemaining: 0 });
+
+    // 4 minutes after last push -> throttled (0 push sent; waits remaining 6 mins)
+    const duringWindow = evaluateSignupBatchDecision({
+      nowMs: baseMs + 4 * 60_000,
+      lastPushMs: baseMs,
+      unnotifiedCount: 12,
+    });
+    expect(duringWindow.shouldSend).toBe(false);
+    expect(duringWindow.waitMsRemaining).toBe(6 * 60_000);
+
+    // Exactly 10 minutes after last push -> flushes all accumulated signups in 1 push!
+    const afterWindow = evaluateSignupBatchDecision({
+      nowMs: baseMs + 10 * 60_000,
+      lastPushMs: baseMs,
+      unnotifiedCount: 14,
+    });
+    expect(afterWindow.shouldSend).toBe(true);
+    expect(afterWindow.waitMsRemaining).toBe(0);
+
+    // Copy for batched multi-signup vs single signup
+    const batchCopy = buildBatchedSignupPush({ newCount: 14, totalAccounts: 32, windowMinutes: 10 });
+    expect(batchCopy.title).toContain('+14 thành viên mới');
+    expect(batchCopy.body).toContain('10 phút vừa qua có 14 sinh viên đăng ký mới');
+    expect(batchCopy.body).toContain('32 tài khoản');
+
+    const singleCopy = buildBatchedSignupPush({ newCount: 1, totalAccounts: 18, windowMinutes: 10 });
+    expect(singleCopy.title).toContain('1 thành viên mới');
+    expect(singleCopy.body).toContain('18 tài khoản');
   });
 });

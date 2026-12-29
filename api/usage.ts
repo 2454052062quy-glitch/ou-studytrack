@@ -11,7 +11,12 @@ import {
 
 const USAGE_PING_SOURCE = 'usage_ping';
 const USAGE_SIGNUP_NOTIFIED_SOURCE = 'usage_signup_notified';
+const USAGE_SIGNUP_BATCH_PUSH_SOURCE = 'usage_signup_batch_push';
+const USAGE_SIGNUP_PENDING_SOURCE = 'usage_signup_pending';
 const USAGE_WEEKLY_DIGEST_SOURCE = 'usage_weekly_digest';
+
+export const SIGNUP_BATCH_WINDOW_MS = 10 * 60_000; // Batch & rate-limit signup pushes to at most 1 per 10 minutes
+const SIGNUP_LOOKBACK_MS = 24 * 60 * 60_000; // Catch trailing signups within 24h so none are ever dropped
 
 type DeviceType = 'mobile' | 'desktop';
 type DeviceOs = 'ios' | 'android' | 'mac' | 'windows' | 'other';
@@ -292,6 +297,243 @@ export function buildWeeklyDigestPush(stats: OwnerUsageStats): {
   };
 }
 
+/**
+ * Pure decision helper for 10-minute batched signup notifications (prevents notification storms
+ * when many students sign up concurrently after a school-page post).
+ */
+export function evaluateSignupBatchDecision(params: {
+  nowMs: number;
+  lastPushMs: number | null;
+  unnotifiedCount: number;
+  batchWindowMs?: number;
+}): {
+  shouldSend: boolean;
+  waitMsRemaining: number;
+} {
+  const windowMs = params.batchWindowMs ?? SIGNUP_BATCH_WINDOW_MS;
+  if (params.unnotifiedCount <= 0) {
+    return { shouldSend: false, waitMsRemaining: 0 };
+  }
+  if (params.lastPushMs === null || !Number.isFinite(params.lastPushMs)) {
+    return { shouldSend: true, waitMsRemaining: 0 };
+  }
+  const elapsed = params.nowMs - params.lastPushMs;
+  if (elapsed >= windowMs) {
+    return { shouldSend: true, waitMsRemaining: 0 };
+  }
+  return {
+    shouldSend: false,
+    waitMsRemaining: Math.max(0, windowMs - elapsed),
+  };
+}
+
+export function buildBatchedSignupPush(params: {
+  newCount: number;
+  totalAccounts: number;
+  windowMinutes?: number;
+}): {
+  title: string;
+  body: string;
+} {
+  const mins = params.windowMinutes ?? 10;
+  if (params.newCount <= 1) {
+    return {
+      title: '🎉 OUMate có 1 thành viên mới đăng ký!',
+      body: `Tổng cộng hiện có ${params.totalAccounts} tài khoản trên OUMate. Chạm để xem thống kê người dùng.`,
+    };
+  }
+  return {
+    title: `🎉 OUMate có +${params.newCount} thành viên mới!`,
+    body: `Trong ${mins} phút vừa qua có ${params.newCount} sinh viên đăng ký mới (tổng hiện tại: ${params.totalAccounts} tài khoản). Chạm để xem thống kê.`,
+  };
+}
+
+/**
+ * Batches new-account signup Push notifications into at most 1 Push every 10 minutes:
+ * - During the 10-minute cooldown, records a lightweight pending marker & sends 0 Pushes.
+ * - Once >= 10 minutes have elapsed since the previous signup Push, atomically claims the
+ *   10-minute slot, marks all accumulated new accounts notified, and sends 1 summary Push.
+ */
+async function handleSignupBatchPush(
+  admin: SupabaseClient,
+  ownerId: string,
+  options: { fromSignupEvent: boolean },
+): Promise<{ sent: boolean; count: number; pending: boolean }> {
+  const nowMs = Date.now();
+
+  // For background ping/GET triggers, only run if there is an explicit pending signup marker
+  if (!options.fromSignupEvent) {
+    const { data: pendingRows } = await admin
+      .from('sync_logs')
+      .select('id')
+      .eq('user_id', ownerId)
+      .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
+      .limit(1);
+    if (!pendingRows || pendingRows.length === 0) {
+      return { sent: false, count: 0, pending: false };
+    }
+  }
+
+  // Check last signup push timestamp (checks BOTH new batch marker and legacy per-signup rows for seamless transition!)
+  const { data: lastPushRows } = await admin
+    .from('sync_logs')
+    .select('created_at')
+    .eq('user_id', ownerId)
+    .in('source', [USAGE_SIGNUP_BATCH_PUSH_SOURCE, USAGE_SIGNUP_NOTIFIED_SOURCE])
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  const lastPushIso = lastPushRows?.[0]?.created_at as string | undefined;
+  const lastPushMs = lastPushIso ? Date.parse(lastPushIso) : null;
+
+  const decision = evaluateSignupBatchDecision({
+    nowMs,
+    lastPushMs,
+    unnotifiedCount: 1, // Pre-check cooldown before listing users
+  });
+
+  if (!decision.shouldSend) {
+    // Still inside the 10-minute batching window -> ensure pending marker exists so trailing flush fires at T+10m
+    if (options.fromSignupEvent) {
+      const { data: existingPending } = await admin
+        .from('sync_logs')
+        .select('id')
+        .eq('user_id', ownerId)
+        .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
+        .limit(1);
+      if (!existingPending || existingPending.length === 0) {
+        await admin.from('sync_logs').insert({
+          user_id: ownerId,
+          source: USAGE_SIGNUP_PENDING_SOURCE,
+          status: 'ok',
+          summary: 'pending',
+          details: new Date(nowMs).toISOString(),
+        });
+      }
+    }
+    return { sent: false, count: 0, pending: true };
+  }
+
+  // Cooldown expired -> load recent accounts created in the last 24h & filter unnotified
+  const { data: usersData, error: listErr } = await admin.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000,
+  });
+  if (listErr) throw listErr;
+  const allUsers = (usersData?.users ?? []) as Array<{
+    id: string;
+    created_at?: string | null;
+  }>;
+
+  const recentUsers = allUsers.filter((u) => {
+    if (u.id === ownerId || !u.created_at) return false;
+    const createdMs = Date.parse(u.created_at);
+    return (
+      Number.isFinite(createdMs) &&
+      nowMs - createdMs >= 0 &&
+      nowMs - createdMs <= SIGNUP_LOOKBACK_MS
+    );
+  });
+
+  if (recentUsers.length === 0) {
+    await admin
+      .from('sync_logs')
+      .delete()
+      .eq('user_id', ownerId)
+      .eq('source', USAGE_SIGNUP_PENDING_SOURCE);
+    return { sent: false, count: 0, pending: false };
+  }
+
+  const { data: alreadyRows } = await admin
+    .from('sync_logs')
+    .select('summary')
+    .eq('user_id', ownerId)
+    .eq('source', USAGE_SIGNUP_NOTIFIED_SOURCE)
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  const alreadySet = new Set(
+    ((alreadyRows ?? []) as Array<{ summary: string }>).map((r) => r.summary),
+  );
+
+  const unnotified = recentUsers.filter((u) => !alreadySet.has(hashAnonId(u.id)));
+  if (unnotified.length === 0) {
+    await admin
+      .from('sync_logs')
+      .delete()
+      .eq('user_id', ownerId)
+      .eq('source', USAGE_SIGNUP_PENDING_SOURCE);
+    return { sent: false, count: 0, pending: false };
+  }
+
+  // Concurrency lock per 10-minute slot so burst concurrent requests never send duplicate pushes
+  const slotKey = `slot|${Math.floor(nowMs / SIGNUP_BATCH_WINDOW_MS)}`;
+  const { data: insertedLock, error: lockErr } = await admin
+    .from('sync_logs')
+    .insert({
+      user_id: ownerId,
+      source: USAGE_SIGNUP_BATCH_PUSH_SOURCE,
+      status: 'ok',
+      summary: slotKey,
+      details: `count=${unnotified.length}`,
+    })
+    .select('id')
+    .single();
+  if (lockErr) throw lockErr;
+
+  const { data: slotLocks } = await admin
+    .from('sync_logs')
+    .select('id')
+    .eq('user_id', ownerId)
+    .eq('source', USAGE_SIGNUP_BATCH_PUSH_SOURCE)
+    .eq('summary', slotKey)
+    .order('id', { ascending: true })
+    .limit(5);
+
+  const winnerId = slotLocks?.[0]?.id;
+  if (winnerId && insertedLock?.id && winnerId !== insertedLock.id) {
+    // Another concurrent invocation won this 10-minute slot -> clean our duplicate lock and exit
+    await admin.from('sync_logs').delete().eq('id', insertedLock.id);
+    return { sent: false, count: 0, pending: false };
+  }
+
+  // Mark all accumulated users notified & clear pending marker BEFORE sending Push
+  await Promise.all([
+    admin.from('sync_logs').insert(
+      unnotified.map((u) => ({
+        user_id: ownerId,
+        source: USAGE_SIGNUP_NOTIFIED_SOURCE,
+        status: 'ok',
+        summary: hashAnonId(u.id),
+        details: `signup|${toVnDateKey()}`,
+      })),
+    ),
+    admin
+      .from('sync_logs')
+      .delete()
+      .eq('user_id', ownerId)
+      .eq('source', USAGE_SIGNUP_PENDING_SOURCE),
+  ]);
+
+  const copy = buildBatchedSignupPush({
+    newCount: unnotified.length,
+    totalAccounts: allUsers.length,
+    windowMinutes: 10,
+  });
+
+  try {
+    await sendPushToUser(ownerId, {
+      title: copy.title,
+      body: copy.body,
+      url: '/?tab=settings&section=stats',
+      tag: `oumate-signup-batch-${slotKey}`,
+    });
+  } catch {
+    // Never interrupt signup or ping flow if Push delivery fails
+  }
+
+  return { sent: true, count: unnotified.length, pending: false };
+}
+
 async function computeLiveStats(
   admin: SupabaseClient,
   ownerId: string,
@@ -461,6 +703,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ ok: true, isAdmin: false, stats: null });
       }
 
+      // Also flush any due 10-minute batched signup push if pending
+      await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: false }).catch(() => {});
+
       const stats = await computeLiveStats(admin, ownerId);
       return res.status(200).json({ ok: true, isAdmin: true, stats });
     }
@@ -544,6 +789,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               })
               .eq('id', existingRows[0].id);
           }
+          // Trailing-edge flush: if >= 10 min passed since last batched signup push, flush accumulated signups now
+          await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: false }).catch(() => {});
           return res.status(200).json({ ok: true, recorded: false, dayKey });
         }
 
@@ -556,76 +803,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         if (insErr) throw insErr;
 
+        // Trailing-edge flush for any pending batched signups whose 10-minute window has matured
+        await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: false }).catch(() => {});
+
         return res.status(200).json({ ok: true, recorded: true, dayKey });
       }
 
-      // 3C. Verified instant Push notification to owner when a genuinely new account signs up!
+      // 3C. 10-minute batched Push notification to owner for new account signups (anti-spam!)
       if (event === 'signup') {
-        const { data: usersData, error: listErr } = await admin.auth.admin.listUsers({
-          page: 1,
-          perPage: 1000,
-        });
-        if (listErr) throw listErr;
-        const allUsers = (usersData?.users ?? []) as Array<{
-          id: string;
-          created_at?: string | null;
-        }>;
-
-        const nowMs = Date.now();
-        const TEN_MINUTES_MS = 10 * 60_000;
-        const recentUsers = allUsers.filter((u) => {
-          if (u.id === ownerId || !u.created_at) return false;
-          const createdMs = Date.parse(u.created_at);
-          return Number.isFinite(createdMs) && nowMs - createdMs >= 0 && nowMs - createdMs <= TEN_MINUTES_MS;
-        });
-
-        if (recentUsers.length === 0) {
-          return res.status(200).json({ ok: true });
-        }
-
-        const { data: alreadyRows } = await admin
-          .from('sync_logs')
-          .select('summary')
-          .eq('user_id', ownerId)
-          .eq('source', USAGE_SIGNUP_NOTIFIED_SOURCE)
-          .order('created_at', { ascending: false })
-          .limit(200);
-        const alreadySet = new Set(
-          ((alreadyRows ?? []) as Array<{ summary: string }>).map((r) => r.summary),
-        );
-
-        const unnotified = recentUsers.filter((u) => !alreadySet.has(hashAnonId(u.id)));
-        if (unnotified.length === 0) {
-          return res.status(200).json({ ok: true });
-        }
-
-        // Insert idempotency markers BEFORE sending Push so concurrent calls never duplicate
-        await admin.from('sync_logs').insert(
-          unnotified.map((u) => ({
-            user_id: ownerId,
-            source: USAGE_SIGNUP_NOTIFIED_SOURCE,
-            status: 'ok',
-            summary: hashAnonId(u.id),
-            details: `signup|${toVnDateKey()}`,
-          })),
-        );
-
-        const totalAccounts = allUsers.length;
-        const countNew = unnotified.length;
-        try {
-          await sendPushToUser(ownerId, {
-            title:
-              countNew > 1
-                ? `🎉 OUMate có ${countNew} thành viên mới đăng ký!`
-                : '🎉 OUMate có thành viên mới đăng ký!',
-            body: `Tổng cộng hiện có ${totalAccounts} tài khoản trên OUMate. Chạm để xem thống kê người dùng trong Cài đặt.`,
-            url: '/?tab=settings&section=stats',
-            tag: `oumate-new-signup-${hashAnonId(unnotified[0].id)}`,
-          });
-        } catch {
-          // Never break user signup flow if Push delivery fails
-        }
-
+        await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: true });
         return res.status(200).json({ ok: true });
       }
 

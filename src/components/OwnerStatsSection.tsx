@@ -261,7 +261,7 @@ export function OwnerStatsSection({
               Thông báo tự động dành riêng cho bạn
             </div>
             <p className="text-slate-400">
-              • <strong>Tức thì:</strong> Tự bắn Push về máy bạn mỗi khi có tài khoản mới đăng ký.<br />
+              • <strong>Gom đăng ký mỗi 10 phút:</strong> Tự gộp các lượt đăng ký mới thành 1 thông báo Push duy nhất mỗi 10 phút (chống báo liên tục khi đông sinh viên vào cùng lúc).<br />
               • <strong>Tổng kết tuần:</strong> Tự gửi 1 bản tin Push vào <strong>20:00 tối Chủ Nhật</strong> hằng tuần (chỉ đếm số liệu ẩn danh, không đọc dữ liệu riêng tư của sinh viên).
             </p>
           </div>
