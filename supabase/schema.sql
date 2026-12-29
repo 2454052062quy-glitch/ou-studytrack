@@ -42,7 +42,7 @@ create table if not exists public.class_sessions (
   course_code text not null,
   course_name text not null,
   group_code text default '',
-  credits integer not null default 0,
+  credits numeric(4,1) not null default 0,
   class_name text default '',
   day_of_week integer not null check (day_of_week >= 2 and day_of_week <= 8),
   start_period integer not null,
@@ -59,6 +59,10 @@ create table if not exists public.class_sessions (
   updated_at timestamptz not null default now(),
   deleted_at timestamptz
 );
+
+-- Upgrade existing class_sessions.credits column cleanly to support 1.5-credit GDTC courses
+alter table public.class_sessions
+  alter column credits type numeric(4,1) using credits::numeric(4,1);
 
 create index if not exists idx_class_sessions_user_date
   on public.class_sessions (user_id, date)

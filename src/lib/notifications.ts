@@ -5,6 +5,10 @@ import { buildEveningReport } from './eveningReport';
 import { formatExamCountdown, type ExamRecord } from './ouExamParser';
 import { evaluateLmsLinkHealth } from './lmsLinkHealth';
 import type { SeasonalThemeSpec } from './seasonalTheme';
+import {
+  buildFeedbackResolvedNoticeCopy,
+  type ResolvedFeedbackNotice,
+} from './feedbackClient';
 import { formatCountdown } from './reminderLogic';
 import { formatTaskContextLabel, isPersonalTask } from './taskCategory';
 import {
@@ -69,6 +73,7 @@ export function buildInAppNotifications(params: {
   exams?: ExamRecord[];
   weather: CampusWeatherInsight | null;
   seasonalTheme?: SeasonalThemeSpec | null;
+  resolvedFeedbacks?: ResolvedFeedbackNotice[];
   lmsIcsUrl?: string;
   lmsUrlUpdatedAt?: string;
   semesterKey?: string;
@@ -80,6 +85,7 @@ export function buildInAppNotifications(params: {
     exams = [],
     weather,
     seasonalTheme,
+    resolvedFeedbacks = [],
     lmsIcsUrl,
     lmsUrlUpdatedAt,
     semesterKey,
@@ -88,6 +94,25 @@ export function buildInAppNotifications(params: {
   const nowMs = now.getTime();
   const todayKey = toLocalDateKey(now);
   const items: InAppNotificationItem[] = [];
+
+  // -1. Thank-you notice when Admin resolved a feedback/bug submitted by this user (last 30 days)
+  const thirtyDaysMs = 30 * 24 * 60 * 60_000;
+  for (const fb of resolvedFeedbacks) {
+    const resMs = Date.parse(fb.resolvedAt);
+    if (!Number.isNaN(resMs) && nowMs - resMs > thirtyDaysMs) continue;
+    const copy = buildFeedbackResolvedNoticeCopy(fb);
+    items.push({
+      id: `feedback-resolved-${fb.id}`,
+      category: 'briefing',
+      severity: 'info',
+      title: copy.title,
+      body: copy.body,
+      badge: 'Phản hồi từ Admin',
+      actionTab: 'dashboard',
+      actionLabel: 'Tuyệt vời!',
+      sortWeight: 3,
+    });
+  }
 
   // 0. Proactive LMS .ics link expiry / semester mismatch alert
   if (lmsIcsUrl?.trim()) {

@@ -83,6 +83,13 @@ import {
 } from './lib/profileIsolation';
 import { sendDailyUsagePing } from './lib/usageClient';
 import {
+  buildFeedbackResolvedNoticeCopy,
+  fetchMyResolvedFeedbacks,
+  loadSeenResolvedFeedbackIds,
+  markResolvedFeedbacksSeen,
+  type ResolvedFeedbackNotice,
+} from './lib/feedbackClient';
+import {
   loadAttendanceMap,
   loadCourseNotes,
   loadExtrasSyncMeta,
@@ -228,6 +235,7 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [user, setUser] = useState<User | null>(null);
+  const [resolvedFeedbacks, setResolvedFeedbacks] = useState<ResolvedFeedbackNotice[]>([]);
   const [authReady, setAuthReady] = useState(false);
   const [cachedAuthHint] = useState<boolean>(() => hasCachedSupabaseSession());
 
@@ -755,6 +763,29 @@ export function App() {
     setSplashAutoOpen(false);
   }, [splashPreviewTheme, seasonalTheme]);
 
+  // Check if any feedback/bug reported by this user was marked Resolved by Admin -> show warm thank-you notice!
+  useEffect(() => {
+    if (!authReady || !isOnline) return;
+    let cancelled = false;
+    void fetchMyResolvedFeedbacks().then((list) => {
+      if (cancelled) return;
+      setResolvedFeedbacks(list);
+      const seen = loadSeenResolvedFeedbackIds();
+      const fresh = list.filter((fb) => !seen.has(fb.id));
+      if (fresh.length > 0) {
+        const copy = buildFeedbackResolvedNoticeCopy(fresh[0]);
+        markResolvedFeedbacksSeen(fresh.map((f) => f.id));
+        showToast(`${copy.title} ${copy.body}`, {
+          label: 'Xem thông báo',
+          onAction: () => setNotifOpen(true),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, isOnline, user?.id, showToast]);
+
   const inAppNotifications = useMemo(
     () =>
       buildInAppNotifications({
@@ -763,6 +794,7 @@ export function App() {
         exams,
         weather: weatherInsight,
         seasonalTheme,
+        resolvedFeedbacks,
         lmsIcsUrl: settings.lmsIcsUrl,
         lmsUrlUpdatedAt,
         semesterKey: samplePreview?.semesterKey || settings.semesterKey,
@@ -774,6 +806,7 @@ export function App() {
       exams,
       weatherInsight,
       seasonalTheme,
+      resolvedFeedbacks,
       settings.lmsIcsUrl,
       lmsUrlUpdatedAt,
       samplePreview?.semesterKey,

@@ -18,15 +18,19 @@ const CATEGORY_LABEL: Record<FeedbackCategory, string> = {
   other: 'Góp ý',
 };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface StoredFeedbackDetails {
   category: FeedbackCategory;
   message: string;
   senderName: string;
   senderEmail: string;
+  senderUserId?: string;
   device: string;
   appPath: string;
   resolved: boolean;
   resolvedAt?: string | null;
+  notifiedAt?: string | null;
 }
 
 function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDetails {
@@ -41,10 +45,12 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
         message: typeof p.message === 'string' && p.message.trim() ? p.message.trim() : fallbackSummary,
         senderName: typeof p.senderName === 'string' ? p.senderName.trim() : '',
         senderEmail: typeof p.senderEmail === 'string' ? p.senderEmail.trim() : '',
+        senderUserId: typeof p.senderUserId === 'string' ? p.senderUserId.trim() : '',
         device: typeof p.device === 'string' ? p.device.trim() : '',
         appPath: typeof p.appPath === 'string' ? p.appPath.trim() : '',
         resolved: Boolean(p.resolved),
         resolvedAt: typeof p.resolvedAt === 'string' ? p.resolvedAt : null,
+        notifiedAt: typeof p.notifiedAt === 'string' ? p.notifiedAt : null,
       };
     } catch {
       // Fall through to plain fallback
@@ -55,17 +61,60 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
     message: typeof raw === 'string' && raw.trim() ? raw.trim() : fallbackSummary,
     senderName: '',
     senderEmail: '',
+    senderUserId: '',
     device: '',
     appPath: '',
     resolved: false,
     resolvedAt: null,
+    notifiedAt: null,
+  };
+}
+
+async function resolveUserIdByEmail(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  email: string,
+): Promise<string | null> {
+  const target = email.trim().toLowerCase();
+  if (!target) return null;
+  try {
+    for (let page = 1; page <= 5; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+      if (error || !data?.users?.length) break;
+      const found = data.users.find((u) => (u.email || '').trim().toLowerCase() === target);
+      if (found?.id) return found.id;
+      if (data.users.length < 200) break;
+    }
+  } catch {
+    // Best-effort lookup
+  }
+  return null;
+}
+
+function buildResolvedFeedbackPushPayload(
+  category: FeedbackCategory,
+  feedbackId: string,
+): { title: string; body: string; url: string; tag: string } {
+  if (category === 'bug') {
+    return {
+      title: '🎉 Admin đã sửa lỗi bạn báo!',
+      body: 'Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé! Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙',
+      url: '/?tab=dashboard',
+      tag: `ou-feedback-resolved-${feedbackId}`,
+    };
+  }
+  return {
+    title: '🎉 Góp ý của bạn đã được cập nhật!',
+    body: 'Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé! Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙',
+    url: '/?tab=dashboard',
+    tag: `ou-feedback-resolved-${feedbackId}`,
   };
 }
 
 /**
  * Zero-migration User Feedback endpoint backed by `public.sync_logs` (`source = 'feedback'`):
  * - POST: Any user (guest or signed-in) submits feedback + triggers instant Web Push to the owner.
- * - GET / PATCH / DELETE: Strictly owner-only admin inbox management.
+ * - GET ?mine=1: Returns strictly the caller's own resolved feedback thank-you notices (zero PII).
+ * - GET / PATCH / DELETE: Strictly owner-only admin inbox management (+ thanks notification on resolve).
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (applyApiCors(req, res)) return;
@@ -126,19 +175,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      // Optionally attach verified email if caller is signed in
+      // Optionally attach verified email & userId if caller is signed in
       const caller = await verifyUserJwt(req).catch(() => null);
       const senderEmail = caller?.email ? caller.email.trim() : '';
+      const senderUserId = caller?.id ? caller.id.trim() : '';
 
       const detailsObj: StoredFeedbackDetails = {
         category,
         message,
         senderName,
         senderEmail,
+        senderUserId,
         device,
         appPath,
         resolved: false,
         resolvedAt: null,
+        notifiedAt: null,
       };
 
       const preview = message.replace(/\s+/g, ' ').slice(0, 90);
@@ -177,6 +229,74 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         id: inserted?.id ?? null,
         message: 'Cảm ơn bạn! Góp ý đã được gửi tới Nhan Pham.',
       });
+    }
+
+    // ------------------------------------------------------------------------
+    // GET /api/feedback?mine=1 — Sender's own resolved feedback thank-you notices
+    // Strictly scoped to caller's own account OR caller's own unguessable local UUIDs.
+    // Returns ZERO PII (no emails, no names, no other users' feedback).
+    // ------------------------------------------------------------------------
+    if (req.method === 'GET' && String(req.query?.mine ?? '') === '1') {
+      const caller = await verifyUserJwt(req).catch(() => null);
+      const rawIds = typeof req.query?.ids === 'string' ? req.query.ids : '';
+      const validIds = Array.from(
+        new Set(
+          rawIds
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => UUID_RE.test(s)),
+        ),
+      ).slice(0, 25);
+
+      if (!caller && validIds.length === 0) {
+        return res.status(200).json({ ok: true, resolvedFeedbacks: [] });
+      }
+
+      const { data: rows, error: listErr } = await admin
+        .from('sync_logs')
+        .select('id, summary, details, created_at')
+        .eq('user_id', ownerId)
+        .eq('source', 'feedback')
+        .order('created_at', { ascending: false })
+        .limit(120);
+
+      if (listErr) throw listErr;
+
+      const callerEmailLower = (caller?.email ?? '').trim().toLowerCase();
+      const idSet = new Set(validIds);
+      const resolvedFeedbacks: {
+        id: string;
+        category: FeedbackCategory;
+        resolvedAt: string;
+        snippet: string;
+      }[] = [];
+
+      for (const row of rows ?? []) {
+        const rowId = String(row.id);
+        const d = parseDetails(row.details, String(row.summary ?? ''));
+        if (!d.resolved) continue;
+
+        const matchesUser =
+          Boolean(caller?.id && d.senderUserId && d.senderUserId === caller.id) ||
+          Boolean(
+            callerEmailLower &&
+              d.senderEmail &&
+              d.senderEmail.trim().toLowerCase() === callerEmailLower,
+          );
+        const matchesLocalId = idSet.has(rowId);
+
+        if (!matchesUser && !matchesLocalId) continue;
+
+        const cleanMsg = d.message.replace(/\s+/g, ' ').trim();
+        resolvedFeedbacks.push({
+          id: rowId,
+          category: d.category,
+          resolvedAt: d.resolvedAt || String(row.created_at),
+          snippet: cleanMsg.slice(0, 75) + (cleanMsg.length > 75 ? '…' : ''),
+        });
+      }
+
+      return res.status(200).json({ ok: true, resolvedFeedbacks });
     }
 
     // ------------------------------------------------------------------------
@@ -253,10 +373,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const current = parseDetails(existing.details, String(existing.summary ?? ''));
       const nextResolved = Boolean(body.resolved);
+      const nowIso = new Date().toISOString();
+
+      let targetUserId = current.senderUserId || '';
+      if (nextResolved && !targetUserId && current.senderEmail) {
+        targetUserId = (await resolveUserIdByEmail(admin, current.senderEmail)) || '';
+      }
+
+      const shouldSendPush = nextResolved && !current.notifiedAt && Boolean(targetUserId);
+      let notifiedPush = 0;
+
+      if (shouldSendPush) {
+        try {
+          const pushRes = await sendPushToUser(
+            targetUserId,
+            buildResolvedFeedbackPushPayload(current.category, id),
+          );
+          notifiedPush = pushRes.sent;
+        } catch {
+          // Non-blocking: user will still see the in-app thank-you notification!
+        }
+      }
+
       const updatedDetails: StoredFeedbackDetails = {
         ...current,
+        senderUserId: targetUserId || current.senderUserId || '',
         resolved: nextResolved,
-        resolvedAt: nextResolved ? new Date().toISOString() : null,
+        resolvedAt: nextResolved ? nowIso : null,
+        notifiedAt: nextResolved ? (current.notifiedAt || nowIso) : current.notifiedAt,
       };
 
       const { error: updErr } = await admin
@@ -268,7 +412,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (updErr) throw updErr;
 
-      return res.status(200).json({ ok: true, id, resolved: nextResolved });
+      return res.status(200).json({
+        ok: true,
+        id,
+        resolved: nextResolved,
+        notifiedPush,
+        hasUserTarget: Boolean(targetUserId),
+      });
     }
 
     if (req.method === 'DELETE') {

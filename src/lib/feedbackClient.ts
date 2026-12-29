@@ -15,6 +15,82 @@ export interface FeedbackItem {
   createdAt: string;
 }
 
+export interface ResolvedFeedbackNotice {
+  id: string;
+  category: FeedbackCategory;
+  resolvedAt: string;
+  snippet: string;
+}
+
+const MY_FEEDBACK_IDS_KEY = 'ou-track-my-feedback-ids-v1';
+const SEEN_RESOLVED_FEEDBACK_IDS_KEY = 'ou-track-seen-resolved-fb-v1';
+
+export function loadMySubmittedFeedbackIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(MY_FEEDBACK_IDS_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(String).filter(Boolean).slice(-25) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberSubmittedFeedbackId(id: string): void {
+  if (typeof window === 'undefined' || !id.trim()) return;
+  try {
+    const prev = loadMySubmittedFeedbackIds();
+    const next = Array.from(new Set([...prev, id.trim()])).slice(-25);
+    window.localStorage.setItem(MY_FEEDBACK_IDS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadSeenResolvedFeedbackIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(SEEN_RESOLVED_FEEDBACK_IDS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function markResolvedFeedbacksSeen(ids: string[]): void {
+  if (typeof window === 'undefined' || ids.length === 0) return;
+  try {
+    const prev = loadSeenResolvedFeedbackIds();
+    for (const id of ids) prev.add(id);
+    window.localStorage.setItem(
+      SEEN_RESOLVED_FEEDBACK_IDS_KEY,
+      JSON.stringify(Array.from(prev).slice(-60)),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function buildFeedbackResolvedNoticeCopy(notice: ResolvedFeedbackNotice): {
+  title: string;
+  body: string;
+} {
+  const quote = notice.snippet ? ` ("${notice.snippet}")` : '';
+  if (notice.category === 'bug') {
+    return {
+      title: '🎉 Admin đã sửa lỗi bạn báo!',
+      body: `Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé${quote}. Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙`,
+    };
+  }
+  return {
+    title: '🎉 Góp ý của bạn đã được cập nhật!',
+    body: `Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé${quote}. Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙`,
+  };
+}
+
 export const FEEDBACK_CATEGORY_META: Record<
   FeedbackCategory,
   { label: string; shortLabel: string; badgeCls: string }
@@ -129,7 +205,7 @@ export async function submitUserFeedback(input: {
     });
 
     const raw = await res.text();
-    let data: { ok?: boolean; message?: string; error?: string } = {};
+    let data: { ok?: boolean; id?: string | null; message?: string; error?: string } = {};
     try {
       data = raw ? (JSON.parse(raw) as typeof data) : {};
     } catch {
@@ -144,6 +220,10 @@ export async function submitUserFeedback(input: {
         ok: false,
         message: data.error || data.message || `Không gửi được góp ý (HTTP ${res.status}).`,
       };
+    }
+
+    if (typeof data.id === 'string' && data.id.trim()) {
+      rememberSubmittedFeedbackId(data.id);
     }
 
     return {
@@ -210,10 +290,42 @@ export async function fetchAdminFeedback(): Promise<{
   }
 }
 
+export async function fetchMyResolvedFeedbacks(): Promise<ResolvedFeedbackNotice[]> {
+  try {
+    const token = await getAccessToken();
+    const localIds = loadMySubmittedFeedbackIds();
+    if (!token && localIds.length === 0) return [];
+
+    const qs = new URLSearchParams({ mine: '1' });
+    if (localIds.length > 0) qs.set('ids', localIds.join(','));
+
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`/api/feedback?${qs.toString()}`, {
+      method: 'GET',
+      headers,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      resolvedFeedbacks?: ResolvedFeedbackNotice[];
+    };
+    return Array.isArray(data.resolvedFeedbacks) ? data.resolvedFeedbacks : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function setAdminFeedbackResolved(
   id: string,
   resolved: boolean,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  notifiedPush?: number;
+  hasUserTarget?: boolean;
+  error?: string;
+}> {
   try {
     const token = await getAccessToken();
     if (!token) return { ok: false, error: 'Chưa đăng nhập.' };
@@ -235,8 +347,18 @@ export async function setAdminFeedbackResolved(
         res = await doPatch(freshToken);
       }
     }
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-    return { ok: Boolean(res.ok && data.ok), error: data.error };
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      notifiedPush?: number;
+      hasUserTarget?: boolean;
+      error?: string;
+    };
+    return {
+      ok: Boolean(res.ok && data.ok),
+      notifiedPush: typeof data.notifiedPush === 'number' ? data.notifiedPush : 0,
+      hasUserTarget: Boolean(data.hasUserTarget),
+      error: data.error,
+    };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Lỗi mạng.' };
   }

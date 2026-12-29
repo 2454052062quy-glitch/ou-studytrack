@@ -58,6 +58,7 @@ export function FeedbackSection({
   const [adminItems, setAdminItems] = useState<FeedbackItem[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
   const [adminFilter, setAdminFilter] = useState<'open' | 'all' | 'resolved'>('open');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
@@ -116,6 +117,7 @@ export function FeedbackSection({
 
   const handleToggleResolved = async (item: FeedbackItem) => {
     setBusyItemId(item.id);
+    setAdminNotice(null);
     try {
       const nextResolved = !item.resolved;
       const res = await setAdminFeedbackResolved(item.id, nextResolved);
@@ -131,6 +133,13 @@ export function FeedbackSection({
               : it,
           ),
         );
+        if (nextResolved) {
+          setAdminNotice(
+            (res.notifiedPush ?? 0) > 0
+              ? `Đã đánh dấu sửa & gửi thông báo cảm ơn (Push tới ${res.notifiedPush} thiết bị + thông báo trong app) cho người gửi!`
+              : 'Đã đánh dấu sửa — người gửi sẽ nhận được thông báo cảm ơn ngay khi mở lại OUMate!',
+          );
+        }
       }
     } finally {
       setBusyItemId(null);
@@ -307,6 +316,13 @@ export function FeedbackSection({
                   Làm mới
                 </button>
               </div>
+
+              {adminNotice && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-[11.5px] text-emerald-200 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{adminNotice}</span>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 sm:inline-flex items-center gap-1.5">
                 {(

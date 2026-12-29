@@ -75,6 +75,9 @@ export function NotificationCenterModal({
   });
 
   const renderCategoryIcon = (item: InAppNotificationItem) => {
+    if (item.id.startsWith('feedback-resolved-')) {
+      return <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />;
+    }
     if (item.id.startsWith('post-exam-')) {
       return <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />;
     }

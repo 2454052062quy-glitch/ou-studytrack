@@ -352,12 +352,12 @@ function toRemoteTask(task: TaskItem, userId: string): RemoteTaskRow {
     course_code: task.courseCode ?? null,
     source: task.source,
     status: task.status,
-    progress: task.progress,
+    progress: Math.max(0, Math.min(100, Math.round(Number(task.progress) || 0))),
     priority: task.priority,
     due_at: task.dueAt,
     source_url: task.sourceUrl ?? null,
-    reminder_offsets: task.reminderOffsets,
-    sent_reminders: task.sentReminders,
+    reminder_offsets: (task.reminderOffsets ?? []).map((n) => Math.round(Number(n) || 0)),
+    sent_reminders: (task.sentReminders ?? []).map((n) => Math.round(Number(n) || 0)),
     google_event_id: task.googleEventId ?? null,
     updated_at: task.updatedAt,
     deleted_at: task.deletedAt ?? null,
@@ -414,13 +414,14 @@ function toRemoteSession(session: ClassSession, userId: string): RemoteSessionRo
 }
 
 function fromRemoteSession(row: RemoteSessionRow): ClassSession {
+  const parsedCredits = Number(row.credits ?? 0);
   return {
     id: row.id,
     semesterKey: row.semester_key,
     courseCode: row.course_code,
     courseName: row.course_name,
     groupCode: row.group_code ?? '',
-    credits: row.credits ?? 0,
+    credits: Number.isFinite(parsedCredits) ? parsedCredits : 0,
     className: row.class_name ?? '',
     dayOfWeek: row.day_of_week,
     startPeriod: row.start_period,
@@ -1095,9 +1096,25 @@ export async function syncWithCloud(): Promise<SyncResult> {
 
       if (preserved.length > 0) {
         const payload = preserved.map((s) => toRemoteSession(s, user.id));
-        const { error } = await supabase
+        let { error } = await supabase
           .from('class_sessions')
           .upsert(payload, { onConflict: 'id' });
+        // Graceful fallback for older Supabase DBs where class_sessions.credits is still `integer`
+        // (OU GDTC courses like PEDU0201 have 1.5 credits -> Postgres 22P02 invalid input syntax for type integer)
+        if (
+          error &&
+          (error.code === '22P02' ||
+            /invalid input syntax for type integer/i.test(error.message || ''))
+        ) {
+          const integerSafePayload = payload.map((row) => ({
+            ...row,
+            credits: Math.round(Number(row.credits) || 0),
+          }));
+          const retry = await supabase
+            .from('class_sessions')
+            .upsert(integerSafePayload, { onConflict: 'id' });
+          error = retry.error;
+        }
         if (error) throw error;
         pushedSessions = preserved.length;
         if (rekeyedSessOldIds.length > 0) {
