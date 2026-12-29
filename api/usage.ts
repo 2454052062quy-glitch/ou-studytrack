@@ -580,7 +580,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
 
         if (recentUsers.length === 0) {
-          return res.status(200).json({ ok: true, notified: 0 });
+          return res.status(200).json({ ok: true });
         }
 
         const { data: alreadyRows } = await admin
@@ -596,7 +596,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         const unnotified = recentUsers.filter((u) => !alreadySet.has(hashAnonId(u.id)));
         if (unnotified.length === 0) {
-          return res.status(200).json({ ok: true, notified: 0 });
+          return res.status(200).json({ ok: true });
         }
 
         // Insert idempotency markers BEFORE sending Push so concurrent calls never duplicate
@@ -626,7 +626,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           // Never break user signup flow if Push delivery fails
         }
 
-        return res.status(200).json({ ok: true, notified: countNew, totalAccounts });
+        return res.status(200).json({ ok: true });
       }
 
       return res.status(400).json({ ok: false, error: 'Unsupported event type.' });
