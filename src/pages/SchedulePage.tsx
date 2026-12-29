@@ -1577,6 +1577,14 @@ export function SchedulePage({
                       {daySessions.map((s) => {
                         const marker = sessionMarkers[s.id];
                         const markerMeta = marker ? SESSION_MARKER_META[marker.kind] : null;
+                        const courseIdx = courseColorMap.get(s.courseCode) ?? 0;
+                        const isLab = /\.?PM[A-Z0-9]*/i.test(s.room);
+                        const cardAccentHex = resolveCustomSlotHex(safePalette, {
+                          isOnline: s.isOnline,
+                          isLab,
+                          courseIndex: courseIdx,
+                          courseCode: s.courseCode,
+                        });
                         return (
                         <div
                           key={s.id}
@@ -1589,7 +1597,12 @@ export function SchedulePage({
                                       ? undefined
                                       : `${markerMeta.bgHex}22`,
                                 }
-                              : undefined
+                              : cardAccentHex
+                                ? {
+                                    borderLeftWidth: '4px',
+                                    borderLeftColor: cardAccentHex,
+                                  }
+                                : undefined
                           }
                           className={`p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2 ${
                             marker?.kind === 'cancelled' ? 'opacity-65 border-dashed' : ''

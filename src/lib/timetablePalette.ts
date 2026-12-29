@@ -13,10 +13,19 @@ export interface TimetablePalettePreset {
 
 export const TIMETABLE_PALETTE_PRESETS: TimetablePalettePreset[] = [
   {
+    id: 'default',
+    name: 'Mặc định OUMate',
+    subtitle: 'Đa sắc dịu mắt, tự đổi theo chế độ Sáng/Tối',
+    mode: 'default',
+    courses: ['#1B3B5A', '#184A45', '#36305E', '#2A4732', '#543B1B', '#522B42'],
+    lab: '#132538',
+    online: '#163A42',
+  },
+  {
     id: 'minimal',
     name: 'Minimal Workspace',
-    subtitle: 'Tự động đảo Sáng/Tối mặc định',
-    mode: 'default',
+    subtitle: 'Đơn sắc xám chì tối giản chuẩn monochrome',
+    mode: 'custom',
     courses: ['#262E36', '#4A4E52', '#6C6D74', '#9DA3A7', '#B3B7BA', '#D3D1CE'],
     lab: '#090F15',
     online: '#E8E9EA',
@@ -70,7 +79,7 @@ export const TIMETABLE_PALETTE_PRESETS: TimetablePalettePreset[] = [
 
 export const DEFAULT_TIMETABLE_PALETTE: TimetablePalette = {
   mode: 'default',
-  presetId: 'minimal',
+  presetId: 'default',
   courses: [...TIMETABLE_PALETTE_PRESETS[0].courses],
   lab: TIMETABLE_PALETTE_PRESETS[0].lab,
   online: TIMETABLE_PALETTE_PRESETS[0].online,
@@ -92,34 +101,89 @@ export function normalizeHexColor(raw: string): string | null {
   return null;
 }
 
-/**
- * Extracts hex color codes from free-form text, CSS snippets, comma/space lists,
- * or Coolors URLs (e.g. "https://coolors.co/264653-2a9d8f-e9c46a-f4a261-e76f51").
- */
-export function parseHexPaletteString(raw: string): string[] {
-  const text = String(raw ?? '').trim();
-  if (!text) return [];
+export interface ParsedHexPaletteDetail {
+  colors: string[];
+  invalidTokens: string[];
+  source: 'empty' | 'coolors' | 'colorhunt' | 'list';
+}
 
-  // Match Coolors.co palette URL path segments first
-  const coolorsMatch = text.match(/coolors\.co\/(?:palette\/)?([0-9a-fA-F]{6}(?:-[0-9a-fA-F]{6})+)/i);
-  if (coolorsMatch) {
-    return coolorsMatch[1]
-      .split('-')
-      .map((h) => `#${h.toUpperCase()}`);
+/**
+ * Strictly parses hex color lists, Coolors.co URLs, or ColorHunt.co URLs and reports
+ * BOTH valid normalized `#RRGGBB` colors AND any invalid tokens so bad input is never silently ignored.
+ */
+export function parseHexPaletteDetailed(raw: string): ParsedHexPaletteDetail {
+  const text = String(raw ?? '').trim();
+  if (!text) return { colors: [], invalidTokens: [], source: 'empty' };
+
+  // 1. Coolors.co palette URL (e.g. https://coolors.co/264653-2a9d8f-e9c46a-f4a261-e76f51)
+  const coolorsUrlMatch = text.match(
+    /coolors\.co\/(?:palette\/)?([^?\s#/]+)/i,
+  );
+  if (coolorsUrlMatch) {
+    const rawSegs = coolorsUrlMatch[1].split('-').filter(Boolean);
+    const colors: string[] = [];
+    const invalidTokens: string[] = [];
+    for (const seg of rawSegs) {
+      if (/^[0-9a-fA-F]{6}$/.test(seg)) {
+        const hex = `#${seg.toUpperCase()}`;
+        if (!colors.includes(hex)) colors.push(hex);
+      } else {
+        invalidTokens.push(seg);
+      }
+    }
+    return { colors, invalidTokens, source: 'coolors' };
   }
 
-  // Match explicit #RRGGBB / #RGB or standalone 6-hex tokens
-  const found: string[] = [];
-  const regex = /#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|\b([0-9a-fA-F]{6})\b/g;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    const token = match[1] ?? match[2];
-    const norm = normalizeHexColor(token);
-    if (norm && !found.includes(norm)) {
-      found.push(norm);
+  // 2. ColorHunt.co palette URL (e.g. https://colorhunt.co/palette/222831393e4600adb5eeeeee)
+  const colorHuntMatch = text.match(/colorhunt\.co\/palette\/([^?\s#/]+)/i);
+  if (colorHuntMatch) {
+    const slug = colorHuntMatch[1];
+    if (/^[0-9a-fA-F]{6,}$/.test(slug) && slug.length % 6 === 0) {
+      const colors: string[] = [];
+      for (let i = 0; i < slug.length; i += 6) {
+        const hex = `#${slug.slice(i, i + 6).toUpperCase()}`;
+        if (!colors.includes(hex)) colors.push(hex);
+      }
+      return { colors, invalidTokens: [], source: 'colorhunt' };
+    }
+    return { colors: [], invalidTokens: [slug], source: 'colorhunt' };
+  }
+
+  // 3. Manual list: split on whitespace / commas / semicolons / pipes / slashes,
+  //    and separate back-to-back hashes like "#385240#52735B" -> "#385240 #52735B"
+  const separated = text
+    .replace(/([0-9a-zA-Z])#/g, '$1 #')
+    .replace(/[\[\]"'()]/g, ' ');
+  const tokens = separated
+    .split(/[\s,;|/]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const colors: string[] = [];
+  const invalidTokens: string[] = [];
+
+  for (const tok of tokens) {
+    // Allow #RGB, #RRGGBB, or bare 6-char RRGGBB (require # for 3-char so words like "bad"/"add" fail!)
+    const isExplicitHex = /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.test(tok);
+    const isBareSixHex = /^[0-9a-fA-F]{6}$/.test(tok);
+    if (isExplicitHex || isBareSixHex) {
+      const norm = normalizeHexColor(tok);
+      if (norm && !colors.includes(norm)) {
+        colors.push(norm);
+      }
+    } else {
+      invalidTokens.push(tok);
     }
   }
-  return found;
+
+  return { colors, invalidTokens, source: 'list' };
+}
+
+/**
+ * Extracts valid hex color codes from text, comma/space lists, Coolors or ColorHunt URLs.
+ */
+export function parseHexPaletteString(raw: string): string[] {
+  return parseHexPaletteDetailed(raw).colors;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -197,9 +261,16 @@ export function sanitizeTimetablePalette(
       if (code.trim() && norm) perCourse[code.trim()] = norm;
     }
   }
+  const safeMode = raw.mode === 'custom' ? 'custom' : 'default';
+  const normalizedPresetId =
+    safeMode === 'default'
+      ? 'default'
+      : typeof raw.presetId === 'string' && raw.presetId
+        ? raw.presetId
+        : 'custom';
   return {
-    mode: raw.mode === 'custom' ? 'custom' : 'default',
-    presetId: typeof raw.presetId === 'string' ? raw.presetId : undefined,
+    mode: safeMode,
+    presetId: normalizedPresetId,
     courses,
     lab: normalizeHexColor(raw.lab ?? '') ?? fallback.lab,
     online: normalizeHexColor(raw.online ?? '') ?? fallback.online,
