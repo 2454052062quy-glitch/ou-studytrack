@@ -243,45 +243,68 @@ export function SettingsPage({
   const [guideOpen, setGuideOpen] = useState(false);
   const feedbackSectionRef = useRef<HTMLElement | null>(null);
   const statsSectionRef = useRef<HTMLElement | null>(null);
-  const [openSections, setOpenSections] = useState<
-    Record<'cloud' | 'notifications' | 'campus' | 'app_backup' | 'stats' | 'feedback' | 'logs', boolean>
-  >({
-    cloud: true,
-    notifications: true,
-    campus: false,
-    app_backup: false,
-    stats: initialSection === 'stats',
-    feedback: initialSection === 'feedback',
-    logs: false,
+  type SettingsAccordionKey =
+    | 'cloud'
+    | 'notifications'
+    | 'campus'
+    | 'personalization'
+    | 'app_backup'
+    | 'stats'
+    | 'feedback'
+    | 'logs';
+
+  // Keep Settings clean & scannable: all sections start collapsed unless deep-linked (Auth / Feedback / Stats),
+  // and opening one section automatically collapses the previous one.
+  const [activeSection, setActiveSection] = useState<SettingsAccordionKey | null>(() => {
+    if (initialSection === 'feedback') return 'feedback';
+    if (initialSection === 'stats') return 'stats';
+    if (initialSection === 'cloud') return 'cloud';
+    return null;
   });
+
+  const openSections = {
+    cloud: activeSection === 'cloud',
+    notifications: activeSection === 'notifications',
+    campus: activeSection === 'campus',
+    personalization: activeSection === 'personalization',
+    app_backup: activeSection === 'app_backup',
+    stats: activeSection === 'stats',
+    feedback: activeSection === 'feedback',
+    logs: activeSection === 'logs',
+  };
 
   useEffect(() => {
     if (!initialAuthMode) return;
     setAuthMode(allowSignup && initialAuthMode === 'signup' ? 'signup' : 'login');
     setAuthStatus(null);
-    setOpenSections((prev) => (prev.cloud ? prev : { ...prev, cloud: true }));
-  }, [initialAuthMode, authModeTrigger, allowSignup]);
+    if ((authModeTrigger ?? 0) > 0 || initialSection === 'cloud') {
+      setActiveSection('cloud');
+    }
+  }, [initialAuthMode, authModeTrigger, allowSignup, initialSection]);
 
   useEffect(() => {
     if (initialSection === 'feedback') {
-      setOpenSections((prev) => (prev.feedback ? prev : { ...prev, feedback: true }));
+      setActiveSection('feedback');
       const t = window.setTimeout(() => {
         feedbackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 80);
       return () => window.clearTimeout(t);
     }
     if (initialSection === 'stats') {
-      setOpenSections((prev) => (prev.stats ? prev : { ...prev, stats: true }));
+      setActiveSection('stats');
       const t = window.setTimeout(() => {
         statsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 80);
       return () => window.clearTimeout(t);
     }
+    if (initialSection === 'cloud') {
+      setActiveSection('cloud');
+    }
     return undefined;
   }, [initialSection, sectionTrigger]);
 
-  const toggleSection = (key: keyof typeof openSections) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleSection = (key: SettingsAccordionKey) => {
+    setActiveSection((prev) => (prev === key ? null : key));
   };
 
   const isAndroid = isAndroidDevice();
@@ -1994,6 +2017,8 @@ export function SettingsPage({
       {/* Collapsible Group 4: Optional Local Personalization (Wallpaper, Idol & Voice) */}
       <PersonalizationSection
         hasSignedInUser={Boolean(user)}
+        expanded={openSections.personalization}
+        onToggle={() => toggleSection('personalization')}
         onPreviewSeasonalSplash={onPreviewSeasonalSplash}
       />
 

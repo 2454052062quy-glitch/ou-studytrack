@@ -334,6 +334,9 @@ export function App() {
       setScheduleSectionTab(validScheduleSub);
       setScheduleSectionTrigger((v) => v + 1);
     }
+    if (nextTab !== 'settings') {
+      setSettingsSection(null);
+    }
     setActiveTab((prev) => {
       const nextUrl =
         nextTab === 'dashboard'

@@ -50,18 +50,27 @@ import { AvatarCropModal } from './AvatarCropModal';
 
 interface PersonalizationSectionProps {
   hasSignedInUser: boolean;
+  expanded?: boolean;
+  onToggle?: () => void;
   onPreviewSeasonalSplash?: (theme: SeasonalThemeSpec) => void;
 }
 
 export function PersonalizationSection({
   hasSignedInUser,
+  expanded: controlledExpanded,
+  onToggle,
   onPreviewSeasonalSplash,
 }: PersonalizationSectionProps) {
   const [cfg, setCfg] = useState<PersonalizationConfig>(() => loadPersonalizationConfig());
   const [seasonalPref, setSeasonalPref] = useState<SeasonalPreference>(() =>
     loadSeasonalPreference(),
   );
-  const [expanded, setExpanded] = useState(false);
+  const [internalExpanded, setInternalExpanded] = useState(false);
+  const expanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
+  const handleToggleExpanded = () => {
+    if (onToggle) onToggle();
+    else setInternalExpanded((v) => !v);
+  };
   const [bgStatus, setBgStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [bgBusy, setBgBusy] = useState(false);
@@ -392,7 +401,7 @@ export function PersonalizationSection({
     <section className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden">
       <button
         type="button"
-        onClick={() => setExpanded((v) => !v)}
+        onClick={handleToggleExpanded}
         className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
