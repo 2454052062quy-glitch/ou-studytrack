@@ -237,6 +237,7 @@ export function App() {
   const [now, setNow] = useState<Date>(() => new Date());
   const [user, setUser] = useState<User | null>(null);
   const [resolvedFeedbacks, setResolvedFeedbacks] = useState<ResolvedFeedbackNotice[]>([]);
+  const [mascotPreviewHour, setMascotPreviewHour] = useState<number | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [cachedAuthHint] = useState<boolean>(() => hasCachedSupabaseSession());
 
@@ -1623,6 +1624,7 @@ export function App() {
             onSyncNow={handleSyncNow}
             onAuthChanged={refreshAuth}
             onPreviewSeasonalSplash={(themeSpec) => setSplashPreviewTheme(themeSpec)}
+            onPreviewMascotHour={(hour) => setMascotPreviewHour(hour)}
           />
         )}
       </Layout>
@@ -1781,10 +1783,13 @@ export function App() {
         </div>
       )}
 
-      {/* Cute Late-Night Mini-Bot peeking from corner between 23:00 and 04:30 */}
+      {/* Official OUMate Mascot "Ú" — Cozy Late-Night Owl (22:00–04:59) */}
       <NightOwlBot
         sessions={displayedSessions}
+        tasks={tasks}
         now={now}
+        manualPreviewHour={mascotPreviewHour}
+        onEndManualPreview={() => setMascotPreviewHour(null)}
         suppressed={
           focusModalOpen ||
           splashAutoOpen ||

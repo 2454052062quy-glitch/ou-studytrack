@@ -95,6 +95,12 @@ import { PersonalizationSection } from '../components/PersonalizationSection';
 import { FeedbackSection } from '../components/FeedbackSection';
 import { OwnerStatsSection } from '../components/OwnerStatsSection';
 import { UserGuideModal } from '../components/UserGuideModal';
+import { MascotUSvg } from '../components/MascotUSvg';
+import {
+  isMascotUEnabled,
+  setMascotUEnabled,
+  subscribeMascotUEnabled,
+} from '../lib/nightOwlBot';
 import { notifyNewAccountSignup } from '../lib/usageClient';
 
 export type SettingsAuthMode = 'login' | 'signup';
@@ -116,6 +122,7 @@ interface SettingsPageProps {
   onSyncNow: () => Promise<void>;
   onAuthChanged: () => Promise<void>;
   onPreviewSeasonalSplash?: (theme: SeasonalThemeSpec) => void;
+  onPreviewMascotHour?: (hour: number) => void;
 }
 
 const REMINDER_OPTIONS = [10080, 4320, 1440, 360, 120, 30];
@@ -160,8 +167,13 @@ export function SettingsPage({
   onSyncNow,
   onAuthChanged,
   onPreviewSeasonalSplash,
+  onPreviewMascotHour,
 }: SettingsPageProps) {
   const allowSignup = import.meta.env.VITE_ALLOW_SIGNUP !== 'false';
+  const [mascotUEnabled, setMascotUEnabledState] = useState<boolean>(() => isMascotUEnabled());
+  const [showMascotPreviewPicker, setShowMascotPreviewPicker] = useState(false);
+
+  useEffect(() => subscribeMascotUEnabled(setMascotUEnabledState), []);
   const [authMode, setAuthMode] = useState<SettingsAuthMode>(
     allowSignup && initialAuthMode === 'signup' ? 'signup' : 'login',
   );
@@ -737,42 +749,113 @@ export function SettingsPage({
         </button>
       </div>
 
-      {/* Compact 1-Row Appearance Switcher */}
-      <section className="px-4 py-3 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center shrink-0">
-            <Sun className="w-4 h-4 text-amber-400" />
+      {/* Compact Appearance + Mascot Ú Switcher */}
+      <section className="px-4 py-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center shrink-0">
+              <Sun className="w-4 h-4 text-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white leading-snug">Giao diện hiển thị</h3>
+              <p className="text-[11px] text-slate-400 leading-snug">Chọn chế độ Sáng, Tối hoặc tự theo máy</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white leading-snug">Giao diện hiển thị</h3>
-            <p className="text-[11px] text-slate-400 leading-snug">Chọn chế độ Sáng, Tối hoặc tự theo máy</p>
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 sm:w-auto shrink-0">
+            {(
+              [
+                ['light', 'Sáng', Sun],
+                ['dark', 'Tối', Moon],
+                ['system', 'Theo máy', Monitor],
+              ] as const
+            ).map(([mode, label, Icon]) => {
+              const active = (settings.theme ?? 'dark') === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => void onUpdateSettings({ theme: mode })}
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
+                    active
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 sm:w-auto shrink-0">
-          {(
-            [
-              ['light', 'Sáng', Sun],
-              ['dark', 'Tối', Moon],
-              ['system', 'Theo máy', Monitor],
-            ] as const
-          ).map(([mode, label, Icon]) => {
-            const active = (settings.theme ?? 'dark') === mode;
-            return (
+
+        <div className="pt-3 border-t border-slate-800/80 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#245477]/20 border border-[#245477]/40 flex items-center justify-center shrink-0 overflow-hidden">
+                <MascotUSvg mood="rubbing" className="w-8 h-8" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white leading-snug">
+                  Bé cú Ú (Nhắc ngủ sớm 22h–5h)
+                </h3>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  Linh vật OUMate đổi biểu cảm theo giờ khuya • chạm để gọi tỉnh, kéo để di chuyển
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onPreviewMascotHour && (
+                <button
+                  type="button"
+                  onClick={() => setShowMascotPreviewPicker((v) => !v)}
+                  className="px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 whitespace-nowrap cursor-pointer"
+                >
+                  {showMascotPreviewPicker ? 'Ẩn xem thử' : 'Xem thử Ú'}
+                </button>
+              )}
               <button
-                key={mode}
                 type="button"
-                onClick={() => void onUpdateSettings({ theme: mode })}
-                className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
-                  active
-                    ? 'bg-sky-600 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
+                onClick={() => {
+                  const next = !mascotUEnabled;
+                  setMascotUEnabled(next);
+                  setMascotUEnabledState(next);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11.5px] font-semibold border whitespace-nowrap transition cursor-pointer ${
+                  mascotUEnabled
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/20'
+                    : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{label}</span>
+                {mascotUEnabled ? 'Đang bật' : 'Đang tắt'}
               </button>
-            );
-          })}
+            </div>
+          </div>
+
+          {showMascotPreviewPicker && onPreviewMascotHour && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[11px] text-slate-400 mr-1">Gọi Ú theo khung giờ:</span>
+              {(
+                [
+                  [22, '22h Dụi mắt'],
+                  [23, '23h Ngáp'],
+                  [0, '0h Gật gù'],
+                  [1, '1h Ngủ gục'],
+                  [2, '2h Ngủ trước'],
+                  [3, '3h Trùm chăn'],
+                ] as const
+              ).map(([hour, label]) => (
+                <button
+                  key={hour}
+                  type="button"
+                  onClick={() => onPreviewMascotHour(hour)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-950 hover:bg-[#245477]/35 text-slate-200 border border-slate-800 hover:border-[#A99BEF]/50 cursor-pointer transition"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

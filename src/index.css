@@ -825,15 +825,15 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   color: #fde047 !important;
 }
 
-/* Cute Late-Night Mini-Bot peek-in / wiggle animations */
+/* Cozy Mascot "Ú" Late-Night Owl animations & warm Light-mode bubble tokens */
 @keyframes ou-nightbot-peek {
   0% {
     opacity: 0;
-    transform: translate3d(34px, 22px, 0) scale(0.88);
+    transform: translate3d(24px, 14px, 0) scale(0.94);
   }
-  70% {
+  55% {
     opacity: 1;
-    transform: translate3d(-4px, -2px, 0) scale(1.02);
+    transform: translate3d(-2px, -1px, 0) scale(1.01);
   }
   100% {
     opacity: 1;
@@ -848,42 +848,190 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   }
   100% {
     opacity: 0;
-    transform: translate3d(36px, 20px, 0) scale(0.9);
+    transform: translate3d(30px, 16px, 0) scale(0.92);
   }
 }
 
-@keyframes ou-nightbot-wiggle {
+@keyframes ou-u-breathe {
   0%, 100% {
-    transform: rotate(0deg) scale(1);
+    transform: scale(1, 1);
   }
-  25% {
-    transform: rotate(-10deg) translateY(-4px) scale(1.07);
+  50% {
+    transform: scale(1.02, 0.985) translateY(0.8px);
+  }
+}
+
+@keyframes ou-u-breathe-slow {
+  0%, 100% {
+    transform: scale(1, 1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.025, 0.975) translateY(1.2px) rotate(1.5deg);
+  }
+}
+
+@keyframes ou-u-nod {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0);
   }
   55% {
-    transform: rotate(10deg) translateY(-6px) scale(1.07);
+    transform: rotate(-4.5deg) translateY(2.5px);
   }
-  80% {
-    transform: rotate(-5deg) translateY(-2px) scale(1.03);
+  70% {
+    transform: rotate(1.2deg) translateY(-0.5px);
+  }
+}
+
+@keyframes ou-u-rub {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  35% {
+    transform: translateY(-2.5px) rotate(-6deg);
+  }
+  65% {
+    transform: translateY(-1px) rotate(4deg);
+  }
+}
+
+@keyframes ou-u-yawn {
+  0%, 60%, 100% {
+    transform: scale(1, 1);
+  }
+  78% {
+    transform: scale(1.12, 1.18);
+  }
+}
+
+@keyframes ou-u-slow-blink {
+  0%, 86%, 100% {
+    transform: scaleY(1);
+  }
+  92%, 95% {
+    transform: scaleY(0.16);
+  }
+}
+
+@keyframes ou-u-startle {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  25% {
+    transform: translateY(-9px) scale(1.05, 0.96);
+  }
+  55% {
+    transform: translateY(-2px) scale(0.98, 1.03);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ou-u-zzz {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(3px, -5px, 0);
+    opacity: 0.95;
+  }
+}
+
+@keyframes ou-u-pop {
+  0% {
+    transform: scale(0.5) translateY(4px);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1.12) translateY(-2px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
   }
 }
 
 .ou-nightbot-peek {
-  animation: ou-nightbot-peek 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ou-nightbot-peek 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ou-nightbot-leave {
   animation: ou-nightbot-leave 0.24s ease-in forwards;
 }
 
-.ou-nightbot-wiggle {
-  animation: ou-nightbot-wiggle 0.62s ease-in-out;
-  transform-origin: center bottom;
+.ou-u-breathe {
+  animation: ou-u-breathe 3.6s ease-in-out infinite;
+}
+
+.ou-u-breathe-slow {
+  animation: ou-u-breathe-slow 4.6s ease-in-out infinite;
+}
+
+.ou-u-nod {
+  animation: ou-u-nod 4.2s ease-in-out infinite;
+}
+
+.ou-u-rub {
+  animation: ou-u-rub 2.4s ease-in-out infinite;
+}
+
+.ou-u-yawn {
+  animation: ou-u-yawn 4.4s ease-in-out infinite;
+}
+
+.ou-u-slow-blink {
+  animation: ou-u-slow-blink 5.4s ease-in-out infinite;
+}
+
+.ou-u-startle {
+  animation: ou-u-startle 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ou-u-zzz {
+  animation: ou-u-zzz 3s ease-in-out infinite;
+}
+
+.ou-u-pop {
+  animation: ou-u-pop 0.32s ease-out both;
+}
+
+/* Warm cozy light-mode styling for Ú's conversational speech bubble */
+html[data-theme="light"] .ou-u-bubble {
+  background-color: #FFFDF9 !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
+}
+html[data-theme="light"] .ou-u-bubble p {
+  color: #1E293B !important;
+}
+html[data-theme="light"] .ou-u-tail {
+  background-color: #FFFDF9 !important;
+  border-color: #CBD5E1 !important;
+}
+html[data-theme="light"] .ou-u-btn-sleep {
+  background-color: #245477 !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="light"] .ou-u-btn-snooze {
+  background-color: #F1F5F9 !important;
+  color: #475569 !important;
+  border-color: #CBD5E1 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ou-nightbot-peek,
   .ou-nightbot-leave,
-  .ou-nightbot-wiggle {
+  .ou-u-breathe,
+  .ou-u-breathe-slow,
+  .ou-u-nod,
+  .ou-u-rub,
+  .ou-u-yawn,
+  .ou-u-slow-blink,
+  .ou-u-startle,
+  .ou-u-zzz,
+  .ou-u-pop {
     animation: none !important;
   }
 }

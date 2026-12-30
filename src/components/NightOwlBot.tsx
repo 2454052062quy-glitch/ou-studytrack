@@ -1,269 +1,351 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Moon, X } from 'lucide-react';
-import type { ClassSession } from '../types/models';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import type { ClassSession, TaskItem } from '../types/models';
 import {
   dismissNightOwlForNight,
+  isMascotUEnabled,
   isNightOwlDismissedForNight,
-  resolveNightOwlPrompt,
+  resolveMascotUNightPrompt,
+  subscribeMascotUEnabled,
+  type MascotUMood,
 } from '../lib/nightOwlBot';
+import { MascotUSvg } from './MascotUSvg';
 
 interface NightOwlBotProps {
   sessions: ClassSession[];
+  tasks: TaskItem[];
   now: Date;
   suppressed?: boolean;
+  /** Optional manual preview hour (22, 23, 0, 1, 2, 3) triggered from Settings */
+  manualPreviewHour?: number | null;
+  onEndManualPreview?: () => void;
 }
 
-const TAP_REACTIONS = [
-  'Ngoan lắm, ngủ ngon nhé! 🌙',
-  'Chúc bạn mơ đẹp, mai học thật tốt! ✨',
-  'Đừng lướt điện thoại thêm nữa nha 💤',
-];
+const SNOOZE_MS = 5 * 60_000; // "5 phút nữa"
 
-function CuteMiniBotSvg({ wiggling }: { wiggling: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 88 88"
-      className={`w-16 h-16 sm:w-[70px] sm:h-[70px] drop-shadow-[0_6px_14px_rgba(3,38,61,0.45)] select-none ${
-        wiggling ? 'ou-nightbot-wiggle' : 'ou-buddy-bob'
-      }`}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="ouBotBody" x1="0%" y1="0%" x2="90%" y2="100%">
-          <stop offset="0%" stopColor="#053856" />
-          <stop offset="60%" stopColor="#075773" />
-          <stop offset="100%" stopColor="#0B7294" />
-        </linearGradient>
-        <linearGradient id="ouBotVisor" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#021827" />
-          <stop offset="100%" stopColor="#062B43" />
-        </linearGradient>
-      </defs>
+const PREVIEW_HOURS = new Set([22, 23, 0, 1, 2, 3]);
+const PREVIEW_MOODS = new Set<MascotUMood>([
+  'rubbing',
+  'yawning',
+  'nodding',
+  'dozing',
+  'blanket',
+  'startled',
+  'happy',
+]);
 
-      {/* Floating sleepy Zzz */}
-      <g className="ou-buddy-float" fill="#7DD3FC" fontFamily="system-ui, sans-serif" fontWeight="800">
-        <text x="67" y="21" fontSize="9.5" opacity="0.92">z</text>
-        <text x="74" y="13" fontSize="11.5" opacity="0.78">Z</text>
-      </g>
-
-      {/* Swaying antenna with OUMate 4-point cyan star tip */}
-      <g className="ou-buddy-sway" style={{ transformOrigin: '44px 25px' }}>
-        <line
-          x1="44"
-          y1="25"
-          x2="44"
-          y2="14"
-          stroke="#7DD3FC"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-        <path
-          fill="#00D9EE"
-          d="M44 5 C45 10 46 11 51 12 C46 13 45 14 44 19 C43 14 42 13 37 12 C42 11 43 10 44 5 Z"
-        />
-      </g>
-
-      {/* Cute little ear pods */}
-      <rect x="10" y="40" width="7" height="16" rx="3.5" fill="#0B7294" stroke="#38BDF8" strokeWidth="1" />
-      <rect x="71" y="40" width="7" height="16" rx="3.5" fill="#0B7294" stroke="#38BDF8" strokeWidth="1" />
-
-      {/* Main rounded robot head */}
-      <rect
-        x="16"
-        y="24"
-        width="56"
-        height="46"
-        rx="20"
-        fill="url(#ouBotBody)"
-        stroke="#38BDF8"
-        strokeOpacity="0.45"
-        strokeWidth="1.5"
-      />
-
-      {/* Glossy top highlight */}
-      <path
-        d="M27 30 C35 27.5 53 27.5 61 30"
-        fill="none"
-        stroke="#FFFFFF"
-        strokeOpacity="0.22"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-      />
-
-      {/* Dark visor face screen */}
-      <rect
-        x="23"
-        y="34"
-        width="42"
-        height="27"
-        rx="12"
-        fill="url(#ouBotVisor)"
-        stroke="#00D9EE"
-        strokeOpacity="0.3"
-        strokeWidth="1"
-      />
-
-      {/* Cute blinking cyan eyes */}
-      <g className="ou-buddy-blink" style={{ transformOrigin: '44px 46px' }}>
-        <ellipse cx="34.5" cy="46" rx="4.2" ry="4.6" fill="#00D9EE" />
-        <circle cx="33.2" cy="44.3" r="1.4" fill="#FFFFFF" />
-        <ellipse cx="53.5" cy="46" rx="4.2" ry="4.6" fill="#00D9EE" />
-        <circle cx="52.2" cy="44.3" r="1.4" fill="#FFFFFF" />
-      </g>
-
-      {/* Soft rosy cheeks */}
-      <ellipse cx="28.5" cy="52" rx="3.2" ry="1.8" fill="#FB7185" opacity="0.45" />
-      <ellipse cx="59.5" cy="52" rx="3.2" ry="1.8" fill="#FB7185" opacity="0.45" />
-
-      {/* Warm little smile */}
-      <path
-        d="M39.5 52.5 Q44 56.5 48.5 52.5"
-        fill="none"
-        stroke="#67E8F9"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-      />
-
-      {/* Tiny peeking paws gripping the bottom edge */}
-      <rect x="25" y="66" width="12" height="8" rx="4" fill="#0E7490" stroke="#7DD3FC" strokeOpacity="0.5" strokeWidth="1" />
-      <rect x="51" y="66" width="12" height="8" rx="4" fill="#0E7490" stroke="#7DD3FC" strokeOpacity="0.5" strokeWidth="1" />
-    </svg>
-  );
+function readUrlPreviewConfig(): { active: boolean; hour: number; mood: MascotUMood | null } {
+  if (typeof window === 'undefined') return { active: false, hour: 23, mood: null };
+  const params = new URLSearchParams(window.location.search);
+  const p = params.get('preview');
+  if (p !== 'nightbot' && p !== 'u') return { active: false, hour: 23, mood: null };
+  const hRaw = params.get('hour');
+  const parsedH = hRaw !== null ? Number(hRaw) : 23;
+  const hour = Number.isInteger(parsedH) && PREVIEW_HOURS.has(parsedH) ? parsedH : 23;
+  const mRaw = params.get('mood') as MascotUMood | null;
+  const mood = mRaw && PREVIEW_MOODS.has(mRaw) ? mRaw : null;
+  return { active: true, hour, mood };
 }
 
-export function NightOwlBot({ sessions, now, suppressed = false }: NightOwlBotProps) {
-  const isForcePreview = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('preview') === 'nightbot';
-  }, []);
+export function NightOwlBot({
+  sessions,
+  tasks,
+  now,
+  suppressed = false,
+  manualPreviewHour = null,
+  onEndManualPreview,
+}: NightOwlBotProps) {
+  const urlPreview = useMemo(() => readUrlPreviewConfig(), []);
+  const isPreview = urlPreview.active || manualPreviewHour !== null;
+
+  const [enabled, setEnabled] = useState<boolean>(() => isMascotUEnabled());
+  useEffect(() => subscribeMascotUEnabled(setEnabled), []);
 
   const effectiveNow = useMemo(() => {
-    if (!isForcePreview) return now;
+    if (!isPreview) return now;
+    const h = manualPreviewHour !== null ? manualPreviewHour : urlPreview.hour;
     const d = new Date(now.getTime());
-    d.setHours(23, 30, 0, 0);
+    d.setHours(h, 25, 0, 0);
     return d;
-  }, [isForcePreview, now]);
+  }, [isPreview, manualPreviewHour, urlPreview.hour, now]);
 
   const prompt = useMemo(
-    () => resolveNightOwlPrompt(effectiveNow, sessions),
-    [effectiveNow, sessions],
+    () => resolveMascotUNightPrompt(effectiveNow, sessions, tasks),
+    [effectiveNow, sessions, tasks],
   );
+
   const [dismissedNight, setDismissedNight] = useState<string | null>(() => {
-    if (isForcePreview) return null;
-    const p = resolveNightOwlPrompt(effectiveNow, sessions);
+    if (isPreview) return null;
+    const p = resolveMascotUNightPrompt(effectiveNow, sessions, tasks);
     return p && isNightOwlDismissedForNight(p.nightKey) ? p.nightKey : null;
   });
-  const [readyToPeek, setReadyToPeek] = useState<boolean>(isForcePreview);
+
+  const [readyToPeek, setReadyToPeek] = useState<boolean>(isPreview);
+  const [snoozedUntil, setSnoozedUntil] = useState<number>(0);
   const [closing, setClosing] = useState(false);
-  const [tapCount, setTapCount] = useState(0);
-  const [wiggling, setWiggling] = useState(false);
+  const [overrideMood, setOverrideMood] = useState<MascotUMood | null>(urlPreview.mood);
+  const [overrideMsg, setOverrideMsg] = useState<string | null>(null);
+
+  // Drag offset (delta from default bottom-right anchor, clamped to viewport safe zone)
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
+  const startleTimerRef = useRef<number | null>(null);
+  const snoozeTimerRef = useRef<number | null>(null);
+
+  // Sync manual preview changes cleanly
+  useEffect(() => {
+    if (manualPreviewHour !== null) {
+      setReadyToPeek(true);
+      setClosing(false);
+      setOverrideMood(null);
+      setOverrideMsg(null);
+      setSnoozedUntil(0);
+    }
+  }, [manualPreviewHour]);
+
+  useEffect(() => {
+    return () => {
+      if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+      if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+    };
+  }, []);
 
   const isDismissed = Boolean(
-    !isForcePreview &&
+    !isPreview &&
       prompt &&
       (dismissedNight === prompt.nightKey || isNightOwlDismissedForNight(prompt.nightKey)),
   );
+  const isSnoozed = !isPreview && snoozedUntil > Date.now();
 
   useEffect(() => {
-    if (!prompt || isDismissed || suppressed) {
+    if (!prompt || isDismissed || isSnoozed || suppressed || (!enabled && !isPreview)) {
       setReadyToPeek(false);
       return;
     }
-    if (isForcePreview) {
+    if (isPreview) {
       setReadyToPeek(true);
       return;
     }
     const timer = window.setTimeout(() => {
       setReadyToPeek(true);
-    }, 1200);
+    }, 1100);
     return () => window.clearTimeout(timer);
-  }, [prompt, isDismissed, suppressed, isForcePreview]);
+  }, [prompt, isDismissed, isSnoozed, suppressed, enabled, isPreview]);
 
-  if (!prompt || isDismissed || suppressed || !readyToPeek) {
+  if (!prompt || isDismissed || isSnoozed || suppressed || (!enabled && !isPreview) || !readyToPeek) {
     return null;
   }
 
-  const handleDismiss = () => {
-    setClosing(true);
+  const activeMood: MascotUMood = overrideMood ?? prompt.mood;
+  const activeMessage = overrideMsg ?? prompt.message;
+
+  const triggerStartle = () => {
+    if (closing) return;
+    if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+    setOverrideMood('startled');
+    setOverrideMsg(prompt.startledMessage);
+    startleTimerRef.current = window.setTimeout(() => {
+      setOverrideMood(null);
+      setOverrideMsg(null);
+      startleTimerRef.current = null;
+    }, 2800);
+  };
+
+  const handleSleepNow = () => {
+    if (closing) return;
+    if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+    setOverrideMood('happy');
+    setOverrideMsg('Ngủ ngon nha! Mai gặp lại 🌙');
     window.setTimeout(() => {
-      if (!isForcePreview) {
-        dismissNightOwlForNight(prompt.nightKey);
-      }
-      setDismissedNight(prompt.nightKey);
-      setClosing(false);
-      if (isForcePreview) setReadyToPeek(false);
-    }, 240);
+      setClosing(true);
+      window.setTimeout(() => {
+        if (manualPreviewHour !== null) {
+          onEndManualPreview?.();
+        } else if (urlPreview.active) {
+          setReadyToPeek(false);
+        } else {
+          dismissNightOwlForNight(prompt.nightKey);
+          setDismissedNight(prompt.nightKey);
+        }
+        setClosing(false);
+        setOverrideMood(null);
+        setOverrideMsg(null);
+      }, 240);
+    }, 700);
   };
 
-  const handleBotTap = () => {
-    setTapCount((c) => c + 1);
-    setWiggling(true);
-    window.setTimeout(() => setWiggling(false), 650);
+  const handleSnoozeFiveMinutes = () => {
+    if (closing) return;
+    if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+    setOverrideMood('nodding');
+    setOverrideMsg('Hứa 5 phút thôi đó nha… 🥱');
+    window.setTimeout(() => {
+      setClosing(true);
+      window.setTimeout(() => {
+        setClosing(false);
+        setOverrideMood(null);
+        setOverrideMsg(null);
+        if (manualPreviewHour !== null) {
+          onEndManualPreview?.();
+          return;
+        }
+        if (urlPreview.active) {
+          setReadyToPeek(false);
+          return;
+        }
+        const wakeAt = Date.now() + SNOOZE_MS;
+        setSnoozedUntil(wakeAt);
+        setReadyToPeek(false);
+        if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+        snoozeTimerRef.current = window.setTimeout(() => {
+          setSnoozedUntil(0);
+          setReadyToPeek(true);
+        }, SNOOZE_MS);
+      }, 240);
+    }, 680);
   };
 
-  const activeMessage =
-    tapCount > 0
-      ? TAP_REACTIONS[(tapCount - 1) % TAP_REACTIONS.length]
-      : prompt.message;
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // Let buttons inside the speech bubble handle clicks directly without triggering drag
+    if ((e.target as HTMLElement).closest('button[data-u-action="true"]')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: dragOffset.x,
+      originY: dragOffset.y,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.startClientX;
+    const dy = e.clientY - d.startClientY;
+    if (!d.moved && Math.hypot(dx, dy) >= 6) {
+      d.moved = true;
+      setIsDragging(true);
+    }
+    if (!d.moved) return;
+
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+    const elW = containerRef.current?.offsetWidth ?? 300;
+    const elH = containerRef.current?.offsetHeight ?? 110;
+
+    // Clamp cleanly inside safe viewport (never goes below mobile bottom nav or off top/left/right)
+    const minX = -(vw - elW - 16);
+    const maxX = 4;
+    const minY = -(vh - elH - 160);
+    const maxY = 0;
+
+    setDragOffset({
+      x: Math.min(maxX, Math.max(minX, d.originX + dx)),
+      y: Math.min(maxY, Math.max(minY, d.originY + dy)),
+    });
+  };
+
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const wasDrag = d.moved;
+    dragRef.current = null;
+    setIsDragging(false);
+    if (!wasDrag) {
+      triggerStartle();
+    }
+  };
 
   return (
     <aside
-      aria-label="OUMate nhắc ngủ sớm"
-      className={`fixed right-3 sm:right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 z-[75] flex items-end gap-2 max-w-[calc(100vw-1.5rem)] pointer-events-none ${
-        closing ? 'ou-nightbot-leave' : 'ou-nightbot-peek'
+      ref={containerRef}
+      aria-label="Ú — Linh vật OUMate nhắc ngủ sớm"
+      style={{
+        transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
+      }}
+      className={`fixed right-2.5 sm:right-5 bottom-[calc(5.35rem+env(safe-area-inset-bottom,0px))] sm:bottom-6 z-[75] max-w-[calc(100vw-1.25rem)] pointer-events-none ${
+        isDragging ? '' : 'transition-transform duration-200 ease-out'
       }`}
     >
-      {/* Speech Bubble */}
-      <div className="pointer-events-auto relative max-w-[232px] sm:max-w-[264px] p-3 rounded-2xl bg-slate-900 border border-sky-500/45 shadow-[0_14px_38px_rgba(2,6,23,0.82)] space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-[10px] font-bold text-indigo-300">
-            <Moon className="w-2.5 h-2.5 shrink-0" />
-            <span>{prompt.badge}</span>
-          </div>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Đóng nhắc ngủ sớm"
-            className="p-0.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="space-y-0.5">
-          <div className="text-xs font-bold text-white leading-snug">
-            {prompt.headline}
-          </div>
-          <p className="text-[11.5px] text-slate-300 leading-relaxed">
-            {activeMessage}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleDismiss}
-          className="w-full py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition cursor-pointer"
-        >
-          {prompt.dismissLabel}
-        </button>
-
-        {/* Subtle speech bubble pointer towards the mini-bot */}
-        <span
-          aria-hidden="true"
-          className="hidden sm:block absolute -right-1.5 bottom-5 w-3 h-3 rotate-45 bg-slate-900 border-r border-t border-sky-500/35"
-        />
-      </div>
-
-      {/* Peeking Mini-Bot */}
-      <button
-        type="button"
-        onClick={handleBotTap}
-        aria-label="Chạm vào bé bot OUMate"
-        title="Chạm nhẹ vào bé bot!"
-        className="pointer-events-auto shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded-2xl"
+      <div
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        title="Chạm để đánh thức Ú hoặc kéo để di chuyển"
+        className={`pointer-events-auto flex items-end gap-0 touch-none select-none ${
+          isDragging ? 'cursor-grabbing' : 'cursor-grab'
+        } ${closing ? 'ou-nightbot-leave' : 'ou-nightbot-peek'}`}
       >
-        <CuteMiniBotSvg wiggling={wiggling} />
-      </button>
+        {/* Cozy Conversational Speech Bubble */}
+        <div className="ou-u-bubble relative -mr-2.5 mb-2 max-w-[218px] sm:max-w-[244px] px-3.5 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#162332] border border-[#2C5270]/70 shadow-[0_12px_30px_rgba(2,6,23,0.45)] space-y-2">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-bold tracking-tight text-[#A99BEF]">
+                Ú
+              </span>
+              <span className="text-[10px] text-slate-400">
+                • OUMate
+              </span>
+            </div>
+            <p className="text-[12.5px] sm:text-[13px] text-[#F1F6FC] leading-snug font-medium">
+              {activeMessage}
+            </p>
+          </div>
+
+          {/* Two compact, calm pill actions */}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              data-u-action="true"
+              onClick={handleSleepNow}
+              className="ou-u-btn-sleep px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#245477] hover:bg-[#2C658F] text-[#EAF4FF] transition cursor-pointer"
+            >
+              Ngủ đây
+            </button>
+            <button
+              type="button"
+              data-u-action="true"
+              onClick={handleSnoozeFiveMinutes}
+              className="ou-u-btn-snooze px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700/90 text-slate-300 border border-slate-700/70 transition cursor-pointer"
+            >
+              5 phút nữa
+            </button>
+          </div>
+
+          {/* Soft tail pointing right into Ú */}
+          <span
+            aria-hidden="true"
+            className="ou-u-tail absolute -right-1.5 bottom-3 w-3 h-3 rotate-45 bg-[#162332] border-r border-t border-[#2C5270]/70"
+          />
+        </div>
+
+        {/* Mascot Ú leaning cozily beside the speech bubble */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Bé cú Ú của OUMate — chạm để đánh thức"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              triggerStartle();
+            }
+          }}
+          className="relative z-10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A99BEF] rounded-full"
+        >
+          <MascotUSvg mood={activeMood} className="w-[88px] h-[88px] sm:w-[96px] sm:h-[96px]" />
+        </div>
+      </div>
     </aside>
   );
 }
