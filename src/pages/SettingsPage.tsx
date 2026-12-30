@@ -775,7 +775,7 @@ export function SettingsPage({
                   key={mode}
                   type="button"
                   onClick={() => void onUpdateSettings({ theme: mode })}
-                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
                     active
                       ? 'bg-sky-600 text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -849,7 +849,7 @@ export function SettingsPage({
                   key={hour}
                   type="button"
                   onClick={() => onPreviewMascotHour(hour)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-950 hover:bg-[#245477]/35 text-slate-200 border border-slate-800 hover:border-[#A99BEF]/50 cursor-pointer transition"
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-950 hover:bg-[#245477]/35 text-slate-200 border border-slate-800 hover:border-[#A99BEF]/50 whitespace-nowrap cursor-pointer transition"
                 >
                   {label}
                 </button>
@@ -1467,7 +1467,7 @@ export function SettingsPage({
                       key={mins}
                       type="button"
                       onClick={() => toggleDefaultReminder(mins)}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-xl text-xs font-medium border whitespace-nowrap transition cursor-pointer ${
                         active
                           ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
                           : 'bg-slate-950 text-slate-400 border-slate-800'
@@ -1522,7 +1522,7 @@ export function SettingsPage({
                     </select>
                   </div>
 
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 whitespace-nowrap cursor-pointer">
                     <input
                       type="checkbox"
                       checked={eveningReportEmail}
@@ -1806,7 +1806,7 @@ export function SettingsPage({
                         });
                         setCampusFormErr(null);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-200 whitespace-nowrap cursor-pointer"
                     >
                       + {tpl.name}
                     </button>

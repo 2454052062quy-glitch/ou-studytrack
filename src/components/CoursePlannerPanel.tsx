@@ -1698,77 +1698,35 @@ export function CoursePlannerPanel({
                   </p>
                 )}
 
-                {/* Requirements Table */}
+                {/* Requirements List: Mobile stacked cards (no broken mid-code wraps) + Desktop table */}
                 {requirements.length > 0 && (
-                  <div className="overflow-x-auto rounded-xl border border-slate-800">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                        <tr>
-                          <th className="py-2.5 px-3 font-semibold">Tên môn</th>
-                          <th className="py-2.5 px-2.5 font-semibold">Ghim nhóm</th>
-                          <th className="py-2.5 px-2.5 font-semibold">Giảng viên</th>
-                          <th className="py-2.5 px-2 text-center font-semibold">TC</th>
-                          <th className="py-2.5 px-2 text-right font-semibold">Xóa</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/40">
-                        {requirements.map((req) => {
-                          const cObj = catalogByCourse.find(
-                            (c) => c.courseCode === req.courseCode,
-                          );
-                          const pinned = req.pinnedGroupId
-                            ? groupMap.get(req.pinnedGroupId)
-                            : null;
-                          const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
-                          const advisory = gradeAdvisoryMap.get(
-                            req.courseCode.toUpperCase(),
-                          );
+                  <>
+                    <div className="md:hidden space-y-2">
+                      {requirements.map((req) => {
+                        const cObj = catalogByCourse.find(
+                          (c) => c.courseCode === req.courseCode,
+                        );
+                        const pinned = req.pinnedGroupId
+                          ? groupMap.get(req.pinnedGroupId)
+                          : null;
+                        const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
+                        const advisory = gradeAdvisoryMap.get(
+                          req.courseCode.toUpperCase(),
+                        );
 
-                          return (
-                            <tr key={req.courseCode}>
-                              <td className="py-2.5 px-3">
-                                <div className="font-semibold text-slate-100">
-                                  {cObj?.courseName ?? req.courseCode}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
-                                  <span>{req.courseCode}</span>
-                                  {cObj?.hasSplitLtTh ? (
-                                    <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold">
-                                      Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
-                                    </span>
-                                  ) : (
-                                    <span>• {cObj?.groups.length ?? 0} nhóm mở</span>
-                                  )}
-                                  {advisory && advisory.badgeLabel && (
-                                    <span
-                                      className={`font-sans px-1.5 py-0.5 rounded text-[10px] ${
-                                        advisory.status === 'failed_not_passed'
-                                          ? 'bg-rose-500/15 text-rose-300'
-                                          : 'bg-amber-500/15 text-amber-300'
-                                      }`}
-                                    >
-                                      {advisory.badgeLabel}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-2.5 font-mono text-slate-300">
-                                {pinned ? (
-                                  <span className="inline-flex items-center gap-1">
-                                    {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
-                                    <span>{pinned.groupCode}</span>
-                                  </span>
-                                ) : (
-                                  'Bất kỳ'
-                                )}
-                              </td>
-                              <td className="py-2.5 px-2.5 text-slate-300">
-                                {req.preferredLecturer || 'Bất kỳ'}
-                              </td>
-                              <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300">
-                                {cObj?.credits ?? 3}
-                              </td>
-                              <td className="py-2.5 px-2 text-right">
+                        return (
+                          <div
+                            key={req.courseCode}
+                            className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="font-semibold text-[13px] text-slate-100 leading-snug min-w-0">
+                                {cObj?.courseName ?? req.courseCode}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-mono text-[11px] font-bold whitespace-nowrap">
+                                  {cObj?.credits ?? 3} TC
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveRequirement(req.courseCode)}
@@ -1777,35 +1735,168 @@ export function CoursePlannerPanel({
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="font-mono font-semibold text-slate-300 whitespace-nowrap">
+                                {req.courseCode}
+                              </span>
+                              {cObj?.hasSplitLtTh ? (
+                                <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10.5px] font-semibold whitespace-nowrap">
+                                  Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 text-[10.5px] whitespace-nowrap">
+                                  {cObj?.groups.length ?? 0} nhóm mở
+                                </span>
+                              )}
+                              {advisory && advisory.badgeLabel && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10.5px] whitespace-nowrap ${
+                                    advisory.status === 'failed_not_passed'
+                                      ? 'bg-rose-500/15 text-rose-300'
+                                      : 'bg-amber-500/15 text-amber-300'
+                                  }`}
+                                >
+                                  {advisory.badgeLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-slate-800/70 text-[11px] text-slate-400">
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                                <span>Nhóm:</span>
+                                {pinned ? (
+                                  <span className="inline-flex items-center gap-1 font-mono font-semibold text-sky-300">
+                                    {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
+                                    <span>{pinned.groupCode}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-300">Bất kỳ</span>
+                                )}
+                              </span>
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                                <span>GV:</span>
+                                <span className="text-slate-200">
+                                  {req.preferredLecturer || 'Bất kỳ'}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tên môn</th>
+                            <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Ghim nhóm</th>
+                            <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Giảng viên</th>
+                            <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">TC</th>
+                            <th className="py-2.5 px-2 text-right font-semibold whitespace-nowrap">Xóa</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70 bg-slate-950/40">
+                          {requirements.map((req) => {
+                            const cObj = catalogByCourse.find(
+                              (c) => c.courseCode === req.courseCode,
+                            );
+                            const pinned = req.pinnedGroupId
+                              ? groupMap.get(req.pinnedGroupId)
+                              : null;
+                            const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
+                            const advisory = gradeAdvisoryMap.get(
+                              req.courseCode.toUpperCase(),
+                            );
+
+                            return (
+                              <tr key={req.courseCode}>
+                                <td className="py-2.5 px-3">
+                                  <div className="font-semibold text-slate-100">
+                                    {cObj?.courseName ?? req.courseCode}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
+                                    <span className="whitespace-nowrap">{req.courseCode}</span>
+                                    {cObj?.hasSplitLtTh ? (
+                                      <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold whitespace-nowrap">
+                                        Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
+                                      </span>
+                                    ) : (
+                                      <span className="whitespace-nowrap">
+                                        • {cObj?.groups.length ?? 0} nhóm mở
+                                      </span>
+                                    )}
+                                    {advisory && advisory.badgeLabel && (
+                                      <span
+                                        className={`font-sans px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap ${
+                                          advisory.status === 'failed_not_passed'
+                                            ? 'bg-rose-500/15 text-rose-300'
+                                            : 'bg-amber-500/15 text-amber-300'
+                                        }`}
+                                      >
+                                        {advisory.badgeLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-2.5 font-mono text-slate-300 whitespace-nowrap">
+                                  {pinned ? (
+                                    <span className="inline-flex items-center gap-1">
+                                      {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
+                                      <span>{pinned.groupCode}</span>
+                                    </span>
+                                  ) : (
+                                    'Bất kỳ'
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                  {req.preferredLecturer || 'Bất kỳ'}
+                                </td>
+                                <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
+                                  {cObj?.credits ?? 3}
+                                </td>
+                                <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveRequirement(req.courseCode)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                    aria-label="Xóa môn"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
 
                 {/* Filter & Optimization Bar + Run Solver CTA */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 pt-1">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setShowFilters((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold border whitespace-nowrap transition cursor-pointer ${
                         showFilters
                           ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                           : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                       }`}
                     >
-                      <Filter className="w-3.5 h-3.5" />
-                      Bộ lọc &amp; Tối ưu
+                      <Filter className="w-3.5 h-3.5 shrink-0" />
+                      <span>Bộ lọc &amp; Tối ưu</span>
                       {(filters.busySlots.length > 0 ||
                         filters.campusMode !== 'any' ||
                         filters.halfDayMode !== 'any' ||
                         filters.maxGapPeriods !== null) && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px]">
-                          Đang bật
+                        <span className="hidden sm:inline px-1.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px]">
+                          Bật
                         </span>
                       )}
                     </button>
@@ -1813,14 +1904,17 @@ export function CoursePlannerPanel({
                     <button
                       type="button"
                       onClick={() => setShowBusyMatrix((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-[11.5px] sm:text-xs font-semibold border whitespace-nowrap transition cursor-pointer ${
                         filters.busySlots.length > 0 || showBusyMatrix
                           ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
                           : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                       }`}
                     >
-                      <Calendar className="w-3.5 h-3.5" />
-                      Tiết bận / Ngày nghỉ ({filters.busySlots.length})
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">Tiết bận ({filters.busySlots.length})</span>
+                      <span className="hidden sm:inline">
+                        Tiết bận / Ngày nghỉ ({filters.busySlots.length})
+                      </span>
                     </button>
                   </div>
 
@@ -1828,9 +1922,9 @@ export function CoursePlannerPanel({
                     type="button"
                     disabled={requirements.length === 0}
                     onClick={() => handleRunSolver()}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white shadow-lg shadow-emerald-950/30 transition cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white shadow-lg shadow-emerald-950/30 whitespace-nowrap transition cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    <Sparkles className="w-4 h-4 shrink-0" />
                     Tìm lịch tối ưu ({requirements.length} môn)
                   </button>
                 </div>
@@ -1969,14 +2063,14 @@ export function CoursePlannerPanel({
                               busyDayBlockMode === 'full_day'
                                 ? 'bg-rose-600 text-white'
                                 : 'text-slate-400 hover:text-slate-200'
-                            }`}
+                            } whitespace-nowrap`}
                           >
                             Bấm Thứ = Cả ngày (1–16)
                           </button>
                           <button
                             type="button"
                             onClick={() => setBusyDayBlockMode('daytime_only')}
-                            className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                            className={`px-2 py-1 rounded-md font-semibold whitespace-nowrap cursor-pointer ${
                               busyDayBlockMode === 'daytime_only'
                                 ? 'bg-sky-600 text-white'
                                 : 'text-slate-400 hover:text-slate-200'
@@ -1986,7 +2080,7 @@ export function CoursePlannerPanel({
                           </button>
                         </div>
 
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 whitespace-nowrap cursor-pointer">
                           <input
                             type="checkbox"
                             checked={busyMatrixEvening}
@@ -2001,7 +2095,7 @@ export function CoursePlannerPanel({
                             onClick={() =>
                               setFilters((prev) => ({ ...prev, busySlots: [] }))
                             }
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300 hover:text-white whitespace-nowrap cursor-pointer"
                           >
                             Xóa lựa chọn
                           </button>
@@ -2017,18 +2111,20 @@ export function CoursePlannerPanel({
                         <button
                           type="button"
                           onClick={() => setBusyMatrixEvening(true)}
-                          className="underline font-semibold cursor-pointer shrink-0"
+                          className="underline font-semibold whitespace-nowrap cursor-pointer shrink-0"
                         >
                           Hiện hàng 12–16
                         </button>
                       </div>
                     )}
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[420px] border-collapse text-[11px]">
+                    <div className="overflow-x-auto no-scrollbar">
+                      <table className="w-full min-w-[300px] border-collapse text-[11px]">
                         <thead>
                           <tr>
-                            <th className="w-16 p-1.5 text-center text-slate-500">Tiết</th>
+                            <th className="w-11 sm:w-14 p-1 text-center text-slate-500 whitespace-nowrap">
+                              Tiết
+                            </th>
                             {[2, 3, 4, 5, 6, 7, 8].map((d) => {
                               const fullDayBlocked = Array.from(
                                 { length: 16 },
@@ -2389,7 +2485,7 @@ export function CoursePlannerPanel({
               </div>
 
               {/* DK13: Responsive stacked cards on mobile (< md) so LT/TH & conflicts appear immediately next to checkbox without horizontal scroll! */}
-              <div className="md:hidden max-h-[28rem] overflow-y-auto space-y-2 pr-0.5">
+              <div className="md:hidden max-h-[28rem] overflow-y-auto no-scrollbar space-y-2 pr-0.5">
                 {manualGroups.slice(0, 120).map((g) => {
                   const {
                     isPicked,
@@ -2840,76 +2936,133 @@ export function CoursePlannerPanel({
                 timetablePalette={timetablePalette}
               />
 
-              {/* Registration Cheat-Sheet Table */}
-              <div className="overflow-x-auto rounded-xl border border-slate-800">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                    <tr>
-                      <th className="py-2 px-3">Mã MH</th>
-                      <th className="py-2 px-3">Tên môn học</th>
-                      <th className="py-2 px-2.5">Nhóm tổ ĐKMH</th>
-                      <th className="py-2 px-2 text-center">TC</th>
-                      <th className="py-2 px-2.5">Giảng viên</th>
-                      <th className="py-2 px-2.5">Cơ sở</th>
-                      <th className="py-2 px-2 text-right">Xóa</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
-                    {(() => {
-                      const ordered = [...activePlanGroups].sort(
-                        (a, b) =>
-                          a.courseCode.localeCompare(b.courseCode) ||
-                          a.groupCode.localeCompare(b.groupCode),
-                      );
-                      const seenCourseCredits = new Set<string>();
-                      return ordered.map((g) => {
+              {/* Registration Cheat-Sheet: Mobile stacked cards (no 7-column squeezing!) + Desktop table */}
+              {(() => {
+                const ordered = [...activePlanGroups].sort(
+                  (a, b) =>
+                    a.courseCode.localeCompare(b.courseCode) ||
+                    a.groupCode.localeCompare(b.groupCode),
+                );
+                const seenMobileCredits = new Set<string>();
+                const seenDesktopCredits = new Set<string>();
+
+                return (
+                  <>
+                    <div className="md:hidden space-y-2">
+                      {ordered.map((g) => {
                         const role = structureMap.get(g.id)?.role ?? 'single';
-                        const showCredits = !seenCourseCredits.has(g.courseCode);
-                        seenCourseCredits.add(g.courseCode);
+                        const showCredits = !seenMobileCredits.has(g.courseCode);
+                        seenMobileCredits.add(g.courseCode);
                         return (
-                          <tr key={g.id}>
-                            <td className="py-2 px-3 font-mono font-bold text-sky-300">
-                              {g.courseCode}
-                            </td>
-                            <td className="py-2 px-3 font-medium text-slate-100">
-                              {g.courseName}
-                            </td>
-                            <td className="py-2 px-2.5 font-mono font-bold text-emerald-300">
-                              <span className="inline-flex items-center gap-1.5">
+                          <div
+                            key={g.id}
+                            className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                 <RoleBadge role={role} />
-                                <span>{g.groupCode}</span>
+                                <span className="font-mono text-xs font-bold text-sky-300 whitespace-nowrap">
+                                  {g.courseCode}
+                                </span>
+                                <span className="text-slate-600">•</span>
+                                <span className="font-mono text-xs font-bold text-emerald-300 whitespace-nowrap">
+                                  {g.groupCode}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 font-mono text-[10.5px] text-slate-300 whitespace-nowrap">
+                                  {showCredits ? `${g.credits} TC` : 'chung môn'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleManualGroup(g)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                                  aria-label="Xóa khỏi phương án"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="text-xs font-semibold text-slate-100 leading-snug">
+                              {g.courseName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+                              <span className="whitespace-nowrap">
+                                GV: <strong className="font-normal text-slate-300">{g.lecturers.join(', ') || '—'}</strong>
                               </span>
-                            </td>
-                            <td className="py-2 px-2 text-center font-mono text-slate-300">
-                              {showCredits ? (
-                                g.credits
-                              ) : (
-                                <span className="text-[10px] text-slate-500">chung môn</span>
-                              )}
-                            </td>
-                            <td className="py-2 px-2.5 text-slate-300">
-                              {g.lecturers.join(', ') || '—'}
-                            </td>
-                            <td className="py-2 px-2.5 text-[11px] text-slate-400">
-                              {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
-                            </td>
-                            <td className="py-2 px-2 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleManualGroup(g)}
-                                className="p-1 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
-                                aria-label="Xóa khỏi phương án"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
+                              <span>
+                                {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
+                              </span>
+                            </div>
+                          </div>
                         );
-                      });
-                    })()}
-                  </tbody>
-                </table>
-              </div>
+                      })}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                          <tr>
+                            <th className="py-2 px-3 whitespace-nowrap">Mã MH</th>
+                            <th className="py-2 px-3 whitespace-nowrap">Tên môn học</th>
+                            <th className="py-2 px-2.5 whitespace-nowrap">Nhóm tổ ĐKMH</th>
+                            <th className="py-2 px-2 text-center whitespace-nowrap">TC</th>
+                            <th className="py-2 px-2.5 whitespace-nowrap">Giảng viên</th>
+                            <th className="py-2 px-2.5 whitespace-nowrap">Cơ sở</th>
+                            <th className="py-2 px-2 text-right whitespace-nowrap">Xóa</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
+                          {ordered.map((g) => {
+                            const role = structureMap.get(g.id)?.role ?? 'single';
+                            const showCredits = !seenDesktopCredits.has(g.courseCode);
+                            seenDesktopCredits.add(g.courseCode);
+                            return (
+                              <tr key={g.id}>
+                                <td className="py-2 px-3 font-mono font-bold text-sky-300 whitespace-nowrap">
+                                  {g.courseCode}
+                                </td>
+                                <td className="py-2 px-3 font-medium text-slate-100">
+                                  {g.courseName}
+                                </td>
+                                <td className="py-2 px-2.5 font-mono font-bold text-emerald-300 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <RoleBadge role={role} />
+                                    <span>{g.groupCode}</span>
+                                  </span>
+                                </td>
+                                <td className="py-2 px-2 text-center font-mono text-slate-300 whitespace-nowrap">
+                                  {showCredits ? (
+                                    g.credits
+                                  ) : (
+                                    <span className="text-[10px] text-slate-500">chung môn</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-2.5 text-slate-300 whitespace-nowrap">
+                                  {g.lecturers.join(', ') || '—'}
+                                </td>
+                                <td className="py-2 px-2.5 text-[11px] text-slate-400">
+                                  {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
+                                </td>
+                                <td className="py-2 px-2 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleManualGroup(g)}
+                                    className="p-1 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                                    aria-label="Xóa khỏi phương án"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                );
+              })()}
             </>
           )}
         </div>

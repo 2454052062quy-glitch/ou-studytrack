@@ -394,9 +394,9 @@ export function TasksPage({
           <button
             type="button"
             onClick={onMarkOverdueDone}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shrink-0"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap cursor-pointer shrink-0"
           >
-            <CheckCheck className="w-3.5 h-3.5" />
+            <CheckCheck className="w-3.5 h-3.5 shrink-0" />
             Đánh dấu {overdueCount} bài quá hạn là Xong
           </button>
         </div>

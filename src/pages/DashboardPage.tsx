@@ -473,18 +473,18 @@ export function DashboardPage({
                 href={courseLinks[s.courseCode]?.trim() || defaultLmsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap shrink-0"
               >
-                <Wifi className="w-3.5 h-3.5" />
+                <Wifi className="w-3.5 h-3.5 shrink-0" />
                 {courseLinks[s.courseCode]?.trim() ? 'Vào lớp Online' : 'Mở LMS Online'}
-                <ExternalLink className="w-3 h-3" />
+                <ExternalLink className="w-3 h-3 shrink-0" />
               </a>
               <button
                 type="button"
                 onClick={() => onEditCourseLink(s.courseCode, s.courseName)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Link2 className="w-3.5 h-3.5" />
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
                 {courseLinks[s.courseCode]?.trim() ? 'Sửa link' : 'Gắn link Meet'}
               </button>
             </div>
@@ -819,15 +819,15 @@ export function DashboardPage({
       {/* Today's Classes (hidden on exam days with 0 regular sessions so no contradictory "chill / trống lịch" card appears) */}
       {showTodayClassesSection && (
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 text-sky-400" />
-            Lịch học hôm nay
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-white flex items-center gap-2 min-w-0">
+            <CalendarDays className="w-4 h-4 text-sky-400 shrink-0" />
+            <span className="truncate">Lịch học hôm nay</span>
           </h3>
           <button
             type="button"
             onClick={onGoSchedule}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+            className="text-xs font-medium text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Xem cả tuần →
           </button>
@@ -1092,11 +1092,11 @@ export function DashboardPage({
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Lịch học hôm nay</span>
-            <CalendarDays className="w-4 h-4 text-sky-400" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+            <span className="truncate">Lịch học hôm nay</span>
+            <CalendarDays className="w-4 h-4 text-sky-400 shrink-0" />
           </div>
           <div
             className={`text-2xl font-bold mt-1.5 ${
@@ -1109,13 +1109,13 @@ export function DashboardPage({
                 ? '—'
                 : todaySessions.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">{todayState.kpiSubtext}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">{todayState.kpiSubtext}</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Deadline ≤ 48h</span>
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+            <span className="truncate">Deadline ≤ 48h</span>
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
           <div
             className={`text-2xl font-bold mt-1.5 ${
@@ -1124,13 +1124,13 @@ export function DashboardPage({
           >
             {urgentTasks.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">cần ưu tiên gấp</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">cần ưu tiên gấp</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Thi &amp; Quan trọng</span>
-            <Flag className="w-4 h-4 ou-exam-accent" />
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+            <span className="truncate">Thi &amp; Quan trọng</span>
+            <Flag className="w-4 h-4 ou-exam-accent shrink-0" />
           </div>
           <div
             className={`text-2xl font-bold mt-1.5 ${
@@ -1139,18 +1139,18 @@ export function DashboardPage({
           >
             {importantOpenCount}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
             / {openTasks.length} việc đang mở
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Đã hoàn thành</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+            <span className="truncate">Đã hoàn thành</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           </div>
           <div className="text-2xl font-bold text-emerald-400 mt-1.5">{doneCount}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">tổng công việc đã xong</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">tổng công việc đã xong</div>
         </div>
       </div>
 

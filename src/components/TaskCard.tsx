@@ -167,34 +167,34 @@ export function TaskCard({
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
             {highlight.badgeLabel && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${highlight.badgeClass}`}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${highlight.badgeClass}`}
               >
                 {renderHighlightIcon(highlight.kind)}
                 {highlight.badgeLabel}
               </span>
             )}
             {!compact && isMilestone && task.priority === 'high' && !isClosed && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold ou-task-badge-high">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold whitespace-nowrap ou-task-badge-high">
                 <Flame className="w-3 h-3 shrink-0" />
                 Ưu tiên cao
               </span>
             )}
             {(!compact || !isMilestone) && (
-              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${src.cls}`}>
+              <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${src.cls}`}>
                 {src.label}
               </span>
             )}
             {personal && personalTag && personalTag !== 'Cá nhân' && (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300">
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 whitespace-nowrap">
                 {personalTag}
               </span>
             )}
             {studyCourseCode && (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-slate-800 text-slate-300">
+              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-medium bg-slate-800 text-slate-300 whitespace-nowrap">
                 {studyCourseCode}
               </span>
             )}
-            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${urgencyBadgeCls}`}>
+            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${urgencyBadgeCls}`}>
               {statusBadgeText}
             </span>
           </div>

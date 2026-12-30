@@ -607,19 +607,19 @@ export function GradesPage({
         <>
           {/* KPI Strip (shown when transcript is imported) */}
           {activeGrades.length > 0 && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>GPA tích lũy (Hệ 4)</span>
-                <GraduationCap className="w-4 h-4 text-emerald-400" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+                <span className="truncate">GPA tích lũy (Hệ 4)</span>
+                <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0" />
               </div>
               {analytics.hasGpa && analytics.gpa4 !== null ? (
                 <>
-                  <div className="flex items-baseline gap-2 mt-1.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5 mt-1.5">
                     <span className="text-2xl font-bold text-emerald-400">
                       {analytics.gpa4.toFixed(2)}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">
+                    <span className="px-2 py-0.5 rounded-md text-[10.5px] sm:text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 whitespace-nowrap">
                       {analytics.academicRank}
                     </span>
                   </div>
@@ -653,10 +653,10 @@ export function GradesPage({
               )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Tín chỉ tích lũy</span>
-                <BookOpen className="w-4 h-4 text-sky-400" />
+            <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+                <span className="truncate">Tín chỉ tích lũy</span>
+                <BookOpen className="w-4 h-4 text-sky-400 shrink-0" />
               </div>
               <div className="text-2xl font-bold text-white mt-1.5">
                 {analytics.accumulatedCredits}
@@ -679,10 +679,10 @@ export function GradesPage({
                 )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>Tỷ lệ điểm A / A+</span>
-                <TrendingUp className="w-4 h-4 text-indigo-400" />
+            <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+                <span className="truncate">Tỷ lệ điểm A / A+</span>
+                <TrendingUp className="w-4 h-4 text-indigo-400 shrink-0" />
               </div>
               {(() => {
                 const totalGraded = Object.values(analytics.letterCounts).reduce((a, b) => a + b, 0);
@@ -699,10 +699,10 @@ export function GradesPage({
               })()}
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span>ĐRL tích lũy</span>
-                <Award className="w-4 h-4 text-amber-400" />
+            <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-400 leading-tight">
+                <span className="truncate">ĐRL tích lũy</span>
+                <Award className="w-4 h-4 text-amber-400 shrink-0" />
               </div>
               <div className="text-2xl font-bold text-amber-300 mt-1.5">
                 {analytics.latestCumDrl ?? '—'}
@@ -812,66 +812,131 @@ export function GradesPage({
                     </button>
 
                     {!isCollapsed && (
-                      <div className="overflow-x-auto border-t border-slate-800/80">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-950/60 text-slate-400 border-b border-slate-800/80">
-                            <tr>
-                              <th className="py-2.5 pl-3 pr-2 sm:px-4 font-semibold">Môn học</th>
-                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">TC</th>
-                              <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap hidden sm:table-cell">QT</th>
-                              <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap hidden sm:table-cell">Thi</th>
-                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">Hệ 10</th>
-                              <th className="py-2.5 px-1.5 sm:px-2 font-semibold text-center whitespace-nowrap">Hệ 4</th>
-                              <th className="py-2.5 pl-1.5 pr-3 sm:px-4 font-semibold text-right whitespace-nowrap">Điểm chữ</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-800/60">
-                            {sem.courses.map((c) => {
-                              const excludedFromGpa = isGradeExcludedFromGpa(c);
-                              return (
-                              <tr key={c.id} className="hover:bg-slate-800/30">
-                                <td className="py-2.5 pl-3 pr-2 sm:px-4">
-                                  <div className="font-medium text-slate-100 leading-snug">{c.courseName}</div>
-                                  <div className="text-[11px] font-mono text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
-                                    <span>{c.courseCode}</span>
-                                    {excludedFromGpa && !c.isExempt && (
-                                      <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
-                                        Không tính GPA
-                                      </span>
-                                    )}
+                      <div className="border-t border-slate-800/80">
+                        {/* Mobile stacked course rows (zero squeezed 3-4 line course titles!) */}
+                        <div className="sm:hidden divide-y divide-slate-800/60">
+                          {sem.courses.map((c) => {
+                            const excludedFromGpa = isGradeExcludedFromGpa(c);
+                            return (
+                              <div key={c.id} className="px-3.5 py-2.5 space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="font-medium text-[13px] text-slate-100 leading-snug min-w-0">
+                                    {c.courseName}
                                   </div>
-                                </td>
-                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono text-slate-300 whitespace-nowrap">
-                                  {c.credits}
-                                </td>
-                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap hidden sm:table-cell">
-                                  {c.processScore ?? '—'}
-                                </td>
-                                <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap hidden sm:table-cell">
-                                  {c.examScore ?? '—'}
-                                </td>
-                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono font-semibold text-slate-200 whitespace-nowrap">
-                                  {c.isExempt ? 'M' : c.score10 ?? '—'}
-                                </td>
-                                <td className="py-2.5 px-1.5 sm:px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
-                                  {c.isExempt ? '—' : c.score4 !== null ? c.score4.toFixed(1) : '—'}
-                                </td>
-                                <td className="py-2.5 pl-1.5 pr-3 sm:px-4 text-right whitespace-nowrap">
                                   <span
-                                    className={`inline-flex items-center justify-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
+                                    className={`inline-flex items-center justify-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
                                       c.letterGrade,
                                       excludedFromGpa,
                                       c.inProgress,
                                     )}`}
                                   >
-                                    {c.inProgress ? resolveInProgressStatusLabel(c) : c.letterGrade || '—'}
+                                    {c.inProgress
+                                      ? resolveInProgressStatusLabel(c)
+                                      : c.letterGrade || '—'}
                                   </span>
-                                </td>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
+                                  <span className="font-mono text-slate-300 whitespace-nowrap">
+                                    {c.courseCode}
+                                  </span>
+                                  <span className="font-mono whitespace-nowrap">
+                                    {c.credits} TC
+                                  </span>
+                                  {!c.isExempt && (
+                                    <span className="font-mono whitespace-nowrap">
+                                      Hệ 10:{' '}
+                                      <strong className="text-slate-200">
+                                        {c.score10 ?? '—'}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  {!c.isExempt && c.score4 !== null && (
+                                    <span className="font-mono whitespace-nowrap">
+                                      Hệ 4:{' '}
+                                      <strong className="text-sky-300">
+                                        {c.score4.toFixed(1)}
+                                      </strong>
+                                    </span>
+                                  )}
+                                  {c.processScore !== null && (
+                                    <span className="font-mono text-slate-500 whitespace-nowrap">
+                                      QT {c.processScore}
+                                      {c.examScore !== null ? ` • Thi ${c.examScore}` : ''}
+                                    </span>
+                                  )}
+                                  {excludedFromGpa && !c.isExempt && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
+                                      Không tính GPA
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Tablet & Desktop 7-column academic transcript table */}
+                        <div className="hidden sm:block overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-950/60 text-slate-400 border-b border-slate-800/80">
+                              <tr>
+                                <th className="py-2.5 px-4 font-semibold">Môn học</th>
+                                <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">TC</th>
+                                <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">QT</th>
+                                <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">Thi</th>
+                                <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">Hệ 10</th>
+                                <th className="py-2.5 px-2 font-semibold text-center whitespace-nowrap">Hệ 4</th>
+                                <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">Điểm chữ</th>
                               </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60">
+                              {sem.courses.map((c) => {
+                                const excludedFromGpa = isGradeExcludedFromGpa(c);
+                                return (
+                                  <tr key={c.id} className="hover:bg-slate-800/30">
+                                    <td className="py-2.5 px-4">
+                                      <div className="font-medium text-slate-100 leading-snug">{c.courseName}</div>
+                                      <div className="text-[11px] font-mono text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                                        <span>{c.courseCode}</span>
+                                        {excludedFromGpa && !c.isExempt && (
+                                          <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] whitespace-nowrap">
+                                            Không tính GPA
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-2 text-center font-mono text-slate-300 whitespace-nowrap">
+                                      {c.credits}
+                                    </td>
+                                    <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap">
+                                      {c.processScore ?? '—'}
+                                    </td>
+                                    <td className="py-2.5 px-2 text-center font-mono text-slate-400 whitespace-nowrap">
+                                      {c.examScore ?? '—'}
+                                    </td>
+                                    <td className="py-2.5 px-2 text-center font-mono font-semibold text-slate-200 whitespace-nowrap">
+                                      {c.isExempt ? 'M' : c.score10 ?? '—'}
+                                    </td>
+                                    <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
+                                      {c.isExempt ? '—' : c.score4 !== null ? c.score4.toFixed(1) : '—'}
+                                    </td>
+                                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                                      <span
+                                        className={`inline-flex items-center justify-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
+                                          c.letterGrade,
+                                          excludedFromGpa,
+                                          c.inProgress,
+                                        )}`}
+                                      >
+                                        {c.inProgress ? resolveInProgressStatusLabel(c) : c.letterGrade || '—'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1537,7 +1602,7 @@ export function GradesPage({
                                       customWeightOpen: false,
                                     })
                                   }
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap transition cursor-pointer ${
                                     active
                                       ? 'bg-sky-600 text-white shadow-sm'
                                       : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-700'
@@ -1554,7 +1619,7 @@ export function GradesPage({
                                   customWeightOpen: !showCustomWeightInput,
                                 })
                               }
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition cursor-pointer ${
                                 showCustomWeightInput
                                   ? 'bg-sky-600 text-white shadow-sm'
                                   : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
@@ -1678,7 +1743,7 @@ export function GradesPage({
                                           });
                                         }
                                       }}
-                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition ${
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono whitespace-nowrap transition ${
                                         impossible
                                           ? 'bg-slate-900/50 text-slate-600 border border-slate-800/60 line-through cursor-not-allowed'
                                           : isSelected
@@ -1824,7 +1889,7 @@ export function GradesPage({
                             setTargetGpa(p.val);
                             setTargetGpaInput(String(p.val));
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                             targetGpa === p.val
                               ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50'
                               : 'bg-slate-950 text-slate-400 border border-slate-800'
@@ -1914,25 +1979,25 @@ export function GradesPage({
                     {goalPlan.retakeRecommendations.slice(0, 8).map((rec, idx) => (
                       <div
                         key={rec.courseCode}
-                        className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs"
+                        className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                           <span className="w-6 h-6 rounded-lg bg-slate-800 text-slate-300 font-bold flex items-center justify-center shrink-0">
                             {idx + 1}
                           </span>
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-100 truncate">
+                            <div className="font-semibold text-slate-100 leading-snug">
                               {rec.courseName}
                             </div>
-                            <div className="text-slate-400">
+                            <div className="text-slate-400 mt-0.5">
                               <span className="font-mono">{rec.courseCode}</span> • {rec.credits} TC • Đang đạt{' '}
-                              <strong className="text-amber-300">
+                              <strong className="text-amber-300 whitespace-nowrap">
                                 {rec.letterGrade} ({rec.currentScore4.toFixed(1)})
                               </strong>
                             </div>
                           </div>
                         </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-mono font-bold shrink-0">
+                        <span className="self-start sm:self-center ml-8 sm:ml-0 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-mono font-bold whitespace-nowrap shrink-0">
                           +{rec.gpaBoostIfA.toFixed(3)} GPA nếu A
                         </span>
                       </div>

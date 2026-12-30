@@ -631,13 +631,24 @@ input[type="range"].progress-slider {
   background: rgba(148, 163, 184, 0.55);
 }
 
-/* Hide scrollbars cleanly on single-row horizontal filter bars (prevents awkward orphan wrapping) */
+/* Hide scrollbars cleanly on focus overlays, single-row filter bars & touch scroll views */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
+}
+
+/* On touch screens, keep native clean feel without forcing thick WebKit scrollbar bars */
+@media (hover: none) and (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
 }
 
 /* Keyboard auto-zoom prevention on iOS Safari & Android PWA is handled cleanly by

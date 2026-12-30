@@ -296,9 +296,9 @@ export function DrlPage({
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
             {isCompletePdfSemester
               ? `Tổng ĐRL (PDF) ${formatOuSemesterShort(activeSemester)}`
               : `Điểm hoạt động ${formatOuSemesterShort(activeSemester)}`}
@@ -307,28 +307,28 @@ export function DrlPage({
             {isCompletePdfSemester ? earnedActivityTotal : `+${earnedActivityTotal}`}
             <span className="text-sm font-normal text-slate-500"> đ</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
             {earnedItems.length} minh chứng đã ghi nhận
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
             {officialSummaryForSelected
               ? 'Điểm ĐRL chính thức'
               : isCompletePdfSemester
                 ? 'Xếp loại học kỳ'
                 : 'Ước tính cuối kỳ'}
           </div>
-          <div className="flex items-baseline gap-2 mt-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1.5">
             <span className={`text-2xl font-bold ${projectedRank.color}`}>
               {projectedTotal}
             </span>
-            <span className="text-xs font-semibold text-slate-300">
+            <span className="text-xs font-semibold text-slate-300 whitespace-nowrap">
               {officialSummaryForSelected?.drlRank || projectedRank.label}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
             {officialSummaryForSelected
               ? 'Đã chốt trên bảng điểm OU'
               : isCompletePdfSemester
@@ -345,24 +345,28 @@ export function DrlPage({
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">ĐRL tích lũy (từ Bảng điểm)</div>
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
+            ĐRL tích lũy (Bảng điểm)
+          </div>
           <div className="text-2xl font-bold text-amber-300 mt-1.5">
             {latestCumDrl ?? '—'}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
             {drlHistory.length > 0
               ? `Trung bình ${drlHistory.length} kỳ trước`
               : 'Import bảng điểm .xlsx để hiện'}
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90">
-          <div className="text-xs text-slate-400">Sự kiện đang săn slot</div>
+        <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
+            Sự kiện đang săn slot
+          </div>
           <div className="text-2xl font-bold text-sky-400 mt-1.5">
             {upcomingItems.length}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
+          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
             sự kiện sắp mở đăng ký
           </div>
         </div>
@@ -727,17 +731,17 @@ export function DrlPage({
                     <button
                       type="button"
                       onClick={() => void onCreateReminderForEvent(ev)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 whitespace-nowrap cursor-pointer"
                     >
-                      <Bell className="w-3.5 h-3.5" />
+                      <Bell className="w-3.5 h-3.5 shrink-0" />
                       Đặt nhắc
                     </button>
                     <button
                       type="button"
                       onClick={() => void onMarkEventEarned(ev)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       Đã tham gia
                     </button>
                     <button

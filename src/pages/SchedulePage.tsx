@@ -805,22 +805,22 @@ export function SchedulePage({
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeCls}`}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold whitespace-nowrap ${badgeCls}`}
                       >
                         {isPast && <CheckCircle2 className="w-3 h-3 shrink-0" />}
                         {isPast ? 'Đã hoàn thành' : cd.label}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-slate-800 text-slate-200">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-slate-800 text-slate-200 whitespace-nowrap">
                         {ex.courseCode}
                       </span>
                       {ex.examType && (
-                        <span className="px-2 py-0.5 rounded-md text-[11px] ou-exam-badge font-medium">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] ou-exam-badge font-medium whitespace-nowrap">
                           {ex.examType}
                         </span>
                       )}
                       {ex.isBanned && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ou-exam-btn">
-                          <AlertTriangle className="w-3 h-3" /> Cấm thi
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ou-exam-btn whitespace-nowrap">
+                          <AlertTriangle className="w-3 h-3 shrink-0" /> Cấm thi
                         </span>
                       )}
                     </div>
@@ -1671,18 +1671,18 @@ export function SchedulePage({
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between text-[11px] text-slate-400">
-                            <span>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span className="min-w-0 leading-snug">
                               {s.courseCode} • Nhóm {s.groupCode || '—'} • Tiết {s.startPeriod}–
                               {s.startPeriod + s.periodCount - 1} • GV: {s.lecturer || '—'}
                             </span>
                             {s.gcalSyncStatus === 'synced' ? (
-                              <span className="inline-flex items-center gap-1 text-emerald-400">
-                                <CheckCircle2 className="w-3 h-3" /> GCal
+                              <span className="inline-flex items-center gap-1 text-emerald-400 whitespace-nowrap shrink-0">
+                                <CheckCircle2 className="w-3 h-3 shrink-0" /> GCal
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-slate-500">
-                                <Clock className="w-3 h-3" /> Chờ GCal
+                              <span className="inline-flex items-center gap-1 text-slate-500 whitespace-nowrap shrink-0">
+                                <Clock className="w-3 h-3 shrink-0" /> Chờ GCal
                               </span>
                             )}
                           </div>
@@ -1781,26 +1781,26 @@ export function SchedulePage({
                           href={getOnlineLink(course.courseCode)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold whitespace-nowrap shrink-0"
                         >
-                          <Wifi className="w-3.5 h-3.5" />
+                          <Wifi className="w-3.5 h-3.5 shrink-0" />
                           {hasLink ? 'Vào Online' : 'Mở LMS'}
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3 h-3 shrink-0" />
                         </a>
                         <button
                           type="button"
                           onClick={() =>
                             onEditCourseLink(course.courseCode, course.courseName)
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          <Link2 className="w-3.5 h-3.5" />
+                          <Link2 className="w-3.5 h-3.5 shrink-0" />
                           {hasLink ? 'Sửa link' : 'Gắn link Online'}
                         </button>
                       </>
                     )}
                     {offlineCnt > 0 && (
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium whitespace-nowrap shrink-0">
                         {offlineCnt} Tại phòng
                       </span>
                     )}
@@ -2043,7 +2043,7 @@ export function SchedulePage({
                               }
                             : undefined
                         }
-                        className={`px-2 py-1 rounded-lg text-[11px] font-mono border transition cursor-pointer ${
+                        className={`px-2 py-1 rounded-lg text-[11px] font-mono border whitespace-nowrap transition cursor-pointer ${
                           meta
                             ? 'font-bold shadow-sm'
                             : s.isOnline

@@ -468,7 +468,7 @@ export function FocusModeModal({
     totalSeconds > 0 ? Math.round(((totalSeconds - remainingSeconds) / totalSeconds) * 100) : 0;
 
   return createPortal(
-    <div className="fixed inset-0 z-[120] bg-slate-950 text-slate-100 flex flex-col overflow-y-auto safe-top safe-bottom">
+    <div className="fixed inset-0 z-[120] bg-slate-950 text-slate-100 flex flex-col overflow-hidden safe-top safe-bottom">
       {/* Top Lock Bar */}
       <div className="shrink-0 px-3 sm:px-6 py-3 border-b border-slate-800/80 flex items-center justify-between gap-2 bg-slate-900/90 backdrop-blur">
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -577,25 +577,32 @@ export function FocusModeModal({
         </div>
       )}
 
-      {/* Main Focus Content */}
-      <div className="flex-1 w-full max-w-xl mx-auto px-4 sm:px-6 py-5 flex flex-col justify-between gap-4">
+      {/* Main Focus Content (hidden scrollbar on all platforms for distraction-free focus) */}
+      <div className="flex-1 overflow-y-auto no-scrollbar overscroll-contain">
+        <div className="min-h-full w-full max-w-xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col justify-between gap-3.5 sm:gap-4">
         {/* Active Task Pill */}
         {task && (
-          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
+          <div className="p-3 sm:p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2.5">
             <div className="min-w-0">
-              <div className="text-[11px] text-sky-400 font-semibold uppercase tracking-wider">
+              <div className="text-[10.5px] sm:text-[11px] text-sky-400 font-semibold uppercase tracking-wider">
                 Đang tập trung vào Task
               </div>
               <div className="text-sm font-bold text-white truncate mt-0.5">{task.title}</div>
             </div>
-            <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs font-bold text-sky-300 shrink-0">
-              {task.progress}%
-            </span>
+            {task.courseCode && !task.courseCode.startsWith('PERSONAL:') ? (
+              <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-[11px] font-bold text-sky-300 whitespace-nowrap shrink-0">
+                {task.courseCode}
+              </span>
+            ) : task.progress > 0 ? (
+              <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs font-bold text-sky-300 whitespace-nowrap shrink-0">
+                {task.progress}%
+              </span>
+            ) : null}
           </div>
         )}
 
         {/* Timer Display */}
-        <div className="p-5 sm:p-7 rounded-3xl bg-slate-900/85 border border-slate-800 text-center space-y-4">
+        <div className="p-4 sm:p-6 rounded-3xl bg-slate-900/85 border border-slate-800 text-center space-y-3.5 sm:space-y-4">
           {/* Duration Presets (strictly single horizontal row — never drops 15p nghỉ lonely onto row 2) */}
           <div className="flex flex-nowrap items-center justify-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
             {PRESET_MINUTES.map((p) => {
@@ -685,9 +692,9 @@ export function FocusModeModal({
           )}
 
           {distractions > 0 && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300">
+            <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300 leading-snug text-balance">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              Đã rời màn hình {distractions} lần trong phiên này — cố giữ tập trung nhé!
+              <span>Đã rời màn hình {distractions} lần — cố giữ tập trung nhé!</span>
             </div>
           )}
 
@@ -809,12 +816,12 @@ export function FocusModeModal({
 
           {/* 2. YouTube Music / Lofi Paste & Loop Embed */}
           <div className="pt-3 border-t border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Video className="w-4 h-4 text-rose-400" />
-                Nhạc YouTube (Lofi / Piano / Study)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5 min-w-0">
+                <Video className="w-4 h-4 text-rose-400 shrink-0" />
+                <span className="truncate">Nhạc YouTube (Lofi / Study)</span>
               </span>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 whitespace-nowrap shrink-0 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={prefs.youtubeLoop}
@@ -865,9 +872,10 @@ export function FocusModeModal({
         </div>
 
         {/* Helpful OS Lock Tip */}
-        <p className="text-[10.5px] text-slate-500 text-center leading-relaxed">
+        <p className="text-[10.5px] text-slate-500 text-center leading-relaxed pb-1">
           Mẹo khóa cứng cả nút Home ngoài trình duyệt: Trên <strong>iPhone</strong> bật <em>Cài đặt → Trợ năng → Truy cập được hướng dẫn</em>; trên <strong>Android</strong> bật <em>Ghim ứng dụng (App Pinning)</em>.
         </p>
+        </div>
       </div>
     </div>,
     document.body,
