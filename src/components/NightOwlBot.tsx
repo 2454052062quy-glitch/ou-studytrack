@@ -319,12 +319,12 @@ export function NightOwlBot({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         title="Chạm để đánh thức Ú hoặc kéo để di chuyển"
-        className={`pointer-events-auto flex items-end gap-0 touch-none select-none ${
+        className={`pointer-events-auto flex items-end gap-2.5 touch-none select-none ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         } ${closing ? 'ou-u-fly-out' : 'ou-nightbot-peek'}`}
       >
         {/* Cozy Conversational Speech Bubble */}
-        <div className="ou-u-bubble relative -mr-2 mb-2 max-w-[208px] sm:max-w-[234px] px-3 py-2.5 rounded-[18px] rounded-br-[6px] bg-[#162332] border border-[#2C5270]/70 shadow-[0_12px_30px_rgba(2,6,23,0.45)] space-y-2">
+        <div className="ou-u-bubble relative z-20 mb-2 max-w-[206px] sm:max-w-[234px] px-3 py-2.5 rounded-[18px] rounded-br-[6px] bg-[#162332] border border-[#2C5270]/70 shadow-[0_12px_30px_rgba(2,6,23,0.45)] space-y-2">
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] font-bold tracking-tight text-[#A99BEF]">
@@ -359,10 +359,10 @@ export function NightOwlBot({
             </button>
           </div>
 
-          {/* Soft tail pointing right into Ú */}
+          {/* Soft tail pointing cleanly toward Ú without ever colliding during sway */}
           <span
             aria-hidden="true"
-            className="ou-u-tail absolute -right-1.5 bottom-2.5 w-3 h-3 rotate-45 bg-[#162332] border-r border-t border-[#2C5270]/70"
+            className="ou-u-tail absolute -right-1.5 bottom-5 w-3 h-3 rotate-45 bg-[#162332] border-r border-t border-[#2C5270]/70"
           />
         </div>
 
