@@ -6,12 +6,15 @@ interface MascotUSvgProps {
 }
 
 /**
- * Official OUMate Mascot "Ú" — minimalist 2D round sleepy owl:
- * - Body: #245477 | Belly: #EAF4FF | Beak & Feet: #FFD580
- * - Sleep cap: #A99BEF | Blush: #F6A6B2 | 4-point OUMate star: #36DFE8
- * Zero neon borders, zero harsh glow; cozy warm bedtime aesthetic.
+ * Official OUMate Mascot "Ú" — Kawaii Plush Chibi Owl (v2):
+ * - Squishy mochi-round body (#245477) with visible owl ear tuft & tilted lavender sleep cap (#A99BEF)
+ * - Heart-curved soft facial disc & belly (#EAF4FF), cute golden beak & feet (#FFD580), rosy blush (#F6A6B2)
+ * - Dangling OUMate 4-point star (#36DFE8) swaying independently + soft twinkling sparkles
+ * - Multi-layered live animations: swaying body, fluttering wings, slow blinking glossy eyes,
+ *   eye-rubbing (22h), cozy yawning & hugging pillow (23h), nodding off (0h),
+ *   sleeping snore bubble + Zzz (1h-3h), tucked under quilted blanket (3h+), and bouncy startle on tap!
  */
-export function MascotUSvg({ mood, className = 'w-[88px] h-[88px]' }: MascotUSvgProps) {
+export function MascotUSvg({ mood, className = 'w-[100px] h-[100px]' }: MascotUSvgProps) {
   const isRubbing = mood === 'rubbing';
   const isYawning = mood === 'yawning';
   const isNodding = mood === 'nodding';
@@ -20,24 +23,77 @@ export function MascotUSvg({ mood, className = 'w-[88px] h-[88px]' }: MascotUSvg
   const isStartled = mood === 'startled';
   const isHappy = mood === 'happy';
 
-  const bodyAnimClass = isStartled
+  const wholeBodyAnim = isStartled
     ? 'ou-u-startle'
     : isNodding
       ? 'ou-u-nod'
       : isDozing || isBlanket
-        ? 'ou-u-breathe-slow'
-        : 'ou-u-breathe';
+        ? 'ou-u-sleep-sway'
+        : 'ou-u-sway';
 
   const showPillow = isYawning || isNodding || isDozing || isStartled;
   const showZzz = isDozing || isBlanket;
 
   return (
     <svg
-      viewBox="0 0 120 120"
-      className={`${className} select-none overflow-visible drop-shadow-[0_6px_12px_rgba(15,23,42,0.28)]`}
+      viewBox="0 0 132 132"
+      className={`${className} select-none overflow-visible drop-shadow-[0_8px_16px_rgba(10,20,36,0.32)]`}
       aria-hidden="true"
     >
-      {/* Floating warm sleepy Zzz (1h–5h) */}
+      <defs>
+        <linearGradient id="ouUPlushBody" x1="25%" y1="10%" x2="75%" y2="95%">
+          <stop offset="0%" stopColor="#2F6A94" />
+          <stop offset="55%" stopColor="#245477" />
+          <stop offset="100%" stopColor="#1B415E" />
+        </linearGradient>
+        <linearGradient id="ouUPlushCap" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#BCB0F7" />
+          <stop offset="100%" stopColor="#9484E3" />
+        </linearGradient>
+        <linearGradient id="ouUPillow" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#E9E4FA" />
+        </linearGradient>
+        <linearGradient id="ouUBlanket" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#B8ABF5" />
+          <stop offset="100%" stopColor="#9281DF" />
+        </linearGradient>
+      </defs>
+
+      {/* Soft grounded shadow beneath Ú */}
+      <ellipse
+        cx="64"
+        cy="121"
+        rx="34"
+        ry="5.5"
+        fill="#0B1622"
+        opacity="0.28"
+        className="ou-u-shadow"
+      />
+
+      {/* Ambient twinkling fairy sparkles ("lung linh" without harsh neon!) */}
+      <g>
+        <path
+          className="ou-u-twinkle-1"
+          fill="#FFD580"
+          d="M15 26 C16.2 30.2 17.3 31.3 21.5 32.5 C17.3 33.7 16.2 34.8 15 39 C13.8 34.8 12.7 33.7 8.5 32.5 C12.7 31.3 13.8 30.2 15 26 Z"
+        />
+        <circle className="ou-u-twinkle-2" cx="25" cy="18" r="2.2" fill="#36DFE8" />
+        <path
+          className="ou-u-twinkle-3"
+          fill="#36DFE8"
+          d="M114 20 C114.9 23.2 115.8 24.1 119 25 C115.8 25.9 114.9 26.8 114 30 C113.1 26.8 112.2 25.9 109 25 C112.2 24.1 113.1 23.2 114 20 Z"
+        />
+        {isHappy && (
+          <path
+            className="ou-u-twinkle-2"
+            fill="#F6A6B2"
+            d="M21 53 C21 49.5 25.5 48.5 27 51.5 C28.5 48.5 33 49.5 33 53 C33 56.8 27 60.5 27 60.5 C27 60.5 21 56.8 21 53 Z"
+          />
+        )}
+      </g>
+
+      {/* Floating warm Zzz when sleeping (1h–5h) */}
       {showZzz && (
         <g
           className="ou-u-zzz"
@@ -45,258 +101,330 @@ export function MascotUSvg({ mood, className = 'w-[88px] h-[88px]' }: MascotUSvg
           fontFamily="ui-rounded, -apple-system, BlinkMacSystemFont, sans-serif"
           fontWeight="800"
         >
-          <text x="90" y="28" fontSize="11" opacity="0.88">z</text>
-          <text x="99" y="18" fontSize="14" opacity="0.72">Z</text>
+          <text x="97" y="33" fontSize="11.5" opacity="0.9">z</text>
+          <text x="107" y="21" fontSize="15" opacity="0.78">Z</text>
         </g>
       )}
 
-      {/* Startled exclamation spark when tapped! */}
+      {/* Bouncy startled burst marks when tapped! */}
       {isStartled && (
         <g className="ou-u-pop" fill="#FFD580">
-          <rect x="93" y="13" width="4.5" height="13" rx="2.25" transform="rotate(14 95 19)" />
-          <circle cx="93.5" cy="30.5" r="2.6" />
+          <rect x="97" y="10" width="5" height="15" rx="2.5" transform="rotate(16 99 17)" />
+          <circle cx="96.5" cy="29.5" r="3" />
+          <path
+            fill="#36DFE8"
+            d="M26 15 C27.4 20 28.6 21.2 33.6 22.6 C28.6 24 27.4 25.2 26 30.2 C24.6 25.2 23.4 24 18.4 22.6 C23.4 21.2 24.6 20 26 15 Z"
+          />
         </g>
       )}
 
-      <g className={bodyAnimClass} style={{ transformOrigin: '60px 98px' }}>
-        {/* Soft round feet (#FFD580) */}
+      {/* MAIN ANIMATED CHARACTER GROUP */}
+      <g className={wholeBodyAnim} style={{ transformOrigin: '64px 115px' }}>
+        {/* Cute tiny stubby feet (#FFD580) */}
         {!isBlanket && (
           <g fill="#FFD580">
-            <ellipse cx="45" cy="105" rx="8.5" ry="4.5" />
-            <ellipse cx="75" cy="105" rx="8.5" ry="4.5" />
-          </g>
-        )}
-
-        {/* Round chubby owl body (#245477) */}
-        <ellipse cx="60" cy="68" rx="38" ry="37" fill="#245477" />
-
-        {/* Subtle soft ear tufts peeking beneath the sleep cap */}
-        <path d="M27 46 Q24 34 35 37 Z" fill="#245477" />
-        <path d="M93 46 Q96 34 85 37 Z" fill="#245477" />
-
-        {/* Soft creamy belly (#EAF4FF) */}
-        <ellipse cx="60" cy="79" rx="25" ry="23" fill="#EAF4FF" />
-
-        {/* Tiny subtle feather scallops on belly */}
-        <g fill="none" stroke="#C5DCF2" strokeWidth="1.8" strokeLinecap="round" opacity="0.85">
-          <path d="M48 77 Q51 80 54 77" />
-          <path d="M57 81 Q60 84 63 81" />
-          <path d="M66 77 Q69 80 72 77" />
-        </g>
-
-        {/* Left wing (#1D4563) */}
-        {isRubbing ? (
-          /* Left wing raised up rubbing eye gently */
-          <g className="ou-u-rub" style={{ transformOrigin: '31px 67px' }}>
-            <ellipse
-              cx="35"
-              cy="61"
-              rx="10"
-              ry="15"
-              transform="rotate(34 35 61)"
-              fill="#1D4563"
+            <ellipse cx="48" cy="114" rx="9" ry="5" />
+            <ellipse cx="80" cy="114" rx="9" ry="5" />
+            {/* Tiny cute toe creases */}
+            <path
+              d="M45 113 L45 117 M51 113 L51 117 M77 113 L77 117 M83 113 L83 117"
+              stroke="#E8B454"
+              strokeWidth="1.4"
+              strokeLinecap="round"
             />
           </g>
-        ) : isStartled ? (
-          /* Wings flapped slightly outward in surprise */
-          <ellipse
-            cx="21"
-            cy="68"
-            rx="9"
-            ry="16"
-            transform="rotate(26 21 68)"
-            fill="#1D4563"
-          />
-        ) : (
-          <ellipse
-            cx="25"
-            cy="73"
-            rx="9"
-            ry="16"
-            transform="rotate(14 25 73)"
-            fill="#1D4563"
-          />
         )}
 
-        {/* Right wing (#1D4563) */}
-        {isStartled ? (
-          <ellipse
-            cx="99"
-            cy="68"
-            rx="9"
-            ry="16"
-            transform="rotate(-26 99 68)"
-            fill="#1D4563"
-          />
-        ) : (
-          <ellipse
-            cx="95"
-            cy="73"
-            rx="9"
-            ry="16"
-            transform="rotate(-14 95 73)"
-            fill="#1D4563"
-          />
+        {/* Left wing — lively flutter or eye-rubbing! */}
+        {!isRubbing && !isBlanket && (
+          <g
+            className={isStartled ? 'ou-u-wing-flap-l' : 'ou-u-wing-l'}
+            style={{ transformOrigin: '30px 72px' }}
+          >
+            <path
+              d="M31 64 C16 69 13 86 22 96 C27 101 34 97 36 87 Z"
+              fill="#1E4663"
+            />
+          </g>
         )}
 
-        {/* Facial eye mask discs (subtle warm lighter blue-grey) */}
-        <circle cx="44" cy="57" r="14.5" fill="#EAF4FF" opacity="0.96" />
-        <circle cx="76" cy="57" r="14.5" fill="#EAF4FF" opacity="0.96" />
+        {/* Right wing — lively flutter! */}
+        {!isBlanket && (
+          <g
+            className={isStartled ? 'ou-u-wing-flap-r' : 'ou-u-wing-r'}
+            style={{ transformOrigin: '98px 72px' }}
+          >
+            <path
+              d="M97 64 C112 69 115 86 106 96 C101 101 94 97 92 87 Z"
+              fill="#1E4663"
+            />
+          </g>
+        )}
 
-        {/* Rosy blush cheeks (#F6A6B2) */}
-        <ellipse cx="32" cy="67.5" rx="6" ry="3.4" fill="#F6A6B2" opacity="0.72" />
-        <ellipse cx="88" cy="67.5" rx="6" ry="3.4" fill="#F6A6B2" opacity="0.72" />
+        {/* Iconic fluffy left OWL EAR TUFT peeking proudly out beside tilted sleep cap! */}
+        <path
+          d="M27 52 C20 35 28 24 44 33 C40 41 34 48 27 52 Z"
+          fill="#245477"
+        />
+        <path
+          d="M28 47 C25 38 29 32 37 36 Z"
+          fill="#35719B"
+          opacity="0.55"
+        />
 
-        {/* EYES by mood */}
+        {/* Chubby mochi-pear plush owl body (#245477) */}
+        <path
+          d="M64 31 C88 31 104 49 105 74 C106 99 90 114 64 114 C38 114 22 99 23 74 C24 49 40 31 64 31 Z"
+          fill="url(#ouUPlushBody)"
+        />
+
+        {/* Classic adorable HEART-SHAPED creamy owl face + fluffy round belly (#EAF4FF) */}
+        <path
+          d="M64 53 C57 42 35 42 32 61 C30 72 36 80 41 83 C36 96 46 110 64 110 C82 110 92 96 87 83 C92 80 98 72 96 61 C93 42 71 42 64 53 Z"
+          fill="#EAF4FF"
+        />
+
+        {/* Cute soft brow highlight feathers above eyes */}
+        <path
+          d="M36 47 Q48 41 64 52 Q80 41 92 47"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeOpacity="0.45"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+
+        {/* Tiny fluffy belly feather marks */}
+        <g fill="none" stroke="#BDD6EE" strokeWidth="2" strokeLinecap="round" opacity="0.9">
+          <path d="M51 90 Q54 93.5 57 90" />
+          <path d="M61 95 Q64 98.5 67 95" />
+          <path d="M71 90 Q74 93.5 77 90" />
+        </g>
+
+        {/* Warm squishy rosy blush cheeks (#F6A6B2) */}
+        <ellipse cx="37.5" cy="73.5" rx="6.8" ry="3.8" fill="#F6A6B2" opacity="0.82" />
+        <ellipse cx="90.5" cy="73.5" rx="6.8" ry="3.8" fill="#F6A6B2" opacity="0.82" />
+        {/* Tiny cute blush shine lines */}
+        <path
+          d="M35.5 74.5 L37 72.5 M39 74.5 L40.5 72.5 M88 74.5 L89.5 72.5 M91.5 74.5 L93 72.5"
+          stroke="#FFFFFF"
+          strokeOpacity="0.55"
+          strokeWidth="1.1"
+          strokeLinecap="round"
+        />
+
+        {/* EXPRESSIVE KAWAII EYES */}
         {isStartled ? (
-          /* Wide awake startled eyes! */
+          /* HUGE sparkling wide-awake startled eyes! */
           <g>
-            <circle cx="44" cy="57" r="8.2" fill="#13293D" />
-            <circle cx="41.5" cy="54.2" r="2.8" fill="#FFFFFF" />
-            <circle cx="46.5" cy="59.5" r="1.2" fill="#FFFFFF" />
+            <circle cx="47.5" cy="63.5" r="9.4" fill="#13293D" />
+            <circle cx="44.5" cy="60" r="3.4" fill="#FFFFFF" />
+            <circle cx="50.5" cy="66.8" r="1.5" fill="#FFFFFF" />
+            <circle cx="48.8" cy="59.5" r="1.1" fill="#36DFE8" />
 
-            <circle cx="76" cy="57" r="8.2" fill="#13293D" />
-            <circle cx="73.5" cy="54.2" r="2.8" fill="#FFFFFF" />
-            <circle cx="78.5" cy="59.5" r="1.2" fill="#FFFFFF" />
+            <circle cx="80.5" cy="63.5" r="9.4" fill="#13293D" />
+            <circle cx="77.5" cy="60" r="3.4" fill="#FFFFFF" />
+            <circle cx="83.5" cy="66.8" r="1.5" fill="#FFFFFF" />
+            <circle cx="81.8" cy="59.5" r="1.1" fill="#36DFE8" />
           </g>
         ) : isHappy ? (
-          /* Cozy happy curved eyes (^ ^) */
-          <g fill="none" stroke="#13293D" strokeWidth="3" strokeLinecap="round">
-            <path d="M36 58 Q44 50 52 58" />
-            <path d="M68 58 Q76 50 84 58" />
+          /* Pure joyful curved happy eyes (^ ^) */
+          <g fill="none" stroke="#13293D" strokeWidth="3.2" strokeLinecap="round">
+            <path d="M39 65 Q47.5 55 56 65" />
+            <path d="M72 65 Q80.5 55 89 65" />
           </g>
         ) : isDozing || isBlanket ? (
-          /* Deep asleep closed U-eyes */
-          <g fill="none" stroke="#13293D" strokeWidth="2.8" strokeLinecap="round">
-            <path d="M36 58 Q44 64.5 52 58" />
-            <path d="M68 58 Q76 64.5 84 58" />
+          /* Deep peaceful closed sleepy arcs */
+          <g fill="none" stroke="#13293D" strokeWidth="3" strokeLinecap="round">
+            <path d="M39 64.5 Q47.5 71 56 64.5" />
+            <path d="M72 64.5 Q80.5 71 89 64.5" />
+            {/* Delicate little lash flicks */}
+            <path d="M38.5 65.5 L36.5 67.5 M89.5 65.5 L91.5 67.5" strokeWidth="2.1" />
           </g>
         ) : isYawning ? (
-          /* Squinting tightly while yawning */
-          <g fill="none" stroke="#13293D" strokeWidth="2.8" strokeLinecap="round">
-            <path d="M36.5 56 Q44 61 51.5 56" />
-            <path d="M68.5 56 Q76 61 83.5 56" />
+          /* Cute cozy squint eyes while yawning ( > < soft arcs) */
+          <g fill="none" stroke="#13293D" strokeWidth="3" strokeLinecap="round">
+            <path d="M39.5 62.5 Q47.5 68 55.5 62.5" />
+            <path d="M72.5 62.5 Q80.5 68 88.5 62.5" />
           </g>
         ) : (
-          /* Big sleepy eyes with droopy heavy eyelids (rubbing = 45% droop, nodding = 62% droop) */
-          <g className="ou-u-slow-blink" style={{ transformOrigin: '60px 57px' }}>
-            {/* Pupils */}
-            <circle cx="44" cy="59" r="6.8" fill="#13293D" />
-            <circle cx="42" cy="57" r="2.1" fill="#FFFFFF" />
+          /* Big glossy anime/chibi eyes with animated slow-blinking heavy sleepy lids! */
+          <g className="ou-u-slow-blink" style={{ transformOrigin: '64px 64px' }}>
+            {/* Glossy eyes with double catchlights */}
+            <circle cx="47.5" cy="64.5" r="8.2" fill="#13293D" />
+            <circle cx="44.8" cy="62" r="2.7" fill="#FFFFFF" />
+            <circle cx="50" cy="67.5" r="1.2" fill="#FFFFFF" />
 
-            <circle cx="76" cy="59" r="6.8" fill="#13293D" />
-            <circle cx="74" cy="57" r="2.1" fill="#FFFFFF" />
+            <circle cx="80.5" cy="64.5" r="8.2" fill="#13293D" />
+            <circle cx="77.8" cy="62" r="2.7" fill="#FFFFFF" />
+            <circle cx="83" cy="67.5" r="1.2" fill="#FFFFFF" />
 
-            {/* Heavy droopy upper eyelids in body blue #245477 */}
+            {/* Heavy warm sleepy eyelids (drooping naturally!) */}
             <path
+              className={isNodding ? 'ou-u-lid-droop' : undefined}
               d={
                 isNodding
-                  ? 'M29 56 Q44 61.5 59 56 L59 42 L29 42 Z'
-                  : 'M29 52 Q44 57 59 52 L59 42 L29 42 Z'
+                  ? 'M37 62 Q47.5 66.5 58 62 L58 51 L37 51 Z'
+                  : 'M37 58.5 Q47.5 62.5 58 58.5 L58 51 L37 51 Z'
               }
-              fill="#245477"
-            />
-            <path
-              d={
-                isNodding
-                  ? 'M61 56 Q76 61.5 91 56 L91 42 L61 42 Z'
-                  : 'M61 52 Q76 57 91 52 L91 42 L61 42 Z'
-              }
-              fill="#245477"
-            />
-            {/* Soft eyelid crease line */}
-            <path
-              d={isNodding ? 'M31 56.5 Q44 61 57 56.5' : 'M31 52.5 Q44 56.5 57 52.5'}
-              fill="none"
-              stroke="#193A52"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-            <path
-              d={isNodding ? 'M63 56.5 Q76 61 89 56.5' : 'M63 52.5 Q76 56.5 89 52.5'}
-              fill="none"
-              stroke="#193A52"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </g>
-        )}
-
-        {/* Cute small yellow beak (#FFD580) + yawn mouth when yawning */}
-        {isYawning ? (
-          <g className="ou-u-yawn" style={{ transformOrigin: '60px 67px' }}>
-            <path d="M55 61.5 Q60 58.5 65 61.5 L60 65 Z" fill="#FFD580" />
-            <ellipse cx="60" cy="68.5" rx="5.2" ry="6.2" fill="#E58B97" stroke="#FFD580" strokeWidth="1.8" />
-          </g>
-        ) : (
-          <path
-            d="M54.5 62.5 Q60 60.5 65.5 62.5 Q62.8 68 60 69.5 Q57.2 68 54.5 62.5 Z"
-            fill="#FFD580"
-          />
-        )}
-
-        {/* Cozy little sleep cap (#A99BEF) draped softly to the side with OUMate 4-point star (#36DFE8) */}
-        <g>
-          {/* Main cap droop */}
-          <path
-            d="M27 42 C31 18 59 10 82 20 C94 25 102 36 104 49 C96 47 91 42 87 38 C76 34 45 34 27 42 Z"
-            fill="#A99BEF"
-          />
-          {/* Cap cuff band */}
-          <path
-            d="M24 41 C43 32 76 32 94 41 C95 45 92 48 88 47 C72 40 46 40 30 47 C26 48 23 45 24 41 Z"
-            fill="#C7BEF8"
-          />
-          {/* Hanging OUMate 4-point star (#36DFE8) at cap tip */}
-          <path
-            fill="#36DFE8"
-            d="M104 42 C105.4 47.4 106.8 48.8 112.2 50.2 C106.8 51.6 105.4 53 104 58.4 C102.6 53 101.2 51.6 95.8 50.2 C101.2 48.8 102.6 47.4 104 42 Z"
-          />
-        </g>
-
-        {/* Cozy little pillow hugged by Ú (23h–3h & startled) */}
-        {showPillow && !isBlanket && (
-          <g transform="translate(0, 2)">
-            {/* Pillow shape */}
-            <path
-              d="M36 77 Q60 73 84 77 Q88 89 84 100 Q60 104 36 100 Q32 89 36 77 Z"
-              fill="#F5F0FF"
-              stroke="#C9C0EC"
-              strokeWidth="1.6"
-            />
-            {/* Tiny pastel star embroidery on pillow */}
-            <path
-              fill="#A99BEF"
-              opacity="0.7"
-              d="M60 83 C60.7 86.2 61.6 87 64.8 87.8 C61.6 88.5 60.7 89.4 60 92.6 C59.3 89.4 58.4 88.5 55.2 87.8 C58.4 87 59.3 86.2 60 83 Z"
-            />
-            {/* Cute wing tips hugging over the pillow edges */}
-            <ellipse cx="36" cy="87" rx="7" ry="5" transform="rotate(18 36 87)" fill="#1D4563" />
-            <ellipse cx="84" cy="87" rx="7" ry="5" transform="rotate(-18 84 87)" fill="#1D4563" />
-          </g>
-        )}
-
-        {/* After 3h: Ú pulls a warm cozy blanket all the way up and sleeps completely! =)))) */}
-        {isBlanket && (
-          <g>
-            {/* Blanket mound covering body & beak */}
-            <path
-              d="M16 74 C32 64 88 64 104 74 C107 88 102 104 92 109 L28 109 C18 104 13 88 16 74 Z"
-              fill="#A99BEF"
-            />
-            {/* Soft folded top edge of blanket */}
-            <path
-              d="M16 74 C34 65 86 65 104 74 C104 79 101 82 97 82 C78 75 42 75 23 82 C19 82 16 79 16 74 Z"
               fill="#EAF4FF"
             />
-            {/* Tiny OUMate star pattern on blanket */}
+            <path
+              className={isNodding ? 'ou-u-lid-droop' : undefined}
+              d={
+                isNodding
+                  ? 'M70 62 Q80.5 66.5 91 62 L91 51 L70 51 Z'
+                  : 'M70 58.5 Q80.5 62.5 91 58.5 L91 51 L70 51 Z'
+              }
+              fill="#EAF4FF"
+            />
+            {/* Soft curved sleepy lash lines */}
+            <path
+              d={isNodding ? 'M38 62.5 Q47.5 66.5 57 62.5' : 'M38 59 Q47.5 62.8 57 59'}
+              fill="none"
+              stroke="#1E4663"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path
+              d={isNodding ? 'M71 62.5 Q80.5 66.5 90 62.5' : 'M71 59 Q80.5 62.8 90 59'}
+              fill="none"
+              stroke="#1E4663"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {/* Cute tiny golden beak (#FFD580) & dainty yawn / sleep snore bubble */}
+        {isYawning ? (
+          <g className="ou-u-yawn" style={{ transformOrigin: '64px 74px' }}>
+            {/* Upper beak tiny triangle */}
+            <path d="M59.5 68.5 Q64 66 68.5 68.5 L64 72 Z" fill="#FFD580" />
+            {/* Dainty cute oval yawn */}
+            <ellipse
+              cx="64"
+              cy="75"
+              rx="4.6"
+              ry="5.4"
+              fill="#E78A98"
+              stroke="#FFD580"
+              strokeWidth="1.8"
+            />
+            {/* Tiny tongue hint */}
+            <ellipse cx="64" cy="77.8" rx="2.6" ry="1.6" fill="#F6A6B2" />
+          </g>
+        ) : (
+          <g>
+            <path
+              d="M58.5 69.5 Q64 67.2 69.5 69.5 Q66.8 75 64 76.2 Q61.2 75 58.5 69.5 Z"
+              fill="#FFD580"
+            />
+            <path
+              d="M61 70 Q64 69 67 70"
+              fill="none"
+              stroke="#FFF3CC"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {/* Super cute translucent breathing snore bubble when sleeping deeply (1h–3h)! */}
+        {isDozing && (
+          <g className="ou-u-bubble-snore" style={{ transformOrigin: '70px 74px' }}>
+            <circle
+              cx="74"
+              cy="76"
+              r="5.5"
+              fill="#EAF4FF"
+              fillOpacity="0.65"
+              stroke="#9CC6EB"
+              strokeWidth="1.3"
+            />
+            <circle cx="72.2" cy="74.2" r="1.5" fill="#FFFFFF" />
+          </g>
+        )}
+
+        {/* 22h Left wing raised up RUBBING the sleepy eye gently! */}
+        {isRubbing && (
+          <g className="ou-u-rub" style={{ transformOrigin: '30px 76px' }}>
+            <path
+              d="M27 78 C24 65 32 57 42 61 C47 64 46 72 40 77 C35 81 29 82 27 78 Z"
+              fill="#1E4663"
+            />
+          </g>
+        )}
+
+        {/* Jaunty TILTED pastel lavender sleep cap (#A99BEF) + independently swaying OUMate star (#36DFE8)! */}
+        <g>
+          {/* Main soft draped cap tilted to the right so left owl ear shows! */}
+          <path
+            d="M44 34 C54 14 82 11 101 25 C111 33 116 44 116 55 C109 52 103 46 98 41 C87 35 61 32 44 34 Z"
+            fill="url(#ouUPlushCap)"
+          />
+          {/* Cozy fluffy cap cuff */}
+          <path
+            d="M41 34 C59 27 87 31 103 43 C104 47 100 50 96 48 C81 38 58 35 45 40 C41 41 39 37 41 34 Z"
+            fill="#DCD5FA"
+          />
+          {/* Independently swaying OUMate 4-point star tassel (#36DFE8) */}
+          <g className="ou-u-tassel" style={{ transformOrigin: '115px 52px' }}>
             <path
               fill="#36DFE8"
-              opacity="0.85"
-              d="M60 88 C61 92 62 93 66 94 C62 95 61 96 60 100 C59 96 58 95 54 94 C58 93 59 92 60 88 Z"
+              d="M115 47 C116.5 53 118 54.5 124 56 C118 57.5 116.5 59 115 65 C113.5 59 112 57.5 106 56 C112 54.5 113.5 53 115 47 Z"
             />
-            {/* Tiny sleepy paw resting on top of blanket edge */}
-            <ellipse cx="42" cy="74" rx="6" ry="3.8" fill="#1D4563" />
+          </g>
+        </g>
+
+        {/* Plump puffy cloud-pillow hugged tightly by Ú (23h–3h & startled) */}
+        {showPillow && !isBlanket && (
+          <g className="ou-u-pillow-hug" style={{ transformOrigin: '64px 96px' }}>
+            <path
+              d="M36 86 Q64 80 92 86 Q97 98 92 109 Q64 115 36 109 Q31 98 36 86 Z"
+              fill="url(#ouUPillow)"
+              stroke="#CEC5F0"
+              strokeWidth="1.6"
+            />
+            {/* Soft pillow corner pinches */}
+            <circle cx="37" cy="87" r="2.6" fill="#E3DCFA" />
+            <circle cx="91" cy="87" r="2.6" fill="#E3DCFA" />
+            <circle cx="37" cy="108" r="2.6" fill="#E3DCFA" />
+            <circle cx="91" cy="108" r="2.6" fill="#E3DCFA" />
+            {/* Embroidered little OUMate star in center of pillow */}
+            <path
+              fill="#A99BEF"
+              opacity="0.78"
+              d="M64 91.5 C64.9 95.3 65.9 96.3 69.7 97.2 C65.9 98.1 64.9 99.1 64 102.9 C63.1 99.1 62.1 98.1 58.3 97.2 C62.1 96.3 63.1 95.3 64 91.5 Z"
+            />
+            {/* Cute plump wing tips hugging over the pillow */}
+            <ellipse cx="37" cy="96" rx="7.5" ry="5.2" transform="rotate(20 37 96)" fill="#1E4663" />
+            <ellipse cx="91" cy="96" rx="7.5" ry="5.2" transform="rotate(-20 91 96)" fill="#1E4663" />
+          </g>
+        )}
+
+        {/* After 3h: Ú pulls the cozy quilted lavender blanket all the way up and snoozes! */}
+        {isBlanket && (
+          <g>
+            <path
+              d="M17 82 C36 71 92 71 111 82 C115 97 109 113 98 118 L30 118 C19 113 13 97 17 82 Z"
+              fill="url(#ouUBlanket)"
+            />
+            {/* Soft folded white blanket trim */}
+            <path
+              d="M17 82 C37 72 91 72 111 82 C111 87.5 107 90.5 102 89.5 C83 82 45 82 26 89.5 C21 90.5 17 87.5 17 82 Z"
+              fill="#EAF4FF"
+            />
+            {/* Subtle warm star pattern on blanket */}
+            <path
+              fill="#36DFE8"
+              opacity="0.9"
+              d="M64 96 C65.1 100.3 66.2 101.4 70.5 102.5 C66.2 103.6 65.1 104.7 64 109 C62.9 104.7 61.8 103.6 57.5 102.5 C61.8 101.4 62.9 100.3 64 96 Z"
+            />
+            <circle cx="43" cy="102" r="2.2" fill="#FFD580" opacity="0.85" />
+            <circle cx="85" cy="102" r="2.2" fill="#FFD580" opacity="0.85" />
+            {/* Tiny wing tucked over blanket fold */}
+            <ellipse cx="44" cy="82.5" rx="7" ry="4.2" transform="rotate(-8 44 82.5)" fill="#1E4663" />
           </g>
         )}
       </g>

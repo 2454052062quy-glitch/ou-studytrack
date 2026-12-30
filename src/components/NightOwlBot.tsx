@@ -343,7 +343,7 @@ export function NightOwlBot({
           }}
           className="relative z-10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A99BEF] rounded-full"
         >
-          <MascotUSvg mood={activeMood} className="w-[88px] h-[88px] sm:w-[96px] sm:h-[96px]" />
+          <MascotUSvg mood={activeMood} className="w-[100px] h-[100px] sm:w-[108px] sm:h-[108px]" />
         </div>
       </div>
     </aside>
