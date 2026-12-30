@@ -482,7 +482,7 @@ export function DrlImportModal({
                     <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>Đã chặn lưu vì sai quy chế học kỳ!</span>
                   </div>
-                  <p className="text-[11.5px] leading-relaxed text-rose-100/95">
+                  <p className="text-[11.5px] leading-relaxed text-rose-200">
                     {mergePlan.regulationCompatibility.message}
                   </p>
                   {suggestedQuickSemester && (
@@ -494,7 +494,7 @@ export function DrlImportModal({
                           !commonSemesters.includes(suggestedQuickSemester.semesterKey),
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-white font-semibold text-xs cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-rose-200 font-semibold text-xs cursor-pointer"
                     >
                       <ArrowRight className="w-3.5 h-3.5" />
                       Chuyển sang {formatOuSemesterLabel(suggestedQuickSemester.semesterKey)}
@@ -541,7 +541,7 @@ export function DrlImportModal({
                             !commonSemesters.includes(ov.otherSemesterKey),
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/40 text-amber-100 font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-semibold cursor-pointer"
                       >
                         Chuyển sang {formatOuSemesterShort(ov.otherSemesterKey)}
                       </button>
@@ -567,7 +567,7 @@ export function DrlImportModal({
                           !commonSemesters.includes(suggestedQuickSemester.semesterKey),
                         )
                       }
-                      className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 font-semibold cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 font-semibold cursor-pointer"
                     >
                       Đổi sang {formatOuSemesterShort(suggestedQuickSemester.semesterKey)}
                     </button>
@@ -619,7 +619,7 @@ export function DrlImportModal({
                     File: {effectivePreview.totalScore}đ ({effectivePreview.activities.length} MC)
                   </span>
                 </div>
-                <p className="text-[11.5px] text-emerald-100/90 leading-relaxed">
+                <p className="text-[11.5px] text-emerald-200 leading-relaxed">
                   Thêm mới <strong>{mergePlan.addedItems.length}</strong> · Cập nhật{' '}
                   <strong>{mergePlan.updatedItems.length}</strong> · Giữ nguyên{' '}
                   <strong>{mergePlan.unchangedItems.length}</strong>
@@ -791,7 +791,7 @@ export function DrlImportModal({
 
               {/* Mandatory Active Semester Confirmation (Section 2 #4, DR06–DR08) */}
               {!hasRegulationConflict && needsExplicitSemesterConfirm && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-violet-500/10 border border-violet-500/35 text-xs text-violet-100 cursor-pointer">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-violet-500/10 border border-violet-500/35 text-xs text-violet-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={semesterConfirmed}
@@ -866,16 +866,18 @@ export function DrlImportModal({
             type="button"
             disabled={!canConfirm}
             onClick={handleConfirm}
-            className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {saving
               ? 'Đang lưu...'
               : !mergePlan || !validTargetSem
                 ? 'Chọn file để xem trước'
-                : !hasAnyDbChange
-                  ? `Không có thay đổi (${formatOuSemesterShort(validTargetSem)})`
-                  : `Lưu vào ${formatOuSemesterShort(validTargetSem)} (+${mergePlan.addedItems.length}${mergePlan.updatedItems.length > 0 ? `, sửa ${mergePlan.updatedItems.length}` : ''}${mergePlan.itemsToSoftDelete.length > 0 ? `, hủy ${mergePlan.itemsToSoftDelete.length}` : ''})`}
+                : hasRegulationConflict
+                  ? 'Sai quy chế — chọn lại kỳ đích'
+                  : !hasAnyDbChange
+                    ? `Không có thay đổi (${formatOuSemesterShort(validTargetSem)})`
+                    : `Lưu vào ${formatOuSemesterShort(validTargetSem)} (+${mergePlan.addedItems.length}${mergePlan.updatedItems.length > 0 ? `, sửa ${mergePlan.updatedItems.length}` : ''}${mergePlan.itemsToSoftDelete.length > 0 ? `, hủy ${mergePlan.itemsToSoftDelete.length}` : ''})`}
           </button>
         </div>
       </div>
