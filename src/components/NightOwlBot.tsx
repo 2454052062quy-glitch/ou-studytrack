@@ -86,6 +86,7 @@ export function NightOwlBot({
   );
   const [previewHidden, setPreviewHidden] = useState(false);
   const [readyToPeek, setReadyToPeek] = useState<boolean>(isPreview);
+  const [farewell, setFarewell] = useState<'sleep' | 'snooze' | null>(null);
   const [closing, setClosing] = useState(false);
   const [overrideMood, setOverrideMood] = useState<MascotUMood | null>(urlPreview.mood);
   const [overrideMsg, setOverrideMsg] = useState<string | null>(null);
@@ -104,12 +105,27 @@ export function NightOwlBot({
   const containerRef = useRef<HTMLElement | null>(null);
   const startleTimerRef = useRef<number | null>(null);
   const snoozeTimerRef = useRef<number | null>(null);
+  const farewellTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearFarewellTimers = () => {
+    if (farewellTimerRef.current) {
+      window.clearTimeout(farewellTimerRef.current);
+      farewellTimerRef.current = null;
+    }
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
 
   // Sync manual preview changes cleanly
   useEffect(() => {
     if (manualPreviewHour !== null) {
+      clearFarewellTimers();
       setPreviewHidden(false);
       setReadyToPeek(true);
+      setFarewell(null);
       setClosing(false);
       setOverrideMood(null);
       setOverrideMsg(null);
@@ -121,6 +137,7 @@ export function NightOwlBot({
     return () => {
       if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
       if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+      clearFarewellTimers();
     };
   }, []);
 
@@ -187,8 +204,10 @@ export function NightOwlBot({
   const activeMood: MascotUMood = overrideMood ?? prompt.mood;
   const activeMessage = overrideMsg ?? prompt.message;
 
+  const isResponding = farewell !== null || closing;
+
   const triggerStartle = () => {
-    if (closing) return;
+    if (isResponding) return;
     if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
     setOverrideMood('startled');
     setOverrideMsg(prompt.startledMessage);
@@ -200,14 +219,18 @@ export function NightOwlBot({
   };
 
   const handleSleepNow = () => {
-    if (closing) return;
+    if (isResponding) return;
     if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
     if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+    clearFarewellTimers();
+    setFarewell('sleep');
     setOverrideMood('happy');
     setOverrideMsg('Ngủ ngon nha! Mai gặp lại 🌙');
-    window.setTimeout(() => {
+    farewellTimerRef.current = window.setTimeout(() => {
+      farewellTimerRef.current = null;
       setClosing(true);
-      window.setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
         if (manualPreviewHour !== null) {
           onEndManualPreview?.();
         } else if (urlPreview.active) {
@@ -216,28 +239,34 @@ export function NightOwlBot({
           dismissNightOwlForNight(prompt.nightKey);
           setDismissedNight(prompt.nightKey);
         }
+        setFarewell(null);
         setClosing(false);
         setOverrideMood(null);
         setOverrideMsg(null);
         setDragOffset({ x: 0, y: 0 });
       }, 320);
-    }, 650);
+    }, 850);
   };
 
   const handleSnoozeFiveMinutes = () => {
-    if (closing) return;
+    if (isResponding) return;
     if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+    clearFarewellTimers();
+    setFarewell('snooze');
     setOverrideMood('nodding');
     setOverrideMsg('Hứa 5 phút thôi đó nha… 🥱');
-    window.setTimeout(() => {
+    farewellTimerRef.current = window.setTimeout(() => {
+      farewellTimerRef.current = null;
       setClosing(true);
-      window.setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
         const wakeAt = Date.now() + SNOOZE_MS;
         if (!isPreview) {
           saveNightOwlSnoozeUntil(wakeAt);
         }
         setSnoozedUntil(wakeAt);
         setReadyToPeek(false);
+        setFarewell(null);
         setClosing(false);
         setOverrideMood(null);
         setOverrideMsg(null);
@@ -246,7 +275,7 @@ export function NightOwlBot({
           onEndManualPreview?.();
         }
       }, 320);
-    }, 650);
+    }, 850);
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -339,25 +368,27 @@ export function NightOwlBot({
             </p>
           </div>
 
-          {/* Two compact, calm pill actions */}
-          <div className="flex items-center gap-1.5 pt-0.5">
-            <button
-              type="button"
-              data-u-action="true"
-              onClick={handleSleepNow}
-              className="ou-u-btn-sleep px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#245477] hover:bg-[#2C658F] text-[#EAF4FF] transition cursor-pointer"
-            >
-              Ngủ đây
-            </button>
-            <button
-              type="button"
-              data-u-action="true"
-              onClick={handleSnoozeFiveMinutes}
-              className="ou-u-btn-snooze px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700/90 text-slate-300 border border-slate-700/70 transition cursor-pointer"
-            >
-              5 phút nữa
-            </button>
-          </div>
+          {/* Two compact, calm pill actions — hidden immediately once user responds so only Ú's reply shows */}
+          {!isResponding && (
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <button
+                type="button"
+                data-u-action="true"
+                onClick={handleSleepNow}
+                className="ou-u-btn-sleep px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#245477] hover:bg-[#2C658F] text-[#EAF4FF] whitespace-nowrap transition cursor-pointer"
+              >
+                Ngủ đây
+              </button>
+              <button
+                type="button"
+                data-u-action="true"
+                onClick={handleSnoozeFiveMinutes}
+                className="ou-u-btn-snooze px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800/80 hover:bg-slate-700/90 text-slate-300 border border-slate-700/70 whitespace-nowrap transition cursor-pointer"
+              >
+                5 phút nữa
+              </button>
+            </div>
+          )}
 
           {/* Soft tail pointing cleanly toward Ú without ever colliding during sway */}
           <span
