@@ -292,7 +292,7 @@ export interface CourseGradeAdvisory {
 
 export const OU_CAMPUS_LABELS: Record<OuCampusId, string> = {
   nha_be: 'CS Nhà Bè',
-  trung_tam: 'CS Trung tâm / LTK',
+  trung_tam: 'CS Lý Thường Kiệt',
   vo_van_tan: '97 Võ Văn Tần',
   vo_thi_sau: '35–37 Hồ Hảo Hớn',
   mai_thi_luu: 'Mai Thị Lựu',

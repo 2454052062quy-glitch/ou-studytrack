@@ -270,8 +270,9 @@ interface GridBlock {
   courseCode: string;
   courseName: string;
   groupCode: string;
+  className: string;
   role: CourseComponentRole;
-  room: string;
+  rooms: string[];
   lecturer: string;
   dayOfWeek: number;
   startPeriod: number;
@@ -279,6 +280,8 @@ interface GridBlock {
   isOnline: boolean;
   isLab: boolean;
   dateRangeShort: string;
+  sessionCount: number;
+  firstDateSort: string;
 }
 
 function PlannerTimetableGrid({
@@ -330,45 +333,109 @@ function PlannerTimetableGrid({
   const weekEnd =
     selectedWeekMonday !== 'all' ? addDaysYmd(selectedWeekMonday, 6) : '';
 
+  // Consolidate multiple single-date rows of the SAME (group, dayOfWeek, startPeriod, periodCount)
+  // into ONE readable block so slots with 4–8 alternating dates (e.g. BADM2304 Sat, ITEC3406 Fri)
+  // never stack 8 tiny clipped boxes that chop off courseName & className!
   const blocks = useMemo(() => {
-    const list: GridBlock[] = [];
+    const bucketMap = new Map<
+      string,
+      {
+        group: PlannerCourseGroup;
+        role: CourseComponentRole;
+        dayOfWeek: number;
+        startPeriod: number;
+        periodCount: number;
+        rooms: Set<string>;
+        lecturers: Set<string>;
+        dates: Set<string>;
+        hasOnline: boolean;
+        hasOffline: boolean;
+        hasLab: boolean;
+        fallbackRange: string;
+      }
+    >();
+
     for (const g of groups) {
       const role = structureMap.get(g.id)?.role ?? 'single';
-      g.patterns.forEach((pat, idx) => {
-        if (pat.startPeriod > maxPeriod) return;
-        if (selectedWeekMonday !== 'all') {
-          const inWeek = pat.dates.some(
-            (d) => d >= selectedWeekMonday && d <= weekEnd,
-          );
-          if (!inWeek) return;
-        }
-        const firstD = pat.dates[0] ?? '';
-        const lastD = pat.dates[pat.dates.length - 1] ?? '';
-        const dateRangeShort =
-          firstD && lastD
-            ? firstD === lastD
-              ? formatYmdShort(firstD)
-              : `${formatYmdShort(firstD)}–${formatYmdShort(lastD)}`
-            : pat.dateRangeRaw;
+      for (const pat of g.patterns) {
+        if (pat.startPeriod > maxPeriod) continue;
+        const visibleDates =
+          selectedWeekMonday !== 'all'
+            ? pat.dates.filter((d) => d >= selectedWeekMonday && d <= weekEnd)
+            : pat.dates;
+        if (selectedWeekMonday !== 'all' && visibleDates.length === 0) continue;
 
-        list.push({
-          key: `${g.id}-${idx}`,
-          courseCode: g.courseCode,
-          courseName: g.courseName,
-          groupCode: g.groupCode,
-          role,
-          room: pat.room,
-          lecturer: pat.lecturer,
-          dayOfWeek: pat.dayOfWeek,
-          startPeriod: pat.startPeriod,
-          periodCount: Math.min(pat.periodCount, maxPeriod - pat.startPeriod + 1),
-          isOnline: pat.isOnline,
-          isLab:
-            !pat.isOnline &&
-            (/\.?PM[A-Z0-9]*/i.test(pat.room) ||
-              pat.room.toUpperCase().includes('LAB')),
-          dateRangeShort,
-        });
+        const clippedCount = Math.min(
+          pat.periodCount,
+          maxPeriod - pat.startPeriod + 1,
+        );
+        const bucketKey = `${g.id}|${pat.dayOfWeek}|${pat.startPeriod}|${clippedCount}`;
+        let bucket = bucketMap.get(bucketKey);
+        if (!bucket) {
+          bucket = {
+            group: g,
+            role,
+            dayOfWeek: pat.dayOfWeek,
+            startPeriod: pat.startPeriod,
+            periodCount: clippedCount,
+            rooms: new Set<string>(),
+            lecturers: new Set<string>(),
+            dates: new Set<string>(),
+            hasOnline: false,
+            hasOffline: false,
+            hasLab: false,
+            fallbackRange: pat.dateRangeRaw,
+          };
+          bucketMap.set(bucketKey, bucket);
+        }
+
+        if (pat.room) bucket.rooms.add(pat.room);
+        if (pat.lecturer) bucket.lecturers.add(pat.lecturer);
+        for (const d of visibleDates) bucket.dates.add(d);
+        if (pat.isOnline) {
+          bucket.hasOnline = true;
+        } else {
+          bucket.hasOffline = true;
+          if (
+            /\.?PM[A-Z0-9]*/i.test(pat.room) ||
+            pat.room.toUpperCase().includes('LAB')
+          ) {
+            bucket.hasLab = true;
+          }
+        }
+      }
+    }
+
+    const list: GridBlock[] = [];
+    for (const [key, b] of bucketMap.entries()) {
+      const sortedDates = Array.from(b.dates).sort();
+      const firstD = sortedDates[0] ?? '';
+      const lastD = sortedDates[sortedDates.length - 1] ?? '';
+      const dateRangeShort =
+        firstD && lastD
+          ? firstD === lastD
+            ? formatYmdShort(firstD)
+            : `${formatYmdShort(firstD)}–${formatYmdShort(lastD)}`
+          : b.fallbackRange;
+
+      list.push({
+        key,
+        courseCode: b.group.courseCode,
+        courseName: b.group.courseName,
+        groupCode: b.group.groupCode,
+        className: b.group.className,
+        role: b.role,
+        rooms: Array.from(b.rooms),
+        lecturer: Array.from(b.lecturers).join(', '),
+        dayOfWeek: b.dayOfWeek,
+        startPeriod: b.startPeriod,
+        periodCount: b.periodCount,
+        // Only style purely-online blocks as ONL; hybrid offline+online keeps the course's distinct hue
+        isOnline: b.hasOnline && !b.hasOffline,
+        isLab: b.hasLab,
+        dateRangeShort,
+        sessionCount: sortedDates.length || 1,
+        firstDateSort: firstD || b.fallbackRange,
       });
     }
     return list;
@@ -387,7 +454,7 @@ function PlannerTimetableGrid({
         .sort(
           (a, b) =>
             a.startPeriod - b.startPeriod ||
-            a.dateRangeShort.localeCompare(b.dateRangeShort),
+            a.firstDateSort.localeCompare(b.firstDateSort),
         );
 
       const covered = new Set<number>();
@@ -424,7 +491,7 @@ function PlannerTimetableGrid({
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto">
-      <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
+      <table className="w-full min-w-[900px] border-collapse table-fixed text-xs">
         <thead>
           <tr className="border-b border-slate-800 bg-slate-950/70">
             <th className="w-14 py-2 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
@@ -492,7 +559,7 @@ function PlannerTimetableGrid({
                   >
                     <div
                       style={{ minHeight: `${cell.rowSpan * 44 - 8}px` }}
-                      className="flex flex-col gap-1"
+                      className="flex flex-col gap-1.5"
                     >
                       {cell.items.map((b) => {
                         const courseIdx = courseColorMap.get(b.courseCode) ?? 0;
@@ -509,61 +576,90 @@ function PlannerTimetableGrid({
                             : b.isLab
                               ? 'ou-slot-lab'
                               : `ou-course-${courseIdx}`;
+                        const roomSummary = b.rooms.join(', ');
+                        const periodLabel = `T${b.startPeriod}–${b.startPeriod + b.periodCount - 1}`;
 
                         return (
                           <div
                             key={b.key}
                             style={buildCustomSlotStyle(customHex)}
-                            className={`flex-1 min-w-0 rounded-lg p-1.5 flex flex-col justify-between gap-0.5 text-[10.5px] leading-snug overflow-hidden ${slotClass}`}
+                            className={`flex-1 min-w-0 rounded-lg p-1.5 flex flex-col justify-between gap-1 text-[10.5px] leading-snug ${slotClass}`}
                           >
                             <div className="space-y-0.5 min-w-0">
-                              <div className="flex items-start justify-between gap-1 min-w-0">
-                                <div
-                                  className={`font-bold text-slate-100 min-w-0 ${
-                                    stacked ? 'truncate' : 'line-clamp-2'
-                                  }`}
-                                  title={`${b.courseName} (${b.courseCode})`}
-                                >
-                                  {b.courseName}
-                                </div>
-                                <div className="flex items-center gap-0.5 shrink-0">
+                              {/* Top compact strip: LT/TH/LAB/ONL badges + Period range (never steals width from course title!) */}
+                              <div className="flex items-center justify-between gap-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-0.5 min-w-0">
                                   {b.role !== 'single' && (
-                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-950/80 text-white">
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-950/80 text-white leading-none">
                                       {b.role === 'lt' ? 'LT' : 'TH'}
                                     </span>
                                   )}
                                   {b.isLab && !b.isOnline && (
-                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200">
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 leading-none">
                                       LAB
                                     </span>
                                   )}
                                   {b.isOnline && (
-                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200">
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 leading-none">
                                       ONL
                                     </span>
                                   )}
+                                  {b.role === 'single' && !b.isLab && !b.isOnline && (
+                                    <span className="font-mono text-[9px] font-bold text-slate-200/90 leading-none">
+                                      {b.courseCode}
+                                    </span>
+                                  )}
                                 </div>
+                                <span className="font-mono text-[9px] font-bold text-slate-200/95 shrink-0 leading-none">
+                                  {periodLabel}
+                                </span>
                               </div>
-                              <div className="font-mono text-[9.5px] text-slate-300 truncate">
-                                {b.courseCode} • {b.groupCode}
-                              </div>
+
+                              {/* Full-width course name (never clipped by side badges!) */}
                               <div
-                                className="text-[10px] text-slate-200 truncate"
-                                title={b.room}
+                                className="font-bold text-[10.5px] text-slate-100 leading-tight break-words"
+                                title={`${b.courseName} (${b.courseCode})`}
                               >
-                                <span className="font-semibold">P:</span> {b.room}
+                                {b.courseName}
                               </div>
+
+                              {/* Course code + Group code (never truncated to IT240... / IM240...) */}
+                              <div
+                                className="font-mono text-[9.5px] text-slate-200/95 leading-tight break-words"
+                                title={`${b.courseCode} • Nhóm ${b.groupCode}`}
+                              >
+                                {b.role === 'single' && !b.isLab && !b.isOnline
+                                  ? `Nhóm: ${b.groupCode}`
+                                  : `${b.courseCode} • ${b.groupCode}`}
+                              </div>
+
+                              {b.className && (
+                                <div
+                                  className="text-[9.5px] text-slate-200/95 leading-tight break-words"
+                                  title={`Lớp ${b.className}`}
+                                >
+                                  <span className="font-semibold">Lớp:</span> {b.className}
+                                </div>
+                              )}
+
+                              <div
+                                className="text-[9.5px] text-slate-200 leading-tight break-words"
+                                title={roomSummary}
+                              >
+                                <span className="font-semibold">P:</span> {roomSummary}
+                              </div>
+
                               {!stacked && b.lecturer && (
-                                <div className="text-[10px] text-slate-300 truncate">
+                                <div className="text-[9.5px] text-slate-300 leading-tight break-words">
                                   <span className="font-semibold">GV:</span> {b.lecturer}
                                 </div>
                               )}
-                              <div className="flex items-center justify-between gap-1 font-mono text-[9px] tracking-tight text-slate-300 opacity-90">
-                                <span className="truncate">{b.dateRangeShort}</span>
-                                <span className="shrink-0 font-semibold">
-                                  T{b.startPeriod}–{b.startPeriod + b.periodCount - 1}
-                                </span>
-                              </div>
+                            </div>
+
+                            <div className="font-mono text-[9px] tracking-tight text-slate-300/95 leading-tight pt-0.5 border-t border-white/10">
+                              {selectedWeekMonday === 'all' && b.sessionCount > 1
+                                ? `${b.sessionCount}b • ${b.dateRangeShort}`
+                                : b.dateRangeShort}
                             </div>
                           </div>
                         );
@@ -1974,7 +2070,7 @@ export function CoursePlannerPanel({
                         </option>
                         <option value="only_nha_be">Chỉ CS Nhà Bè (+ Online)</option>
                         <option value="only_trung_tam">
-                          Chỉ CS Trung tâm / LTK (+ Online)
+                          Chỉ CS Lý Thường Kiệt (+ Online)
                         </option>
                         <option value="only_vo_van_tan">
                           Chỉ 97 Võ Văn Tần (+ Online)
@@ -2987,6 +3083,11 @@ export function CoursePlannerPanel({
                               {g.courseName}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+                              {g.className && (
+                                <span className="whitespace-nowrap">
+                                  Lớp: <strong className="font-mono font-semibold text-slate-200">{g.className}</strong>
+                                </span>
+                              )}
                               <span className="whitespace-nowrap">
                                 GV: <strong className="font-normal text-slate-300">{g.lecturers.join(', ') || '—'}</strong>
                               </span>
@@ -3023,7 +3124,12 @@ export function CoursePlannerPanel({
                                   {g.courseCode}
                                 </td>
                                 <td className="py-2 px-3 font-medium text-slate-100">
-                                  {g.courseName}
+                                  <div>{g.courseName}</div>
+                                  {g.className && (
+                                    <div className="text-[10.5px] font-mono text-slate-400 mt-0.5">
+                                      Lớp: {g.className}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-2 px-2.5 font-mono font-bold text-emerald-300 whitespace-nowrap">
                                   <span className="inline-flex items-center gap-1.5">
