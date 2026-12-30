@@ -24,6 +24,7 @@ interface UsageApiModule {
     title: string;
     body: string;
   };
+  isVnQuietHours: (nowMs?: number) => boolean;
   evaluateSignupBatchDecision: (params: {
     nowMs: number;
     lastPushMs: number | null;
@@ -32,11 +33,13 @@ interface UsageApiModule {
   }) => {
     shouldSend: boolean;
     waitMsRemaining: number;
+    isQuietHours: boolean;
   };
   buildBatchedSignupPush: (params: {
     newCount: number;
     totalAccounts: number;
     windowMinutes?: number;
+    wasOvernight?: boolean;
   }) => {
     title: string;
     body: string;
@@ -195,14 +198,31 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     expect(shouldSendUsagePing('2026-12-30', false, false)).toBe(true);
   });
 
-  it('batches signup Push notifications into at most 1 push per 10 minutes with aggregated count', async () => {
-    const { evaluateSignupBatchDecision, buildBatchedSignupPush } = await loadUsageApi();
+  it('batches signup Push notifications into at most 1 push per 10 minutes with VN Quiet Hours (22:30–07:00)', async () => {
+    const { isVnQuietHours, evaluateSignupBatchDecision, buildBatchedSignupPush } =
+      await loadUsageApi();
     const baseMs = Date.parse('2026-12-29T20:00:00+07:00');
 
-    // No previous push -> allowed
+    // Quiet hours boundaries in Vietnam time (22:30–07:00)
+    expect(isVnQuietHours(Date.parse('2026-12-29T22:29:00+07:00'))).toBe(false);
+    expect(isVnQuietHours(Date.parse('2026-12-29T22:30:00+07:00'))).toBe(true);
+    expect(isVnQuietHours(Date.parse('2026-12-30T01:45:00+07:00'))).toBe(true);
+    expect(isVnQuietHours(Date.parse('2026-12-30T06:59:00+07:00'))).toBe(true);
+    expect(isVnQuietHours(Date.parse('2026-12-30T07:00:00+07:00'))).toBe(false);
+
+    // No previous push during daytime -> allowed
     expect(
       evaluateSignupBatchDecision({ nowMs: baseMs, lastPushMs: null, unnotifiedCount: 1 }),
-    ).toEqual({ shouldSend: true, waitMsRemaining: 0 });
+    ).toEqual({ shouldSend: true, waitMsRemaining: 0, isQuietHours: false });
+
+    // During quiet hours (01:15 VN) -> NEVER wakes owner up even if > 10 minutes elapsed!
+    expect(
+      evaluateSignupBatchDecision({
+        nowMs: Date.parse('2026-12-30T01:15:00+07:00'),
+        lastPushMs: baseMs,
+        unnotifiedCount: 9,
+      }),
+    ).toMatchObject({ shouldSend: false, isQuietHours: true });
 
     // 4 minutes after last push -> throttled (0 push sent; waits remaining 6 mins)
     const duringWindow = evaluateSignupBatchDecision({
@@ -210,8 +230,11 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
       lastPushMs: baseMs,
       unnotifiedCount: 12,
     });
-    expect(duringWindow.shouldSend).toBe(false);
-    expect(duringWindow.waitMsRemaining).toBe(6 * 60_000);
+    expect(duringWindow).toEqual({
+      shouldSend: false,
+      waitMsRemaining: 6 * 60_000,
+      isQuietHours: false,
+    });
 
     // Exactly 10 minutes after last push -> flushes all accumulated signups in 1 push!
     const afterWindow = evaluateSignupBatchDecision({
@@ -219,10 +242,13 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
       lastPushMs: baseMs,
       unnotifiedCount: 14,
     });
-    expect(afterWindow.shouldSend).toBe(true);
-    expect(afterWindow.waitMsRemaining).toBe(0);
+    expect(afterWindow).toEqual({
+      shouldSend: true,
+      waitMsRemaining: 0,
+      isQuietHours: false,
+    });
 
-    // Copy for batched multi-signup vs single signup
+    // Copy for batched multi-signup, single signup, and overnight morning summary
     const batchCopy = buildBatchedSignupPush({ newCount: 14, totalAccounts: 32, windowMinutes: 10 });
     expect(batchCopy.title).toContain('+14 thành viên mới');
     expect(batchCopy.body).toContain('10 phút vừa qua có 14 sinh viên đăng ký mới');
@@ -231,5 +257,14 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     const singleCopy = buildBatchedSignupPush({ newCount: 1, totalAccounts: 18, windowMinutes: 10 });
     expect(singleCopy.title).toContain('1 thành viên mới');
     expect(singleCopy.body).toContain('18 tài khoản');
+
+    const overnightCopy = buildBatchedSignupPush({
+      newCount: 7,
+      totalAccounts: 45,
+      wasOvernight: true,
+    });
+    expect(overnightCopy.title).toContain('Chào buổi sáng');
+    expect(overnightCopy.title).toContain('+7 thành viên mới');
+    expect(overnightCopy.body).toContain('22:30–07:00');
   });
 });

@@ -120,6 +120,7 @@ import {
 import { Layout, type NavTab } from './components/Layout';
 import { SeasonalAmbientLayer } from './components/SeasonalOverlay';
 import { SeasonalSplashModal } from './components/SeasonalSplashModal';
+import { NightOwlBot } from './components/NightOwlBot';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { ExamImportModal, type ConfirmExamOptions } from './components/ExamImportModal';
 import { FocusModeModal } from './components/FocusModeModal';
@@ -1779,6 +1780,26 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Cute Late-Night Mini-Bot peeking from corner between 23:00 and 04:30 */}
+      <NightOwlBot
+        sessions={displayedSessions}
+        now={now}
+        suppressed={
+          focusModalOpen ||
+          splashAutoOpen ||
+          Boolean(splashPreviewTheme) ||
+          taskModalOpen ||
+          importModalOpen ||
+          examImportOpen ||
+          transcriptModalOpen ||
+          drlImportModalOpen ||
+          Boolean(drlEventModalStatus) ||
+          notifOpen ||
+          guideOpen ||
+          Boolean(confirmDialog)
+        }
+      />
 
       {/* Desktop Toast Notification (Mobile uses non-overlapping in-flow banner above content — U03) */}
       {toast && (

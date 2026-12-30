@@ -824,3 +824,66 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-soft {
 html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   color: #fde047 !important;
 }
+
+/* Cute Late-Night Mini-Bot peek-in / wiggle animations */
+@keyframes ou-nightbot-peek {
+  0% {
+    opacity: 0;
+    transform: translate3d(34px, 22px, 0) scale(0.88);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-4px, -2px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ou-nightbot-leave {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(36px, 20px, 0) scale(0.9);
+  }
+}
+
+@keyframes ou-nightbot-wiggle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-10deg) translateY(-4px) scale(1.07);
+  }
+  55% {
+    transform: rotate(10deg) translateY(-6px) scale(1.07);
+  }
+  80% {
+    transform: rotate(-5deg) translateY(-2px) scale(1.03);
+  }
+}
+
+.ou-nightbot-peek {
+  animation: ou-nightbot-peek 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ou-nightbot-leave {
+  animation: ou-nightbot-leave 0.24s ease-in forwards;
+}
+
+.ou-nightbot-wiggle {
+  animation: ou-nightbot-wiggle 0.62s ease-in-out;
+  transform-origin: center bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ou-nightbot-peek,
+  .ou-nightbot-leave,
+  .ou-nightbot-wiggle {
+    animation: none !important;
+  }
+}

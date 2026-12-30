@@ -16,6 +16,8 @@ const USAGE_SIGNUP_PENDING_SOURCE = 'usage_signup_pending';
 const USAGE_WEEKLY_DIGEST_SOURCE = 'usage_weekly_digest';
 
 export const SIGNUP_BATCH_WINDOW_MS = 10 * 60_000; // Batch & rate-limit signup pushes to at most 1 per 10 minutes
+export const QUIET_HOURS_START_VN_MINUTES = 22 * 60 + 30; // 22:30 Asia/Ho_Chi_Minh
+export const QUIET_HOURS_END_VN_MINUTES = 7 * 60; // 07:00 Asia/Ho_Chi_Minh
 const SIGNUP_LOOKBACK_MS = 24 * 60 * 60_000; // Catch trailing signups within 24h so none are ever dropped
 
 type DeviceType = 'mobile' | 'desktop';
@@ -297,9 +299,19 @@ export function buildWeeklyDigestPush(stats: OwnerUsageStats): {
   };
 }
 
+/** Returns true during owner sleep/quiet hours in Vietnam time (22:30 – 07:00). */
+export function isVnQuietHours(nowMs: number = Date.now()): boolean {
+  const vnTotalMins = Math.floor((nowMs + 7 * 3_600_000) / 60_000);
+  const minuteOfDay = ((vnTotalMins % 1440) + 1440) % 1440;
+  return (
+    minuteOfDay >= QUIET_HOURS_START_VN_MINUTES ||
+    minuteOfDay < QUIET_HOURS_END_VN_MINUTES
+  );
+}
+
 /**
- * Pure decision helper for 10-minute batched signup notifications (prevents notification storms
- * when many students sign up concurrently after a school-page post).
+ * Pure decision helper for 10-minute batched signup notifications with VN Quiet Hours
+ * (22:30–07:00): suppresses overnight wake-up Pushes and flushes accumulated signups in the morning.
  */
 export function evaluateSignupBatchDecision(params: {
   nowMs: number;
@@ -309,21 +321,26 @@ export function evaluateSignupBatchDecision(params: {
 }): {
   shouldSend: boolean;
   waitMsRemaining: number;
+  isQuietHours: boolean;
 } {
   const windowMs = params.batchWindowMs ?? SIGNUP_BATCH_WINDOW_MS;
   if (params.unnotifiedCount <= 0) {
-    return { shouldSend: false, waitMsRemaining: 0 };
+    return { shouldSend: false, waitMsRemaining: 0, isQuietHours: false };
+  }
+  if (isVnQuietHours(params.nowMs)) {
+    return { shouldSend: false, waitMsRemaining: windowMs, isQuietHours: true };
   }
   if (params.lastPushMs === null || !Number.isFinite(params.lastPushMs)) {
-    return { shouldSend: true, waitMsRemaining: 0 };
+    return { shouldSend: true, waitMsRemaining: 0, isQuietHours: false };
   }
   const elapsed = params.nowMs - params.lastPushMs;
   if (elapsed >= windowMs) {
-    return { shouldSend: true, waitMsRemaining: 0 };
+    return { shouldSend: true, waitMsRemaining: 0, isQuietHours: false };
   }
   return {
     shouldSend: false,
     waitMsRemaining: Math.max(0, windowMs - elapsed),
+    isQuietHours: false,
   };
 }
 
@@ -331,11 +348,18 @@ export function buildBatchedSignupPush(params: {
   newCount: number;
   totalAccounts: number;
   windowMinutes?: number;
+  wasOvernight?: boolean;
 }): {
   title: string;
   body: string;
 } {
   const mins = params.windowMinutes ?? 10;
+  if (params.wasOvernight) {
+    return {
+      title: `🌅 Chào buổi sáng! Đêm qua có +${params.newCount} thành viên mới`,
+      body: `Trong khung giờ nghỉ đêm (22:30–07:00) có ${params.newCount} sinh viên đăng ký mới (tổng hiện tại: ${params.totalAccounts} tài khoản). Chạm để xem thống kê.`,
+    };
+  }
   if (params.newCount <= 1) {
     return {
       title: '🎉 OUMate có 1 thành viên mới đăng ký!',
@@ -362,16 +386,20 @@ async function handleSignupBatchPush(
   const nowMs = Date.now();
 
   // For background ping/GET triggers, only run if there is an explicit pending signup marker
-  if (!options.fromSignupEvent) {
-    const { data: pendingRows } = await admin
-      .from('sync_logs')
-      .select('id')
-      .eq('user_id', ownerId)
-      .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
-      .limit(1);
-    if (!pendingRows || pendingRows.length === 0) {
-      return { sent: false, count: 0, pending: false };
-    }
+  let hadOvernightPending = false;
+  const { data: pendingRows } = await admin
+    .from('sync_logs')
+    .select('id, details')
+    .eq('user_id', ownerId)
+    .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
+    .limit(5);
+
+  if (pendingRows && pendingRows.length > 0) {
+    hadOvernightPending = pendingRows.some(
+      (r) => typeof r.details === 'string' && r.details.startsWith('overnight|'),
+    );
+  } else if (!options.fromSignupEvent) {
+    return { sent: false, count: 0, pending: false };
   }
 
   // Check last signup push timestamp (checks BOTH new batch marker and legacy per-signup rows for seamless transition!)
@@ -389,26 +417,26 @@ async function handleSignupBatchPush(
   const decision = evaluateSignupBatchDecision({
     nowMs,
     lastPushMs,
-    unnotifiedCount: 1, // Pre-check cooldown before listing users
+    unnotifiedCount: 1, // Pre-check cooldown & quiet hours before listing users
   });
 
   if (!decision.shouldSend) {
-    // Still inside the 10-minute batching window -> ensure pending marker exists so trailing flush fires at T+10m
+    // Inside quiet hours (22:30–07:00 VN) or 10-minute batching window -> keep pending marker & send 0 Pushes
     if (options.fromSignupEvent) {
-      const { data: existingPending } = await admin
-        .from('sync_logs')
-        .select('id')
-        .eq('user_id', ownerId)
-        .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
-        .limit(1);
-      if (!existingPending || existingPending.length === 0) {
+      const markerPrefix = decision.isQuietHours ? 'overnight' : 'pending';
+      if (!pendingRows || pendingRows.length === 0) {
         await admin.from('sync_logs').insert({
           user_id: ownerId,
           source: USAGE_SIGNUP_PENDING_SOURCE,
           status: 'ok',
           summary: 'pending',
-          details: new Date(nowMs).toISOString(),
+          details: `${markerPrefix}|${new Date(nowMs).toISOString()}`,
         });
+      } else if (decision.isQuietHours && !hadOvernightPending) {
+        await admin
+          .from('sync_logs')
+          .update({ details: `overnight|${new Date(nowMs).toISOString()}` })
+          .eq('id', pendingRows[0].id);
       }
     }
     return { sent: false, count: 0, pending: true };
@@ -518,6 +546,7 @@ async function handleSignupBatchPush(
     newCount: unnotified.length,
     totalAccounts: allUsers.length,
     windowMinutes: 10,
+    wasOvernight: hadOvernightPending,
   });
 
   try {
