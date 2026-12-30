@@ -80,7 +80,7 @@ export function NightOwlBot({
   });
 
   const [readyToPeek, setReadyToPeek] = useState<boolean>(isPreview);
-  const [snoozedUntil, setSnoozedUntil] = useState<number>(0);
+  const [docked, setDocked] = useState<boolean>(false);
   const [closing, setClosing] = useState(false);
   const [overrideMood, setOverrideMood] = useState<MascotUMood | null>(urlPreview.mood);
   const [overrideMsg, setOverrideMsg] = useState<string | null>(null);
@@ -104,10 +104,10 @@ export function NightOwlBot({
   useEffect(() => {
     if (manualPreviewHour !== null) {
       setReadyToPeek(true);
+      setDocked(false);
       setClosing(false);
       setOverrideMood(null);
       setOverrideMsg(null);
-      setSnoozedUntil(0);
     }
   }, [manualPreviewHour]);
 
@@ -123,10 +123,9 @@ export function NightOwlBot({
       prompt &&
       (dismissedNight === prompt.nightKey || isNightOwlDismissedForNight(prompt.nightKey)),
   );
-  const isSnoozed = !isPreview && snoozedUntil > Date.now();
 
   useEffect(() => {
-    if (!prompt || isDismissed || isSnoozed || suppressed || (!enabled && !isPreview)) {
+    if (!prompt || isDismissed || suppressed || (!enabled && !isPreview)) {
       setReadyToPeek(false);
       return;
     }
@@ -138,9 +137,9 @@ export function NightOwlBot({
       setReadyToPeek(true);
     }, 1100);
     return () => window.clearTimeout(timer);
-  }, [prompt, isDismissed, isSnoozed, suppressed, enabled, isPreview]);
+  }, [prompt, isDismissed, suppressed, enabled, isPreview]);
 
-  if (!prompt || isDismissed || isSnoozed || suppressed || (!enabled && !isPreview) || !readyToPeek) {
+  if (!prompt || isDismissed || suppressed || (!enabled && !isPreview) || !readyToPeek) {
     return null;
   }
 
@@ -162,6 +161,7 @@ export function NightOwlBot({
   const handleSleepNow = () => {
     if (closing) return;
     if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
+    if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
     setOverrideMood('happy');
     setOverrideMsg('Ngủ ngon nha! Mai gặp lại 🌙');
     window.setTimeout(() => {
@@ -170,7 +170,9 @@ export function NightOwlBot({
         if (manualPreviewHour !== null) {
           onEndManualPreview?.();
         } else if (urlPreview.active) {
-          setReadyToPeek(false);
+          // In preview mode, tuck cleanly into the right edge so the user can tap Ú back out anytime!
+          setDocked(true);
+          setDragOffset({ x: 0, y: 0 });
         } else {
           dismissNightOwlForNight(prompt.nightKey);
           setDismissedNight(prompt.nightKey);
@@ -178,39 +180,31 @@ export function NightOwlBot({
         setClosing(false);
         setOverrideMood(null);
         setOverrideMsg(null);
-      }, 240);
-    }, 700);
+      }, 300);
+    }, 680);
   };
 
   const handleSnoozeFiveMinutes = () => {
     if (closing) return;
     if (startleTimerRef.current) window.clearTimeout(startleTimerRef.current);
     setOverrideMood('nodding');
-    setOverrideMsg('Hứa 5 phút thôi đó nha… 🥱');
+    setOverrideMsg('Hứa 5 phút thôi đó nha… Ú núp góc này đợi 🥱');
     window.setTimeout(() => {
-      setClosing(true);
-      window.setTimeout(() => {
-        setClosing(false);
-        setOverrideMood(null);
-        setOverrideMsg(null);
-        if (manualPreviewHour !== null) {
-          onEndManualPreview?.();
-          return;
-        }
-        if (urlPreview.active) {
-          setReadyToPeek(false);
-          return;
-        }
-        const wakeAt = Date.now() + SNOOZE_MS;
-        setSnoozedUntil(wakeAt);
-        setReadyToPeek(false);
-        if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
-        snoozeTimerRef.current = window.setTimeout(() => {
-          setSnoozedUntil(0);
-          setReadyToPeek(true);
-        }, SNOOZE_MS);
-      }, 240);
-    }, 680);
+      setDocked(true);
+      setDragOffset({ x: 0, y: 0 });
+      setOverrideMood(null);
+      setOverrideMsg(null);
+      if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+      snoozeTimerRef.current = window.setTimeout(() => {
+        setDocked(false);
+      }, SNOOZE_MS);
+    }, 760);
+  };
+
+  const handleWakeFromDock = () => {
+    if (snoozeTimerRef.current) window.clearTimeout(snoozeTimerRef.current);
+    setDocked(false);
+    triggerStartle();
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -266,6 +260,26 @@ export function NightOwlBot({
     }
   };
 
+  // Docked right-edge peeking mode: Ú tucks neatly into the right border (zero obstruction!)
+  if (docked) {
+    return (
+      <aside
+        aria-label="Bé cú Ú đang núp bên mép phải"
+        className="fixed right-0 bottom-[calc(70px+max(env(safe-area-inset-bottom,0px),4px))] md:bottom-8 z-[75] pointer-events-auto"
+      >
+        <button
+          type="button"
+          onClick={handleWakeFromDock}
+          title="Chạm để gọi bé cú Ú ló ra!"
+          aria-label="Chạm để gọi bé cú Ú ló ra"
+          className="ou-u-dock-peek block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A99BEF] rounded-full"
+        >
+          <MascotUSvg mood={prompt.mood} className="w-[74px] h-[74px] md:w-[82px] md:h-[82px]" />
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside
       ref={containerRef}
@@ -273,7 +287,7 @@ export function NightOwlBot({
       style={{
         transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
       }}
-      className={`fixed right-2.5 sm:right-5 bottom-[calc(5.35rem+env(safe-area-inset-bottom,0px))] sm:bottom-6 z-[75] max-w-[calc(100vw-1.25rem)] pointer-events-none ${
+      className={`fixed right-2 md:right-5 bottom-[calc(64px+max(env(safe-area-inset-bottom,0px),4px))] md:bottom-5 z-[75] max-w-[calc(100vw-1rem)] pointer-events-none ${
         isDragging ? '' : 'transition-transform duration-200 ease-out'
       }`}
     >
@@ -285,18 +299,33 @@ export function NightOwlBot({
         title="Chạm để đánh thức Ú hoặc kéo để di chuyển"
         className={`pointer-events-auto flex items-end gap-0 touch-none select-none ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
-        } ${closing ? 'ou-nightbot-leave' : 'ou-nightbot-peek'}`}
+        } ${closing ? 'ou-u-fly-out' : 'ou-nightbot-peek'}`}
       >
         {/* Cozy Conversational Speech Bubble */}
-        <div className="ou-u-bubble relative -mr-2.5 mb-2 max-w-[218px] sm:max-w-[244px] px-3.5 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#162332] border border-[#2C5270]/70 shadow-[0_12px_30px_rgba(2,6,23,0.45)] space-y-2">
+        <div className="ou-u-bubble relative -mr-2.5 mb-2.5 max-w-[214px] sm:max-w-[244px] px-3.5 py-2.5 rounded-[20px] rounded-br-[6px] bg-[#162332] border border-[#2C5270]/70 shadow-[0_12px_30px_rgba(2,6,23,0.45)] space-y-2">
           <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold tracking-tight text-[#A99BEF]">
-                Ú
-              </span>
-              <span className="text-[10px] text-slate-400">
-                • OUMate
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold tracking-tight text-[#A99BEF]">
+                  Ú
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  • OUMate
+                </span>
+              </div>
+              <button
+                type="button"
+                data-u-action="true"
+                onClick={() => {
+                  setDocked(true);
+                  setDragOffset({ x: 0, y: 0 });
+                }}
+                title="Thu gọn Ú vào mép phải"
+                aria-label="Thu gọn Ú vào mép phải"
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 cursor-pointer"
+              >
+                Núp »
+              </button>
             </div>
             <p className="text-[12.5px] sm:text-[13px] text-[#F1F6FC] leading-snug font-medium">
               {activeMessage}
@@ -330,7 +359,7 @@ export function NightOwlBot({
           />
         </div>
 
-        {/* Mascot Ú leaning cozily beside the speech bubble */}
+        {/* Mascot Ú perched cleanly on top of the bottom navigation ledge */}
         <div
           role="button"
           tabIndex={0}
@@ -343,7 +372,7 @@ export function NightOwlBot({
           }}
           className="relative z-10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A99BEF] rounded-full"
         >
-          <MascotUSvg mood={activeMood} className="w-[100px] h-[100px] sm:w-[108px] sm:h-[108px]" />
+          <MascotUSvg mood={activeMood} className="w-[96px] h-[96px] md:w-[106px] md:h-[106px]" />
         </div>
       </div>
     </aside>

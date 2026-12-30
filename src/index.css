@@ -841,14 +841,27 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   }
 }
 
-@keyframes ou-nightbot-leave {
+@keyframes ou-u-fly-out {
   0% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(-6px, -10px, 0) scale(1.03) rotate(-6deg);
   }
   100% {
     opacity: 0;
-    transform: translate3d(30px, 16px, 0) scale(0.92);
+    transform: translate3d(115px, -22px, 0) scale(0.75) rotate(14deg);
+  }
+}
+
+@keyframes ou-u-dock-peek {
+  0%, 100% {
+    transform: translateX(42%) rotate(-12deg);
+  }
+  50% {
+    transform: translateX(35%) rotate(-8deg);
   }
 }
 
@@ -1084,8 +1097,12 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   animation: ou-nightbot-peek 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.ou-nightbot-leave {
-  animation: ou-nightbot-leave 0.24s ease-in forwards;
+.ou-u-fly-out {
+  animation: ou-u-fly-out 0.32s cubic-bezier(0.32, 0, 0.67, 0) forwards;
+}
+
+.ou-u-dock-peek {
+  animation: ou-u-dock-peek 3.8s ease-in-out infinite;
 }
 
 .ou-u-sway {
@@ -1205,7 +1222,8 @@ html[data-theme="light"] .ou-u-btn-snooze {
 
 @media (prefers-reduced-motion: reduce) {
   .ou-nightbot-peek,
-  .ou-nightbot-leave,
+  .ou-u-fly-out,
+  .ou-u-dock-peek,
   .ou-u-sway,
   .ou-u-sleep-sway,
   .ou-u-nod,
