@@ -8,7 +8,9 @@ import {
   Copy,
   FileSpreadsheet,
   Filter,
+  Info,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -29,25 +31,38 @@ import {
   resolveCustomSlotHex,
 } from '../lib/timetablePalette';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
-import { isGradeExcludedFromGpa } from '../lib/ouTranscriptParser';
 import {
+  analyzeCatalogMerge,
+  analyzeCourseGroupStructures,
+  buildCourseGradeAdvisoryMap,
   DEFAULT_PLANNER_FILTERS,
-  findFirstConflict,
+  findAllConflictsBetweenGroups,
+  formatPeriodList,
   generateOptimalSchedules,
   groupCatalogByCourse,
+  inferSemesterSpan,
   mergeCatalogGroups,
   OU_CAMPUS_LABELS,
   parseOuCatalogExcelFile,
   parseOuCatalogRows,
   SAMPLE_OU_CATALOG_ROWS,
+  toggleManualGroupSelection,
+  validatePlanReadiness,
+  type CatalogMergeAnalysis,
+  type CatalogMergeStrategy,
+  type CourseComponentRole,
+  type CourseGroupStructureInfo,
   type CourseRequirement,
   type GeneratedScheduleOption,
+  type GroupConflictDetail,
   type OuCampusId,
   type PlannerCampusMode,
   type PlannerCourseGroup,
   type PlannerFilterConfig,
   type PlannerHalfDayMode,
   type PlannerSortMode,
+  type SkippedCatalogRow,
+  type SolveSchedulesOutput,
 } from '../lib/ouPlannerEngine';
 
 interface CoursePlannerPanelProps {
@@ -62,13 +77,38 @@ interface SavedPlan {
   id: string;
   name: string;
   groupIds: string[];
+  /** Immutable snapshot of selected groups at save time (DK08/DK09). */
+  groups?: PlannerCourseGroup[];
+  semesterLabel?: string;
+  /** null/undefined = auto-expand when plan contains evening sessions (DK05). */
+  showEvening?: boolean | null;
+  savedAt?: string;
 }
 
 interface PersistedPlannerState {
   catalog: PlannerCourseGroup[];
   sources: string[];
+  catalogSemesterLabel: string;
   requirements: CourseRequirement[];
   filters: PlannerFilterConfig;
+  plans: SavedPlan[];
+  activePlanId: string;
+  solverShowEveningOverride: boolean | null;
+}
+
+interface PendingMergePayload {
+  incomingGroups: PlannerCourseGroup[];
+  fileNames: string[];
+  skippedRows: SkippedCatalogRow[];
+  emptyFiles: string[];
+  analysis: CatalogMergeAnalysis;
+}
+
+interface UndoClearSnapshot {
+  catalog: PlannerCourseGroup[];
+  sources: string[];
+  catalogSemesterLabel: string;
+  requirements: CourseRequirement[];
   plans: SavedPlan[];
   activePlanId: string;
 }
@@ -132,26 +172,64 @@ function addDaysYmd(ymd: string, days: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+function resolvePlanGroups(
+  plan: SavedPlan,
+  catalogMap: Map<string, PlannerCourseGroup>,
+): PlannerCourseGroup[] {
+  if (Array.isArray(plan.groups)) {
+    return plan.groups;
+  }
+  return plan.groupIds
+    .map((id) => catalogMap.get(id))
+    .filter((g): g is PlannerCourseGroup => Boolean(g));
+}
+
 function loadPlannerState(): PersistedPlannerState {
   const fallback: PersistedPlannerState = {
     catalog: [],
     sources: [],
+    catalogSemesterLabel: '',
     requirements: [],
     filters: DEFAULT_PLANNER_FILTERS,
-    plans: [{ id: 'plan-1', name: 'PA 1', groupIds: [] }],
+    plans: [{ id: 'plan-1', name: 'PA 1', groupIds: [], groups: [], showEvening: null }],
     activePlanId: 'plan-1',
+    solverShowEveningOverride: null,
   };
   try {
     const raw = localStorage.getItem(PLANNER_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedPlannerState>;
-    const plans =
+    const catalog = Array.isArray(parsed.catalog) ? parsed.catalog : [];
+    const catalogMap = new Map(catalog.map((g) => [g.id, g]));
+
+    const rawPlans =
       Array.isArray(parsed.plans) && parsed.plans.length > 0
         ? parsed.plans
         : fallback.plans;
+
+    // Non-destructively snapshot legacy v1 plans that only stored groupIds
+    const plans: SavedPlan[] = rawPlans.map((p) => {
+      const groupIds = Array.isArray(p.groupIds) ? p.groupIds : [];
+      const groups = Array.isArray(p.groups)
+        ? p.groups
+        : groupIds
+            .map((id) => catalogMap.get(id))
+            .filter((g): g is PlannerCourseGroup => Boolean(g));
+      return {
+        ...p,
+        groupIds: groups.length > 0 ? groups.map((g) => g.id) : groupIds,
+        groups,
+        showEvening: p.showEvening ?? null,
+      };
+    });
+
+    const inferredLabel =
+      parsed.catalogSemesterLabel || inferSemesterSpan(catalog)?.termLabel || '';
+
     return {
-      catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
+      catalog,
       sources: Array.isArray(parsed.sources) ? parsed.sources : [],
+      catalogSemesterLabel: inferredLabel,
       requirements: Array.isArray(parsed.requirements) ? parsed.requirements : [],
       filters: { ...DEFAULT_PLANNER_FILTERS, ...(parsed.filters ?? {}) },
       plans,
@@ -159,10 +237,32 @@ function loadPlannerState(): PersistedPlannerState {
         parsed.activePlanId && plans.some((p) => p.id === parsed.activePlanId)
           ? parsed.activePlanId
           : plans[0].id,
+      solverShowEveningOverride:
+        typeof parsed.solverShowEveningOverride === 'boolean'
+          ? parsed.solverShowEveningOverride
+          : null,
     };
   } catch {
     return fallback;
   }
+}
+
+function RoleBadge({ role }: { role: CourseComponentRole }) {
+  if (role === 'lt') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 shrink-0">
+        LT
+      </span>
+    );
+  }
+  if (role === 'th') {
+    return (
+      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/20 text-violet-300 border border-violet-500/30 shrink-0">
+        TH
+      </span>
+    );
+  }
+  return null;
 }
 
 interface GridBlock {
@@ -170,6 +270,7 @@ interface GridBlock {
   courseCode: string;
   courseName: string;
   groupCode: string;
+  role: CourseComponentRole;
   room: string;
   lecturer: string;
   dayOfWeek: number;
@@ -182,6 +283,7 @@ interface GridBlock {
 
 function PlannerTimetableGrid({
   groups,
+  structureMap,
   campusPreset,
   customHours,
   customCampuses,
@@ -190,6 +292,7 @@ function PlannerTimetableGrid({
   timetablePalette,
 }: {
   groups: PlannerCourseGroup[];
+  structureMap: Map<string, CourseGroupStructureInfo>;
   campusPreset: CampusPresetId;
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
@@ -230,6 +333,7 @@ function PlannerTimetableGrid({
   const blocks = useMemo(() => {
     const list: GridBlock[] = [];
     for (const g of groups) {
+      const role = structureMap.get(g.id)?.role ?? 'single';
       g.patterns.forEach((pat, idx) => {
         if (pat.startPeriod > maxPeriod) return;
         if (selectedWeekMonday !== 'all') {
@@ -252,6 +356,7 @@ function PlannerTimetableGrid({
           courseCode: g.courseCode,
           courseName: g.courseName,
           groupCode: g.groupCode,
+          role,
           room: pat.room,
           lecturer: pat.lecturer,
           dayOfWeek: pat.dayOfWeek,
@@ -259,14 +364,15 @@ function PlannerTimetableGrid({
           periodCount: Math.min(pat.periodCount, maxPeriod - pat.startPeriod + 1),
           isOnline: pat.isOnline,
           isLab:
-            /\.?PM[A-Z0-9]*/i.test(pat.room) ||
-            pat.room.toUpperCase().includes('LAB'),
+            !pat.isOnline &&
+            (/\.?PM[A-Z0-9]*/i.test(pat.room) ||
+              pat.room.toUpperCase().includes('LAB')),
           dateRangeShort,
         });
       });
     }
     return list;
-  }, [groups, maxPeriod, selectedWeekMonday, weekEnd]);
+  }, [groups, structureMap, maxPeriod, selectedWeekMonday, weekEnd]);
 
   // Build rowSpan occupancy per weekday (2..8)
   const occupancy = useMemo(() => {
@@ -278,7 +384,11 @@ function PlannerTimetableGrid({
     for (let day = 2; day <= 8; day++) {
       const dayBlocks = blocks
         .filter((b) => b.dayOfWeek === day)
-        .sort((a, b) => a.startPeriod - b.startPeriod || a.dateRangeShort.localeCompare(b.dateRangeShort));
+        .sort(
+          (a, b) =>
+            a.startPeriod - b.startPeriod ||
+            a.dateRangeShort.localeCompare(b.dateRangeShort),
+        );
 
       const covered = new Set<number>();
       for (const b of dayBlocks) {
@@ -290,12 +400,14 @@ function PlannerTimetableGrid({
         } else if (!covered.has(b.startPeriod)) {
           map.set(startKey, { type: 'start', items: [b], rowSpan: b.periodCount });
         } else {
-          // Overlapping partial block in "all weeks" overview (e.g., sequential courses with different startPeriod)
           for (let prev = b.startPeriod - 1; prev >= 1; prev--) {
             const host = map.get(`${day}|${prev}`);
             if (host && host.type === 'start') {
               host.items.push(b);
-              host.rowSpan = Math.max(host.rowSpan, b.startPeriod + b.periodCount - prev);
+              host.rowSpan = Math.max(
+                host.rowSpan,
+                b.startPeriod + b.periodCount - prev,
+              );
               break;
             }
           }
@@ -330,7 +442,9 @@ function PlannerTimetableGrid({
                 >
                   <div className="font-bold whitespace-nowrap">{DAY_LABELS[day]}</div>
                   {dateCol && (
-                    <div className="text-[10px] font-normal text-slate-400">({dateCol})</div>
+                    <div className="text-[10px] font-normal text-slate-400">
+                      ({dateCol})
+                    </div>
                   )}
                 </th>
               );
@@ -341,11 +455,19 @@ function PlannerTimetableGrid({
           {periods.map((period) => (
             <tr
               key={period}
-              className={`border-b border-slate-800/70 ${period === 6 ? 'bg-slate-950/40' : ''}`}
+              className={`border-b border-slate-800/70 ${
+                period === 6 || period === 12 ? 'bg-slate-950/40' : ''
+              }`}
             >
-              <td className="ou-period-cell h-11 bg-sky-600 text-white text-center px-1 border-r border-slate-800/60 select-none leading-tight">
+              <td
+                className={`ou-period-cell h-11 text-white text-center px-1 border-r border-slate-800/60 select-none leading-tight ${
+                  period >= 12 ? 'bg-indigo-700' : 'bg-sky-600'
+                }`}
+              >
                 <div className="text-[11px] font-bold">Tiết {period}</div>
-                <div className="text-[9.5px] font-mono opacity-80">{periodLabels[period]}</div>
+                <div className="text-[9.5px] font-mono opacity-80">
+                  {periodLabels[period]}
+                </div>
               </td>
 
               {[2, 3, 4, 5, 6, 7, 8].map((day) => {
@@ -404,21 +526,31 @@ function PlannerTimetableGrid({
                                 >
                                   {b.courseName}
                                 </div>
-                                {b.isLab && !b.isOnline && (
-                                  <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
-                                    LAB
-                                  </span>
-                                )}
-                                {b.isOnline && (
-                                  <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200 shrink-0">
-                                    ONL
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  {b.role !== 'single' && (
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-950/80 text-white">
+                                      {b.role === 'lt' ? 'LT' : 'TH'}
+                                    </span>
+                                  )}
+                                  {b.isLab && !b.isOnline && (
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200">
+                                      LAB
+                                    </span>
+                                  )}
+                                  {b.isOnline && (
+                                    <span className="px-1 py-0.5 rounded text-[8.5px] font-bold bg-slate-900/70 text-slate-200">
+                                      ONL
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <div className="font-mono text-[9.5px] text-slate-300 truncate">
                                 {b.courseCode} • {b.groupCode}
                               </div>
-                              <div className="text-[10px] text-slate-200 truncate" title={b.room}>
+                              <div
+                                className="text-[10px] text-slate-200 truncate"
+                                title={b.room}
+                              >
                                 <span className="font-semibold">P:</span> {b.room}
                               </div>
                               {!stacked && b.lecturer && (
@@ -459,14 +591,36 @@ export function CoursePlannerPanel({
 
   const [catalog, setCatalog] = useState<PlannerCourseGroup[]>(initial.catalog);
   const [sources, setSources] = useState<string[]>(initial.sources);
-  const [requirements, setRequirements] = useState<CourseRequirement[]>(initial.requirements);
+  const [catalogSemesterLabel, setCatalogSemesterLabel] = useState<string>(
+    initial.catalogSemesterLabel,
+  );
+  const [requirements, setRequirements] = useState<CourseRequirement[]>(
+    initial.requirements,
+  );
   const [filters, setFilters] = useState<PlannerFilterConfig>(initial.filters);
   const [plans, setPlans] = useState<SavedPlan[]>(initial.plans);
   const [activePlanId, setActivePlanId] = useState<string>(initial.activePlanId);
+  const [solverShowEveningOverride, setSolverShowEveningOverride] = useState<
+    boolean | null
+  >(initial.solverShowEveningOverride);
 
   const [plannerMode, setPlannerMode] = useState<'auto' | 'manual'>('auto');
   const [importBusy, setImportBusy] = useState(false);
-  const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [importMsg, setImportMsg] = useState<{
+    tone: 'ok' | 'warn' | 'error';
+    text: string;
+    details?: string[];
+  } | null>(null);
+
+  // DK08: Safe Merge Diff Dialog
+  const [pendingMerge, setPendingMerge] = useState<PendingMergePayload | null>(null);
+
+  // DK09: Safe Clear Catalog Confirmation & Undo
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearPlansToo, setClearPlansToo] = useState(false);
+  const [undoClearSnapshot, setUndoClearSnapshot] = useState<UndoClearSnapshot | null>(
+    null,
+  );
 
   // Auto-schedule selector form
   const [courseSearch, setCourseSearch] = useState('');
@@ -478,26 +632,31 @@ export function CoursePlannerPanel({
   const [showFilters, setShowFilters] = useState(false);
   const [showBusyMatrix, setShowBusyMatrix] = useState(false);
   const [busyMatrixEvening, setBusyMatrixEvening] = useState(false);
+  const [busyDayBlockMode, setBusyDayBlockMode] = useState<'full_day' | 'daytime_only'>(
+    'full_day',
+  );
 
-  // Auto-schedule solver results
-  const [solvedOutput, setSolvedOutput] = useState<{
-    results: GeneratedScheduleOption[];
-    totalValidFound: number;
-    truncated: boolean;
-    hint: string | null;
-  } | null>(null);
+  // Auto-schedule solver results + DK07 fingerprint tracking
+  const [hasSolvedOnce, setHasSolvedOnce] = useState(false);
+  const [solvedOutput, setSolvedOutput] = useState<SolveSchedulesOutput | null>(null);
+  const [solvedFingerprint, setSolvedFingerprint] = useState<string>('');
   const [resultIdx, setResultIdx] = useState(0);
   const [resultWeek, setResultWeek] = useState<string>('all');
 
-  // Manual mode search & filters
+  // Manual mode search, filters & companion notice (DK02)
   const [manualSearch, setManualSearch] = useState('');
   const [manualCourseFilter, setManualCourseFilter] = useState('');
   const [manualCampusFilter, setManualCampusFilter] = useState<OuCampusId | 'all'>('all');
+  const [manualNotice, setManualNotice] = useState<{
+    type: 'info' | 'warning';
+    text: string;
+    suggestedGroups?: PlannerCourseGroup[];
+  } | null>(null);
 
-  // Saved plan view options
+  // Saved plan view options & DK04 guarded copy modal
   const [planWeek, setPlanWeek] = useState<string>('all');
-  const [showEveningGrid, setShowEveningGrid] = useState(false);
-  const [copiedPlan, setCopiedPlan] = useState(false);
+  const [copiedPlan, setCopiedPlan] = useState<'none' | 'clean' | 'draft'>('none');
+  const [showCopyWarningModal, setShowCopyWarningModal] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -507,34 +666,33 @@ export function CoursePlannerPanel({
       const payload: PersistedPlannerState = {
         catalog,
         sources,
+        catalogSemesterLabel,
         requirements,
         filters,
         plans,
         activePlanId,
+        solverShowEveningOverride,
       };
       localStorage.setItem(PLANNER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota issues on huge faculty files
     }
-  }, [catalog, sources, requirements, filters, plans, activePlanId]);
+  }, [
+    catalog,
+    sources,
+    catalogSemesterLabel,
+    requirements,
+    filters,
+    plans,
+    activePlanId,
+    solverShowEveningOverride,
+  ]);
 
-  // Identify past courses with GPA < 4.0 to badge retake opportunities
-  const retakeGradeMap = useMemo(() => {
-    const map = new Map<string, { letter: string; score4: number }>();
-    for (const g of grades) {
-      if (g.deletedAt || g.inProgress || isGradeExcludedFromGpa(g)) continue;
-      if (g.score4 !== null && g.score4 < 4.0) {
-        const prev = map.get(g.courseCode.toUpperCase());
-        if (!prev || g.score4 > prev.score4) {
-          map.set(g.courseCode.toUpperCase(), {
-            letter: g.letterGrade,
-            score4: g.score4,
-          });
-        }
-      }
-    }
-    return map;
-  }, [grades]);
+  // DK11: Effective best grade advisory across ALL attempts (never suggests "Cải thiện F" if retaken to 4.0!)
+  const gradeAdvisoryMap = useMemo(
+    () => buildCourseGradeAdvisoryMap(grades),
+    [grades],
+  );
 
   const catalogByCourse = useMemo(() => groupCatalogByCourse(catalog), [catalog]);
 
@@ -543,6 +701,29 @@ export function CoursePlannerPanel({
     for (const g of catalog) map.set(g.id, g);
     return map;
   }, [catalog]);
+
+  const activePlan = useMemo(
+    () => plans.find((p) => p.id === activePlanId) ?? plans[0],
+    [plans, activePlanId],
+  );
+
+  const activePlanGroups = useMemo(() => {
+    if (!activePlan) return [];
+    return resolvePlanGroups(activePlan, groupMap);
+  }, [activePlan, groupMap]);
+
+  // Combined LT/TH structure map (catalog + active plan snapshots)
+  const structureMap = useMemo(() => {
+    const combined = new Map<string, PlannerCourseGroup>();
+    for (const g of catalog) combined.set(g.id, g);
+    for (const g of activePlanGroups) combined.set(g.id, g);
+    return analyzeCourseGroupStructures(Array.from(combined.values()));
+  }, [catalog, activePlanGroups]);
+
+  const activePlanReport = useMemo(
+    () => validatePlanReadiness(activePlanGroups, catalog),
+    [activePlanGroups, catalog],
+  );
 
   const filteredAutoCourseChoices = useMemo(() => {
     const q = normalizeSearch(courseSearch);
@@ -556,6 +737,25 @@ export function CoursePlannerPanel({
       );
     });
   }, [catalogByCourse, courseSearch, requirements]);
+
+  // DK10: Clear stale course/lecturer/group selection immediately when filtered out
+  useEffect(() => {
+    if (
+      selectedCourseCode &&
+      !filteredAutoCourseChoices.some((c) => c.courseCode === selectedCourseCode)
+    ) {
+      setSelectedCourseCode('');
+      setSelectedLecturer('');
+      setSelectedGroupId('');
+    }
+  }, [filteredAutoCourseChoices, selectedCourseCode]);
+
+  const canAddSelectedCourse = useMemo(
+    () =>
+      Boolean(selectedCourseCode) &&
+      filteredAutoCourseChoices.some((c) => c.courseCode === selectedCourseCode),
+    [filteredAutoCourseChoices, selectedCourseCode],
+  );
 
   const selectedCourseObj = useMemo(
     () => catalogByCourse.find((c) => c.courseCode === selectedCourseCode) ?? null,
@@ -581,10 +781,11 @@ export function CoursePlannerPanel({
     );
   }, [selectedCourseObj, selectedLecturer]);
 
-  // All distinct semester weeks present across catalog (for Week selector)
-  const catalogWeeks = useMemo(() => {
+  // All distinct semester weeks present across catalog + active plan snapshots
+  const availableWeeks = useMemo(() => {
     const mondays = new Set<string>();
-    for (const g of catalog) {
+    const allGroups = catalog.length > 0 ? [...catalog, ...activePlanGroups] : activePlanGroups;
+    for (const g of allGroups) {
       for (const d of Object.keys(g.dateMasks)) {
         mondays.add(getMondayOfYmd(d));
       }
@@ -595,53 +796,194 @@ export function CoursePlannerPanel({
         monday: mon,
         label: `Tuần ${idx + 1} (${formatYmdShort(mon)}–${formatYmdShort(addDaysYmd(mon, 6))})`,
       }));
-  }, [catalog]);
+  }, [catalog, activePlanGroups]);
 
-  const activePlan = useMemo(
-    () => plans.find((p) => p.id === activePlanId) ?? plans[0],
-    [plans, activePlanId],
+  // DK07: Deterministic fingerprint of all solver inputs
+  const currentSolverFingerprint = useMemo(
+    () =>
+      JSON.stringify({
+        catalog: catalog.map(
+          (g) => `${g.id}:${g.patterns.length}:${g.firstDate}:${g.lastDate}`,
+        ),
+        requirements,
+        filters,
+      }),
+    [catalog, requirements, filters],
   );
 
-  const activePlanGroups = useMemo(() => {
-    if (!activePlan) return [];
-    return activePlan.groupIds
-      .map((id) => groupMap.get(id))
-      .filter((g): g is PlannerCourseGroup => Boolean(g));
-  }, [activePlan, groupMap]);
+  // DK07: Immediately recompute (or clear) whenever catalog / requirements / filters change after solving
+  useEffect(() => {
+    if (!hasSolvedOnce) return;
+    if (requirements.length === 0 || catalog.length === 0) {
+      setSolvedOutput(null);
+      setSolvedFingerprint('');
+      setHasSolvedOnce(false);
+      return;
+    }
+    if (solvedFingerprint === currentSolverFingerprint) return;
 
-  const activePlanTotalCredits = useMemo(
-    () => activePlanGroups.reduce((acc, g) => acc + g.credits, 0),
-    [activePlanGroups],
-  );
+    const refreshed = generateOptimalSchedules(catalog, requirements, filters, 60);
+    setSolvedOutput(refreshed);
+    setSolvedFingerprint(currentSolverFingerprint);
+    setResultIdx(0);
+  }, [
+    hasSolvedOnce,
+    solvedFingerprint,
+    currentSolverFingerprint,
+    catalog,
+    requirements,
+    filters,
+  ]);
 
-  // Handlers: Multi-file Excel upload & Demo data
+  const isSolverFresh =
+    solvedOutput !== null && solvedFingerprint === currentSolverFingerprint;
+
+  const currentResult =
+    isSolverFresh && solvedOutput && solvedOutput.results.length > 0
+      ? solvedOutput.results[Math.min(resultIdx, solvedOutput.results.length - 1)]
+      : null;
+
+  // DK05: Auto-expand evening periods (12-16) whenever option/plan has evening sessions
+  const effectiveSolverShowEvening = useMemo(() => {
+    if (solverShowEveningOverride !== null) return solverShowEveningOverride;
+    return (currentResult?.eveningSessionCount ?? 0) > 0;
+  }, [solverShowEveningOverride, currentResult]);
+
+  const effectivePlanShowEvening = useMemo(() => {
+    if (activePlan?.showEvening !== null && activePlan?.showEvening !== undefined) {
+      return activePlan.showEvening;
+    }
+    return activePlanReport.eveningSessionCount > 0;
+  }, [activePlan, activePlanReport.eveningSessionCount]);
+
+  // Helper to commit a catalog update cleanly
+  const finalizeCatalogImport = (
+    nextCatalog: PlannerCourseGroup[],
+    addedFileNames: string[],
+    incomingCount: number,
+    skippedRows: SkippedCatalogRow[],
+    emptyFiles: string[],
+    replaceSources = false,
+  ) => {
+    setCatalog(nextCatalog);
+    setUndoClearSnapshot(null);
+    setSources((prev) =>
+      replaceSources
+        ? Array.from(new Set(addedFileNames))
+        : Array.from(new Set([...prev, ...addedFileNames])),
+    );
+
+    const span = inferSemesterSpan(nextCatalog);
+    if (replaceSources || !catalogSemesterLabel) {
+      setCatalogSemesterLabel(span?.termLabel ?? '');
+    }
+
+    // Keep only requirements whose courseCode still exists in catalog
+    if (replaceSources) {
+      const validCodes = new Set(nextCatalog.map((g) => g.courseCode));
+      setRequirements((prev) => prev.filter((r) => validCodes.has(r.courseCode)));
+    }
+
+    const courseCount = new Set(nextCatalog.map((g) => g.courseCode)).size;
+    const details: string[] = [];
+
+    if (emptyFiles.length > 0) {
+      details.push(
+        `Không nhập được file trống lịch: ${emptyFiles.join(', ')} (0 nhóm hợp lệ).`,
+      );
+    }
+    if (skippedRows.length > 0) {
+      const sample = skippedRows
+        .slice(0, 3)
+        .map(
+          (s) =>
+            `Dòng ${s.rowNumber} (${s.courseCode}${s.groupCode ? ` • ${s.groupCode}` : ''}): ${s.reason}`,
+        );
+      details.push(
+        `Đã bỏ qua ${skippedRows.length} dòng không có lịch học hợp lệ (các dòng hợp lệ khác của cùng nhóm vẫn được giữ): ${sample.join(' | ')}${skippedRows.length > 3 ? ` và ${skippedRows.length - 3} dòng khác` : ''}.`,
+      );
+    }
+
+    setImportMsg({
+      tone: skippedRows.length > 0 || emptyFiles.length > 0 ? 'warn' : 'ok',
+      text: `Đã nạp ${addedFileNames.length} file (${incomingCount} nhóm tổ) → Kho hiện có ${courseCount} môn • ${nextCatalog.length} nhóm tổ.`,
+      details: details.length > 0 ? details : undefined,
+    });
+  };
+
+  // Handlers: Multi-file Excel upload (DK08 & DK12)
   const handleFilesSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
     setImportBusy(true);
     setImportMsg(null);
     try {
-      let merged = catalog;
-      const newSources: string[] = [];
-      let totalIncoming = 0;
+      let incomingMerged: PlannerCourseGroup[] = [];
+      const nonEmptyFiles: string[] = [];
+      const emptyFiles: string[] = [];
+      const allSkippedRows: SkippedCatalogRow[] = [];
 
       for (const file of files) {
         const res = await parseOuCatalogExcelFile(file);
-        merged = mergeCatalogGroups(merged, res.groups);
-        totalIncoming += res.groups.length;
-        newSources.push(file.name);
+        allSkippedRows.push(...res.skippedRows);
+        if (res.groups.length === 0) {
+          emptyFiles.push(file.name);
+        } else {
+          nonEmptyFiles.push(file.name);
+          incomingMerged = mergeCatalogGroups(
+            incomingMerged,
+            res.groups,
+            'append_non_conflicting',
+          );
+        }
       }
 
-      setCatalog(merged);
-      setSources((prev) => Array.from(new Set([...prev, ...newSources])));
-      const courseCount = new Set(merged.map((g) => g.courseCode)).size;
-      setImportMsg({
-        ok: true,
-        text: `Đã gộp ${files.length} file (${totalIncoming} nhóm tổ) → Kho hiện có ${courseCount} môn • ${merged.length} nhóm tổ.`,
-      });
+      // DK12: Report error / not imported if 0 valid groups across uploaded files!
+      if (incomingMerged.length === 0) {
+        const details = allSkippedRows
+          .slice(0, 4)
+          .map(
+            (s) =>
+              `Dòng ${s.rowNumber} (${s.courseCode}${s.groupCode ? ` • ${s.groupCode}` : ''}): ${s.reason}`,
+          );
+        setImportMsg({
+          tone: 'error',
+          text: `Chưa nhập được nhóm tổ nào từ ${files.length} file đã chọn vì không có dòng lịch học hợp lệ (${allSkippedRows.length} dòng bị bỏ qua).`,
+          details: details.length > 0 ? details : undefined,
+        });
+        return;
+      }
+
+      // DK08: Check for cross-semester jumps or same-group room/time changes before merging
+      if (catalog.length > 0) {
+        const analysis = analyzeCatalogMerge(catalog, incomingMerged);
+        if (analysis.hasIssues) {
+          setPendingMerge({
+            incomingGroups: incomingMerged,
+            fileNames: nonEmptyFiles,
+            skippedRows: allSkippedRows,
+            emptyFiles,
+            analysis,
+          });
+          return;
+        }
+      }
+
+      const nextCatalog = mergeCatalogGroups(
+        catalog,
+        incomingMerged,
+        'append_non_conflicting',
+      );
+      finalizeCatalogImport(
+        nextCatalog,
+        nonEmptyFiles,
+        incomingMerged.length,
+        allSkippedRows,
+        emptyFiles,
+      );
     } catch (err) {
       setImportMsg({
-        ok: false,
+        tone: 'error',
         text:
           err instanceof Error
             ? err.message
@@ -653,30 +995,90 @@ export function CoursePlannerPanel({
     }
   };
 
-  const handleLoadSampleCatalog = () => {
-    const parsed = parseOuCatalogRows(SAMPLE_OU_CATALOG_ROWS, 'Dữ liệu mẫu OU');
-    const merged = mergeCatalogGroups(catalog, parsed.groups);
-    setCatalog(merged);
-    setSources((prev) => Array.from(new Set([...prev, 'Dữ liệu mẫu OU (HK2)'])));
-    setImportMsg({
-      ok: true,
-      text: `Đã nạp bộ mẫu ${new Set(merged.map((g) => g.courseCode)).size} môn • ${merged.length} nhóm tổ (gồm cả 2 môn học cuốn chiếu FINA5331 & FINA5346)!`,
-    });
+  const handleResolvePendingMerge = (strategy: CatalogMergeStrategy) => {
+    if (!pendingMerge) return;
+    const { incomingGroups, fileNames, skippedRows, emptyFiles } = pendingMerge;
+    const nextCatalog = mergeCatalogGroups(catalog, incomingGroups, strategy);
+    finalizeCatalogImport(
+      nextCatalog,
+      fileNames,
+      incomingGroups.length,
+      skippedRows,
+      emptyFiles,
+      strategy === 'replace_all',
+    );
+    setPendingMerge(null);
   };
 
-  const handleClearCatalog = () => {
+  const handleLoadSampleCatalog = () => {
+    const parsed = parseOuCatalogRows(SAMPLE_OU_CATALOG_ROWS, 'Dữ liệu mẫu OU');
+    const merged = mergeCatalogGroups(catalog, parsed.groups, 'append_non_conflicting');
+    finalizeCatalogImport(
+      merged,
+      ['Dữ liệu mẫu OU (HK2)'],
+      parsed.groups.length,
+      parsed.skippedRows,
+      [],
+    );
+  };
+
+  // DK09: Safe clear catalog preserving saved plans by default + Undo!
+  const handleConfirmClearCatalog = () => {
+    const snapshot: UndoClearSnapshot = {
+      catalog,
+      sources,
+      catalogSemesterLabel,
+      requirements,
+      plans,
+      activePlanId,
+    };
+    setUndoClearSnapshot(snapshot);
     setCatalog([]);
     setSources([]);
+    setCatalogSemesterLabel('');
     setRequirements([]);
     setSolvedOutput(null);
-    setPlans([{ id: 'plan-1', name: 'PA 1', groupIds: [] }]);
-    setActivePlanId('plan-1');
-    setImportMsg(null);
+    setSolvedFingerprint('');
+    setHasSolvedOnce(false);
+    setManualNotice(null);
+
+    if (clearPlansToo) {
+      setPlans([{ id: 'plan-1', name: 'PA 1', groupIds: [], groups: [], showEvening: null }]);
+      setActivePlanId('plan-1');
+    }
+
+    const keptPlanCount = clearPlansToo
+      ? 0
+      : plans.filter((p) => resolvePlanGroups(p, groupMap).length > 0).length;
+
+    setImportMsg({
+      tone: 'warn',
+      text: clearPlansToo
+        ? 'Đã xóa kho môn học và đặt lại danh sách Phương án dự kiến (có thể bấm Hoàn tác ngay bên dưới).'
+        : `Đã xóa kho môn học — vẫn giữ nguyên ${keptPlanCount} Phương án đã lưu và không ảnh hưởng TKB chính.`,
+    });
+    setShowClearConfirm(false);
+    setClearPlansToo(false);
+  };
+
+  const handleUndoClearCatalog = () => {
+    if (!undoClearSnapshot) return;
+    setCatalog(undoClearSnapshot.catalog);
+    setSources(undoClearSnapshot.sources);
+    setCatalogSemesterLabel(undoClearSnapshot.catalogSemesterLabel);
+    setRequirements(undoClearSnapshot.requirements);
+    setPlans(undoClearSnapshot.plans);
+    setActivePlanId(undoClearSnapshot.activePlanId);
+    setUndoClearSnapshot(null);
+    setImportMsg({
+      tone: 'ok',
+      text: `Đã khôi phục lại kho ${new Set(undoClearSnapshot.catalog.map((g) => g.courseCode)).size} môn • ${undoClearSnapshot.catalog.length} nhóm tổ.`,
+    });
   };
 
   // Auto-schedule requirement actions
   const handleAddRequirement = () => {
-    if (!selectedCourseCode) return;
+    if (!canAddSelectedCourse) return;
     if (requirements.some((r) => r.courseCode === selectedCourseCode)) return;
     setRequirements((prev) => [
       ...prev,
@@ -690,24 +1092,34 @@ export function CoursePlannerPanel({
     setSelectedLecturer('');
     setSelectedGroupId('');
     setCourseSearch('');
-    setSolvedOutput(null);
   };
 
   const handleRemoveRequirement = (courseCode: string) => {
     setRequirements((prev) => prev.filter((r) => r.courseCode !== courseCode));
-    setSolvedOutput(null);
   };
 
   const handleRunSolver = (overrideFilters?: PlannerFilterConfig) => {
     const activeFilters = overrideFilters ?? filters;
     const output = generateOptimalSchedules(catalog, requirements, activeFilters, 60);
     setSolvedOutput(output);
+    setSolvedFingerprint(currentSolverFingerprint);
+    setHasSolvedOnce(true);
     setResultIdx(0);
     setResultWeek('all');
   };
 
-  // Busy matrix toggles
+  // Busy matrix toggles (DK06: whole-day blocking is decoupled from visible evening rows!)
   const busySet = useMemo(() => new Set(filters.busySlots), [filters.busySlots]);
+
+  const hiddenEveningBusyCount = useMemo(() => {
+    if (busyMatrixEvening) return 0;
+    let count = 0;
+    for (const key of filters.busySlots) {
+      const p = Number(key.split('|')[1]);
+      if (p >= 12) count++;
+    }
+    return count;
+  }, [filters.busySlots, busyMatrixEvening]);
 
   const toggleBusySlot = (day: number, period: number) => {
     const key = `${day}|${period}`;
@@ -718,7 +1130,7 @@ export function CoursePlannerPanel({
   };
 
   const toggleBusyDay = (day: number) => {
-    const maxP = busyMatrixEvening ? 16 : 11;
+    const maxP = busyDayBlockMode === 'full_day' ? 16 : 11;
     const keys = Array.from({ length: maxP }, (_, i) => `${day}|${i + 1}`);
     const allMarked = keys.every((k) => busySet.has(k));
     const next = new Set(filters.busySlots);
@@ -740,58 +1152,98 @@ export function CoursePlannerPanel({
     setFilters((prev) => ({ ...prev, busySlots: Array.from(next) }));
   };
 
-  // Save an auto-generated option into the Backup Plans strip
+  // Save an auto-generated option into the Backup Plans strip (with DK07 re-validation & DK08 snapshot!)
   const handleSaveOptionToPlan = (option: GeneratedScheduleOption) => {
+    if (!isSolverFresh) {
+      handleRunSolver();
+      return;
+    }
+    const readiness = validatePlanReadiness(option.groups, catalog);
+    if (!readiness.isReadyToRegister) return;
+
     const ids = option.groups.map((g) => g.id);
-    // If current active plan is empty, fill it; otherwise create a brand-new PA tab
-    if (activePlan && activePlan.groupIds.length === 0) {
+    const snapshotGroups = option.groups.map((g) => ({ ...g }));
+    const autoShowEvening = option.eveningSessionCount > 0 ? true : null;
+
+    if (activePlan && activePlanGroups.length === 0) {
       setPlans((prev) =>
-        prev.map((p) => (p.id === activePlan.id ? { ...p, groupIds: ids } : p)),
+        prev.map((p) =>
+          p.id === activePlan.id
+            ? {
+                ...p,
+                groupIds: ids,
+                groups: snapshotGroups,
+                semesterLabel: catalogSemesterLabel || undefined,
+                showEvening: p.showEvening ?? autoShowEvening,
+                savedAt: new Date().toISOString(),
+              }
+            : p,
+        ),
       );
     } else {
       const nextNum = plans.length + 1;
       const newId = `plan-${Date.now()}`;
-      setPlans((prev) => [...prev, { id: newId, name: `PA ${nextNum}`, groupIds: ids }]);
+      setPlans((prev) => [
+        ...prev,
+        {
+          id: newId,
+          name: `PA ${nextNum}`,
+          groupIds: ids,
+          groups: snapshotGroups,
+          semesterLabel: catalogSemesterLabel || undefined,
+          showEvening: autoShowEvening,
+          savedAt: new Date().toISOString(),
+        },
+      ]);
       setActivePlanId(newId);
     }
   };
 
-  // Manual toggle a group directly on activePlan
+  // DK02: Manual toggle a group directly on activePlan (preserving LT when switching TH!)
   const handleToggleManualGroup = (group: PlannerCourseGroup) => {
     if (!activePlan) return;
-    const isAlreadyIn = activePlan.groupIds.includes(group.id);
-    if (isAlreadyIn) {
-      setPlans((prev) =>
-        prev.map((p) =>
-          p.id === activePlan.id
-            ? { ...p, groupIds: p.groupIds.filter((id) => id !== group.id) }
-            : p,
-        ),
-      );
-      return;
-    }
-    // Replace any existing group of the SAME courseCode in this plan
-    const filteredIds = activePlan.groupIds.filter((id) => {
-      const g = groupMap.get(id);
-      return g && g.courseCode !== group.courseCode;
-    });
+    const { nextGroups, notice } = toggleManualGroupSelection(
+      activePlanGroups,
+      group,
+      catalog,
+    );
+    setManualNotice(notice);
+
     setPlans((prev) =>
       prev.map((p) =>
-        p.id === activePlan.id ? { ...p, groupIds: [...filteredIds, group.id] } : p,
+        p.id === activePlan.id
+          ? {
+              ...p,
+              groupIds: nextGroups.map((g) => g.id),
+              groups: nextGroups,
+              semesterLabel: p.semesterLabel || catalogSemesterLabel || undefined,
+              savedAt: new Date().toISOString(),
+            }
+          : p,
       ),
+    );
+  };
+
+  const handleSetPlanShowEvening = (checked: boolean) => {
+    if (!activePlan) return;
+    setPlans((prev) =>
+      prev.map((p) => (p.id === activePlan.id ? { ...p, showEvening: checked } : p)),
     );
   };
 
   const handleAddNewPlan = () => {
     const nextNum = plans.length + 1;
     const newId = `plan-${Date.now()}`;
-    setPlans((prev) => [...prev, { id: newId, name: `PA ${nextNum}`, groupIds: [] }]);
+    setPlans((prev) => [
+      ...prev,
+      { id: newId, name: `PA ${nextNum}`, groupIds: [], groups: [], showEvening: null },
+    ]);
     setActivePlanId(newId);
   };
 
   const handleDeletePlan = (planId: string) => {
     if (plans.length <= 1) {
-      setPlans([{ id: 'plan-1', name: 'PA 1', groupIds: [] }]);
+      setPlans([{ id: 'plan-1', name: 'PA 1', groupIds: [], groups: [], showEvening: null }]);
       setActivePlanId('plan-1');
       return;
     }
@@ -802,22 +1254,61 @@ export function CoursePlannerPanel({
     }
   };
 
-  const handleCopyRegistrationList = async () => {
+  // DK04: Guarded Copy mã ĐKMH (never silently copy conflicting or incomplete plans as valid!)
+  const executeCopyRegistrationList = async (asDraftWithWarnings: boolean) => {
     if (activePlanGroups.length === 0) return;
+
+    const headerLines: string[] = [];
+    if (asDraftWithWarnings) {
+      headerLines.push(
+        `⚠️ [BẢN NHÁP CHƯA HỢP LỆ — KHÔNG DÙNG ĐĂNG KÝ CHÍNH THỨC TRÊN CỔNG OU]`,
+      );
+      for (const c of activePlanReport.conflicts) {
+        headerLines.push(`- XUNG ĐỘT: ${c.description}`);
+      }
+      for (const m of activePlanReport.missingCompanions) {
+        headerLines.push(`- THIẾU PHẦN HỌC: ${m.message}`);
+      }
+      headerLines.push('');
+    }
+
+    const ordered = [...activePlanGroups].sort(
+      (a, b) =>
+        a.courseCode.localeCompare(b.courseCode) ||
+        a.groupCode.localeCompare(b.groupCode),
+    );
+    const seenCreditCourse = new Set<string>();
+
     const lines = [
-      `=== ${activePlan.name} (${activePlanTotalCredits} TC • ${activePlanGroups.length} môn) ===`,
-      ...activePlanGroups.map(
-        (g, idx) =>
-          `${idx + 1}. ${g.courseCode} | Nhóm ${g.groupCode} | ${g.courseName} (${g.credits} TC) — GV: ${g.lecturers.join(', ') || '—'}`,
-      ),
+      ...headerLines,
+      `=== ${activePlan.name} (${activePlanReport.totalCredits} TC • ${activePlanReport.courseCount} môn • ${activePlanReport.groupCount} nhóm ĐKMH • ${activePlanReport.totalSessions} buổi • ${activePlanReport.totalPeriods} tiết) ===`,
+      ...ordered.map((g, idx) => {
+        const role = structureMap.get(g.id)?.role ?? 'single';
+        const roleTag = role === 'lt' ? '[LT] ' : role === 'th' ? '[TH] ' : '';
+        const showCredits = !seenCreditCourse.has(g.courseCode);
+        seenCreditCourse.add(g.courseCode);
+        const creditText = showCredits ? `${g.credits} TC` : 'gồm TC chung môn';
+        return `${idx + 1}. ${g.courseCode} | ${roleTag}Nhóm ${g.groupCode} | ${g.courseName} (${creditText}) — GV: ${g.lecturers.join(', ') || '—'}`;
+      }),
     ];
+
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
-      setCopiedPlan(true);
-      window.setTimeout(() => setCopiedPlan(false), 2000);
+      setCopiedPlan(asDraftWithWarnings ? 'draft' : 'clean');
+      window.setTimeout(() => setCopiedPlan('none'), 2400);
     } catch {
       // Clipboard blocked on non-HTTPS context
     }
+    setShowCopyWarningModal(false);
+  };
+
+  const handleClickCopyPlan = () => {
+    if (activePlanGroups.length === 0) return;
+    if (!activePlanReport.isReadyToRegister) {
+      setShowCopyWarningModal(true);
+      return;
+    }
+    void executeCopyRegistrationList(false);
   };
 
   // Manual mode filtered groups
@@ -838,10 +1329,81 @@ export function CoursePlannerPanel({
     });
   }, [catalog, manualSearch, manualCourseFilter, manualCampusFilter]);
 
-  const currentResult =
-    solvedOutput && solvedOutput.results.length > 0
-      ? solvedOutput.results[Math.min(resultIdx, solvedOutput.results.length - 1)]
-      : null;
+  // Helper to evaluate direct + mandatory companion conflicts for a candidate group in Manual mode
+  const evaluateManualRowStatus = (g: PlannerCourseGroup) => {
+    const isPicked = activePlanGroups.some((ag) => ag.id === g.id);
+    const info = structureMap.get(g.id);
+    const role: CourseComponentRole = info?.role ?? 'single';
+
+    // Determine which currently-selected groups would REMAIN if `g` is in the plan
+    const comparisonPool = activePlanGroups.filter((og) => {
+      if (og.id === g.id) return false;
+      if (og.courseCode !== g.courseCode) return true;
+      if (isPicked) return true; // already in plan -> compare against every other selected group!
+      if (role === 'single') return false;
+      const ogInfo = structureMap.get(og.id);
+      if (role === 'lt') {
+        return ogInfo?.role === 'th' && ogInfo.parentGroupId === g.id;
+      }
+      // role === 'th'
+      return ogInfo?.role === 'lt' && info?.parentGroupId === og.id;
+    });
+
+    const directConflicts: GroupConflictDetail[] = [];
+    for (const og of comparisonPool) {
+      const c = findAllConflictsBetweenGroups(g, og, structureMap);
+      if (c) directConflicts.push(c);
+    }
+
+    // DK03: If `g` is a TH whose mandatory parent LT is NOT yet selected, check if its parent LT conflicts!
+    let companionConflict: {
+      companionGroup: PlannerCourseGroup;
+      detail: GroupConflictDetail;
+    } | null = null;
+    if (
+      role === 'th' &&
+      info?.parentGroupId &&
+      !activePlanGroups.some((ag) => ag.id === info.parentGroupId)
+    ) {
+      const parentGroup = groupMap.get(info.parentGroupId);
+      if (parentGroup) {
+        for (const og of comparisonPool) {
+          const c = findAllConflictsBetweenGroups(parentGroup, og, structureMap);
+          if (c) {
+            companionConflict = { companionGroup: parentGroup, detail: c };
+            break;
+          }
+        }
+      }
+    }
+
+    return { isPicked, info, role, directConflicts, companionConflict };
+  };
+
+  const nonEmptySavedPlanCount = useMemo(
+    () => plans.filter((p) => resolvePlanGroups(p, groupMap).length > 0).length,
+    [plans, groupMap],
+  );
+
+  const hasAnySavedPlanContent =
+    activePlanGroups.length > 0 || nonEmptySavedPlanCount > 0 || plans.length > 1;
+
+  // Group registration summary pills for current solver option
+  const currentResultCourseSummaries = useMemo(() => {
+    if (!currentResult) return [];
+    const byCourse = new Map<string, PlannerCourseGroup[]>();
+    for (const g of currentResult.groups) {
+      const arr = byCourse.get(g.courseCode) ?? [];
+      arr.push(g);
+      byCourse.set(g.courseCode, arr);
+    }
+    return Array.from(byCourse.entries()).map(([courseCode, gs]) => ({
+      courseCode,
+      courseName: gs[0].courseName,
+      credits: gs[0].credits,
+      groups: gs,
+    }));
+  }, [currentResult]);
 
   return (
     <div className="space-y-5">
@@ -897,7 +1459,10 @@ export function CoursePlannerPanel({
             {catalog.length > 0 && (
               <button
                 type="button"
-                onClick={handleClearCatalog}
+                onClick={() => {
+                  setClearPlansToo(false);
+                  setShowClearConfirm(true);
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-rose-500/10 text-slate-400 hover:text-rose-300 border border-slate-800 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -912,6 +1477,17 @@ export function CoursePlannerPanel({
             <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-semibold">
               {catalogByCourse.length} môn học • {catalog.length} nhóm tổ
             </span>
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300">
+              <span className="text-slate-500">Kỳ dự kiến:</span>
+              <input
+                type="text"
+                value={catalogSemesterLabel}
+                onChange={(e) => setCatalogSemesterLabel(e.target.value)}
+                placeholder="VD: HK2 2026–2027"
+                aria-label="Tên học kỳ dự kiến"
+                className="bg-transparent text-sky-300 font-semibold w-44 focus:outline-none"
+              />
+            </label>
             {sources.map((src) => (
               <span
                 key={src}
@@ -924,19 +1500,40 @@ export function CoursePlannerPanel({
         )}
 
         {importMsg && (
-          <p
-            className={`text-xs px-3 py-2 rounded-xl border ${
-              importMsg.ok
+          <div
+            className={`text-xs px-3 py-2.5 rounded-xl border space-y-1 ${
+              importMsg.tone === 'ok'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                : importMsg.tone === 'warn'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
             }`}
           >
-            {importMsg.text}
-          </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{importMsg.text}</span>
+              {undoClearSnapshot && (
+                <button
+                  type="button"
+                  onClick={handleUndoClearCatalog}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-200 font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Hoàn tác xóa kho
+                </button>
+              )}
+            </div>
+            {importMsg.details && importMsg.details.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] opacity-90">
+                {importMsg.details.map((d, i) => (
+                  <li key={i}>{d}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
 
-      {/* 2. Mode Switcher (Auto vs Manual) + Planner Controls */}
+      {/* 2. Mode Switcher (Auto vs Manual) + Planner Controls (only when catalog has courses) */}
       {catalog.length > 0 && (
         <>
           <div className="flex items-center justify-center">
@@ -977,7 +1574,9 @@ export function CoursePlannerPanel({
                     Chọn các môn muốn đăng ký kỳ tới
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Chọn môn → (tuỳ chọn) ghim giảng viên hoặc nhóm tổ → bấm <strong>Tìm lịch tối ưu</strong> để lọc toàn bộ tổ hợp không trùng (hỗ trợ chuẩn học cuốn chiếu OU).
+                    Chọn môn → (tuỳ chọn) ghim giảng viên hoặc nhóm tổ → bấm{' '}
+                    <strong>Tìm lịch tối ưu</strong>. Hệ thống tự động ghép đủ{' '}
+                    <strong>Lý thuyết + Thực hành</strong> cho các môn có tách ca TH và kiểm tra trùng theo từng ngày cụ thể.
                   </p>
                 </div>
 
@@ -1008,11 +1607,17 @@ export function CoursePlannerPanel({
                     >
                       <option value="">-- Chọn môn học --</option>
                       {filteredAutoCourseChoices.map((c) => {
-                        const retake = retakeGradeMap.get(c.courseCode.toUpperCase());
+                        const advisory = gradeAdvisoryMap.get(c.courseCode.toUpperCase());
+                        const badgeText = advisory?.badgeLabel
+                          ? ` [${advisory.badgeLabel}]`
+                          : '';
+                        const unitSummary = c.hasSplitLtTh
+                          ? `${c.validUnitCount} cặp LT+TH`
+                          : `${c.groups.length} nhóm`;
                         return (
                           <option key={c.courseCode} value={c.courseCode}>
-                            {c.courseCode} — {c.courseName} ({c.credits} TC, {c.groups.length} nhóm)
-                            {retake ? ` [Cải thiện ${retake.letter}]` : ''}
+                            {c.courseCode} — {c.courseName} ({c.credits} TC, {unitSummary})
+                            {badgeText}
                           </option>
                         );
                       })}
@@ -1052,18 +1657,31 @@ export function CoursePlannerPanel({
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 disabled:opacity-40 text-xs text-white"
                     >
                       <option value="">-- Bất kỳ --</option>
-                      {availableGroupsForCourse.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.groupCode} ({g.patterns.map((p) => DAY_SHORT[p.dayOfWeek]).join('/')})
-                        </option>
-                      ))}
+                      {availableGroupsForCourse.map((g) => {
+                        const info = structureMap.get(g.id);
+                        const prefix =
+                          info?.role === 'lt'
+                            ? '[LT] '
+                            : info?.role === 'th'
+                              ? '[TH] '
+                              : '';
+                        const days = Array.from(
+                          new Set(g.patterns.map((p) => DAY_SHORT[p.dayOfWeek])),
+                        ).join('/');
+                        return (
+                          <option key={g.id} value={g.id}>
+                            {prefix}
+                            {g.groupCode} ({days})
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
                   <div className="md:col-span-2 flex items-end">
                     <button
                       type="button"
-                      disabled={!selectedCourseCode}
+                      disabled={!canAddSelectedCourse}
                       onClick={handleAddRequirement}
                       className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer"
                     >
@@ -1073,6 +1691,13 @@ export function CoursePlannerPanel({
                   </div>
                 </div>
 
+                {gradeAdvisoryMap.size > 0 && (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 shrink-0" />
+                    Nhãn học lại / cải thiện chỉ mang tính tham khảo theo bảng điểm đã nạp — vui lòng đối chiếu điều kiện đăng ký trên cổng OU.
+                  </p>
+                )}
+
                 {/* Requirements Table */}
                 {requirements.length > 0 && (
                   <div className="overflow-x-auto rounded-xl border border-slate-800">
@@ -1080,7 +1705,7 @@ export function CoursePlannerPanel({
                       <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                         <tr>
                           <th className="py-2.5 px-3 font-semibold">Tên môn</th>
-                          <th className="py-2.5 px-2.5 font-semibold">Nhóm</th>
+                          <th className="py-2.5 px-2.5 font-semibold">Ghim nhóm</th>
                           <th className="py-2.5 px-2.5 font-semibold">Giảng viên</th>
                           <th className="py-2.5 px-2 text-center font-semibold">TC</th>
                           <th className="py-2.5 px-2 text-right font-semibold">Xóa</th>
@@ -1094,7 +1719,10 @@ export function CoursePlannerPanel({
                           const pinned = req.pinnedGroupId
                             ? groupMap.get(req.pinnedGroupId)
                             : null;
-                          const retake = retakeGradeMap.get(req.courseCode.toUpperCase());
+                          const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
+                          const advisory = gradeAdvisoryMap.get(
+                            req.courseCode.toUpperCase(),
+                          );
 
                           return (
                             <tr key={req.courseCode}>
@@ -1102,18 +1730,37 @@ export function CoursePlannerPanel({
                                 <div className="font-semibold text-slate-100">
                                   {cObj?.courseName ?? req.courseCode}
                                 </div>
-                                <div className="flex items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
                                   <span>{req.courseCode}</span>
-                                  <span>• {cObj?.groups.length ?? 0} nhóm mở</span>
-                                  {retake && (
-                                    <span className="font-sans px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
-                                      Cải thiện ({retake.letter})
+                                  {cObj?.hasSplitLtTh ? (
+                                    <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold">
+                                      Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
+                                    </span>
+                                  ) : (
+                                    <span>• {cObj?.groups.length ?? 0} nhóm mở</span>
+                                  )}
+                                  {advisory && advisory.badgeLabel && (
+                                    <span
+                                      className={`font-sans px-1.5 py-0.5 rounded text-[10px] ${
+                                        advisory.status === 'failed_not_passed'
+                                          ? 'bg-rose-500/15 text-rose-300'
+                                          : 'bg-amber-500/15 text-amber-300'
+                                      }`}
+                                    >
+                                      {advisory.badgeLabel}
                                     </span>
                                   )}
                                 </div>
                               </td>
                               <td className="py-2.5 px-2.5 font-mono text-slate-300">
-                                {pinned ? pinned.groupCode : 'Bất kỳ'}
+                                {pinned ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
+                                    <span>{pinned.groupCode}</span>
+                                  </span>
+                                ) : (
+                                  'Bất kỳ'
+                                )}
                               </td>
                               <td className="py-2.5 px-2.5 text-slate-300">
                                 {req.preferredLecturer || 'Bất kỳ'}
@@ -1228,12 +1875,22 @@ export function CoursePlannerPanel({
                       >
                         <option value="any">-- Bất kỳ cơ sở --</option>
                         <option value="one_campus_per_day">1 ngày chỉ học 1 cơ sở</option>
-                        <option value="one_campus_per_halfday">1 buổi không đổi cơ sở</option>
+                        <option value="one_campus_per_halfday">
+                          1 buổi không đổi cơ sở
+                        </option>
                         <option value="only_nha_be">Chỉ CS Nhà Bè (+ Online)</option>
-                        <option value="only_trung_tam">Chỉ CS Trung tâm / LTK (+ Online)</option>
-                        <option value="only_vo_van_tan">Chỉ 97 Võ Văn Tần (+ Online)</option>
-                        <option value="only_vo_thi_sau">Chỉ 35–37 Hồ Hảo Hớn (+ Online)</option>
-                        <option value="only_mai_thi_luu">Chỉ Mai Thị Lựu (+ Online)</option>
+                        <option value="only_trung_tam">
+                          Chỉ CS Trung tâm / LTK (+ Online)
+                        </option>
+                        <option value="only_vo_van_tan">
+                          Chỉ 97 Võ Văn Tần (+ Online)
+                        </option>
+                        <option value="only_vo_thi_sau">
+                          Chỉ 35–37 Hồ Hảo Hớn (+ Online)
+                        </option>
+                        <option value="only_mai_thi_luu">
+                          Chỉ Mai Thị Lựu (+ Online)
+                        </option>
                       </select>
                     </div>
 
@@ -1263,7 +1920,11 @@ export function CoursePlannerPanel({
                         Số tiết trống tối đa trong ngày
                       </label>
                       <select
-                        value={filters.maxGapPeriods === null ? '' : String(filters.maxGapPeriods)}
+                        value={
+                          filters.maxGapPeriods === null
+                            ? ''
+                            : String(filters.maxGapPeriods)
+                        }
                         onChange={(e) =>
                           setFilters((prev) => ({
                             ...prev,
@@ -1283,19 +1944,48 @@ export function CoursePlannerPanel({
                   </div>
                 )}
 
-                {/* Interactive Busy Slots / Day-Off Matrix */}
+                {/* Interactive Busy Slots / Day-Off Matrix (DK06) */}
                 {showBusyMatrix && (
                   <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-bold text-white">
-                          Chọn thứ &amp; tiết bạn bận (bấm vào tên Thứ để khóa cả ngày!)
+                          Chọn thứ &amp; tiết bạn bận (bấm tên Thứ để{' '}
+                          {busyDayBlockMode === 'full_day'
+                            ? 'khóa cả ngày Tiết 1–16 kể cả buổi tối'
+                            : 'chỉ khóa ban ngày Tiết 1–11'}
+                          )
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Các ô đỏ sẽ bị loại hoàn toàn khi tìm lịch tối ưu.
+                          Các ô đỏ sẽ loại toàn bộ tổ hợp (cả LT lẫn TH) rơi vào khung giờ đó.
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[10.5px]">
+                          <button
+                            type="button"
+                            onClick={() => setBusyDayBlockMode('full_day')}
+                            className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                              busyDayBlockMode === 'full_day'
+                                ? 'bg-rose-600 text-white'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            Bấm Thứ = Cả ngày (1–16)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBusyDayBlockMode('daytime_only')}
+                            className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                              busyDayBlockMode === 'daytime_only'
+                                ? 'bg-sky-600 text-white'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            Chỉ ban ngày (1–11)
+                          </button>
+                        </div>
+
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
                           <input
                             type="checkbox"
@@ -1319,23 +2009,63 @@ export function CoursePlannerPanel({
                       </div>
                     </div>
 
+                    {hiddenEveningBusyCount > 0 && (
+                      <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 px-3 py-1.5 rounded-lg flex items-center justify-between gap-2">
+                        <span>
+                          Đang khóa {hiddenEveningBusyCount} ô tiết tối (Tiết 12–16) — vẫn có hiệu lực khi tìm lịch.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBusyMatrixEvening(true)}
+                          className="underline font-semibold cursor-pointer shrink-0"
+                        >
+                          Hiện hàng 12–16
+                        </button>
+                      </div>
+                    )}
+
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[420px] border-collapse text-[11px]">
                         <thead>
                           <tr>
                             <th className="w-16 p-1.5 text-center text-slate-500">Tiết</th>
-                            {[2, 3, 4, 5, 6, 7, 8].map((d) => (
-                              <th key={d} className="p-1">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleBusyDay(d)}
-                                  className="w-full py-1 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-800 text-slate-200 font-bold cursor-pointer"
-                                  title={`Khóa / mở toàn bộ ${DAY_LABELS[d]}`}
-                                >
-                                  {DAY_SHORT[d]}
-                                </button>
-                              </th>
-                            ))}
+                            {[2, 3, 4, 5, 6, 7, 8].map((d) => {
+                              const fullDayBlocked = Array.from(
+                                { length: 16 },
+                                (_, i) => `${d}|${i + 1}`,
+                              ).every((k) => busySet.has(k));
+                              const daytimeBlocked = Array.from(
+                                { length: 11 },
+                                (_, i) => `${d}|${i + 1}`,
+                              ).every((k) => busySet.has(k));
+                              return (
+                                <th key={d} className="p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleBusyDay(d)}
+                                    className={`w-full py-1 rounded-lg border font-bold cursor-pointer transition ${
+                                      fullDayBlocked
+                                        ? 'bg-rose-600 border-rose-400 text-white'
+                                        : daytimeBlocked
+                                          ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                                          : 'bg-slate-900 hover:bg-rose-500/20 border-slate-800 text-slate-200'
+                                    }`}
+                                    title={
+                                      busyDayBlockMode === 'full_day'
+                                        ? `Khóa / mở toàn bộ ${DAY_LABELS[d]} (Tiết 1–16)`
+                                        : `Khóa / mở ban ngày ${DAY_LABELS[d]} (Tiết 1–11)`
+                                    }
+                                  >
+                                    <div>{DAY_SHORT[d]}</div>
+                                    {fullDayBlocked && (
+                                      <div className="text-[8.5px] font-mono opacity-90">
+                                        1–16
+                                      </div>
+                                    )}
+                                  </button>
+                                </th>
+                              );
+                            })}
                           </tr>
                         </thead>
                         <tbody>
@@ -1385,9 +2115,20 @@ export function CoursePlannerPanel({
               {solvedOutput && (
                 <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-sky-500/35 space-y-4">
                   {solvedOutput.hint ? (
-                    <div className="flex items-start gap-2.5 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-xl">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>{solvedOutput.hint}</span>
+                    <div className="space-y-2.5 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-xl">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                        <span className="font-medium leading-relaxed">
+                          {solvedOutput.hint}
+                        </span>
+                      </div>
+                      {solvedOutput.conflictDiagnostics.length > 0 && (
+                        <ul className="list-disc pl-6 space-y-1 text-[11px] text-rose-200">
+                          {solvedOutput.conflictDiagnostics.map((diag, idx) => (
+                            <li key={idx}>{diag.description}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   ) : currentResult ? (
                     <>
@@ -1396,20 +2137,25 @@ export function CoursePlannerPanel({
                           <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
                             <Sparkles className="w-4 h-4 text-emerald-400" />
                             Tìm thấy {solvedOutput.totalValidFound}
-                            {solvedOutput.truncated ? '+' : ''} lịch không trùng!
+                            {solvedOutput.truncated ? '+' : ''} phương án hợp lệ (đủ LT &amp; TH)!
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-semibold">
+                              {currentResult.courseCount} môn • {currentResult.groupCount} nhóm ĐKMH • {currentResult.totalCredits} TC
+                            </span>
                             <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold">
+                              {currentResult.totalSessions} buổi • {currentResult.totalPeriods} tiết • {currentResult.studyDatesCount} ngày học
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
                               Nghỉ {currentResult.daysOffCount} ngày/tuần
                             </span>
-                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-semibold">
-                              {currentResult.totalCredits} TC • {currentResult.groups.length} môn
-                            </span>
+                            {currentResult.eveningSessionCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-semibold">
+                                {currentResult.eveningSessionCount} buổi tối
+                              </span>
+                            )}
                             <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
-                              Đổi cơ sở: {currentResult.campusSwitchDays} ngày
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
-                              Tiết trống max: {currentResult.maxGap}
+                              Đổi cơ sở: {currentResult.campusSwitchDays} ngày • Tiết trống max: {currentResult.maxGap}
                             </span>
                           </div>
                         </div>
@@ -1443,13 +2189,25 @@ export function CoursePlannerPanel({
                             </button>
                           </div>
 
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={effectiveSolverShowEvening}
+                              onChange={(e) =>
+                                setSolverShowEveningOverride(e.target.checked)
+                              }
+                              className="rounded accent-sky-600"
+                            />
+                            Tiết tối
+                          </label>
+
                           <select
                             value={resultWeek}
                             onChange={(e) => setResultWeek(e.target.value)}
                             className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"
                           >
                             <option value="all">Tổng hợp cả kỳ</option>
-                            {catalogWeeks.map((w) => (
+                            {availableWeeks.map((w) => (
                               <option key={w.monday} value={w.monday}>
                                 {w.label}
                               </option>
@@ -1458,8 +2216,9 @@ export function CoursePlannerPanel({
 
                           <button
                             type="button"
+                            disabled={!isSolverFresh}
                             onClick={() => handleSaveOptionToPlan(currentResult)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             Lưu thành Phương án
@@ -1467,12 +2226,69 @@ export function CoursePlannerPanel({
                         </div>
                       </div>
 
+                      {/* Registration group summary chips (shows all 6 groups clearly!) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {currentResultCourseSummaries.map((item) => (
+                          <div
+                            key={item.courseCode}
+                            className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-mono font-bold text-sky-300">
+                                {item.courseCode}
+                              </span>
+                              <span className="text-[10px] font-mono text-slate-400">
+                                {item.credits} TC
+                              </span>
+                            </div>
+                            <div className="text-slate-300 truncate" title={item.courseName}>
+                              {item.courseName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              {item.groups.map((g) => {
+                                const role = structureMap.get(g.id)?.role ?? 'single';
+                                return (
+                                  <span
+                                    key={g.id}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono font-bold text-[10.5px]"
+                                  >
+                                    {role === 'lt'
+                                      ? 'LT '
+                                      : role === 'th'
+                                        ? 'TH '
+                                        : ''}
+                                    {g.groupCode}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {!effectiveSolverShowEvening &&
+                        currentResult.eveningSessionCount > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                            <span>
+                              Đang ẩn <strong>{currentResult.eveningSessionCount} buổi học tối</strong> (Tiết 12–16) của phương án này.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSolverShowEveningOverride(true)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold cursor-pointer"
+                            >
+                              Hiện tiết tối ngay
+                            </button>
+                          </div>
+                        )}
+
                       <PlannerTimetableGrid
                         groups={currentResult.groups}
+                        structureMap={structureMap}
                         campusPreset={campusPreset}
                         customHours={customHours}
                         customCampuses={customCampuses}
-                        showEvening={showEveningGrid}
+                        showEvening={effectiveSolverShowEvening}
                         selectedWeekMonday={resultWeek}
                         timetablePalette={timetablePalette}
                       />
@@ -1482,7 +2298,7 @@ export function CoursePlannerPanel({
               )}
             </div>
           ) : (
-            /* MODE B: MANUAL GROUP PICKER */
+            /* MODE B: MANUAL GROUP PICKER (DK02, DK03, DK04, DK13) */
             <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -1490,10 +2306,48 @@ export function CoursePlannerPanel({
                     Danh sách nhóm tổ đang mở (Chạm để ghép vào {activePlan.name})
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Tự động báo đỏ nếu nhóm bạn chọn bị trùng ngày/tiết với các môn đang có trong <strong>{activePlan.name}</strong>.
+                    Cho phép tick riêng <strong>LT</strong> và <strong>TH</strong> đúng chuẩn OU (đổi ca TH giữ nguyên LT, không cộng đôi tín chỉ). Tự động cảnh báo trùng cả nhóm đi kèm.
                   </p>
                 </div>
               </div>
+
+              {manualNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                    manualNotice.type === 'warning'
+                      ? 'bg-amber-500/12 border-amber-500/35 text-amber-200'
+                      : 'bg-sky-500/12 border-sky-500/35 text-sky-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{manualNotice.text}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {manualNotice.suggestedGroups?.map((sg) => {
+                      const sgRole = structureMap.get(sg.id)?.role ?? 'single';
+                      return (
+                        <button
+                          key={sg.id}
+                          type="button"
+                          onClick={() => handleToggleManualGroup(sg)}
+                          className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          + Chọn kèm {sgRole === 'lt' ? 'LT' : 'TH'} {sg.groupCode}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setManualNotice(null)}
+                      aria-label="Đóng thông báo"
+                      className="p-1 rounded-md opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="relative">
@@ -1534,64 +2388,206 @@ export function CoursePlannerPanel({
                 </select>
               </div>
 
-              <div className="max-h-96 overflow-y-auto overflow-x-auto rounded-xl border border-slate-800">
+              {/* DK13: Responsive stacked cards on mobile (< md) so LT/TH & conflicts appear immediately next to checkbox without horizontal scroll! */}
+              <div className="md:hidden max-h-[28rem] overflow-y-auto space-y-2 pr-0.5">
+                {manualGroups.slice(0, 120).map((g) => {
+                  const {
+                    isPicked,
+                    info,
+                    role,
+                    directConflicts,
+                    companionConflict,
+                  } = evaluateManualRowStatus(g);
+                  const firstDirect = directConflicts[0] ?? null;
+
+                  return (
+                    <div
+                      key={g.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleToggleManualGroup(g)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleToggleManualGroup(g);
+                        }
+                      }}
+                      className={`p-3 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                        isPicked && firstDirect
+                          ? 'bg-rose-500/15 border-rose-500/60'
+                          : isPicked
+                            ? 'bg-sky-500/12 border-sky-500/45'
+                            : firstDirect || companionConflict
+                              ? 'bg-rose-500/[0.07] border-rose-500/35'
+                              : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      {/* Top line: Checkbox + LT/TH badge + Group code + Immediate Conflict/Status badge */}
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={isPicked}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => handleToggleManualGroup(g)}
+                          aria-label={`Chọn ${g.courseCode} ${g.groupCode}`}
+                          className="mt-0.5 rounded accent-sky-600 cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <RoleBadge role={role} />
+                            <span className="font-mono text-xs font-bold text-sky-300">
+                              {g.courseCode} • {g.groupCode}
+                            </span>
+                            <span className="font-mono text-[10.5px] text-slate-400">
+                              ({g.credits} TC)
+                            </span>
+                          </div>
+
+                          {/* Status / Conflict badge IMMEDIATELY visible beside checkbox */}
+                          <div className="flex flex-wrap items-center gap-1">
+                            {isPicked && firstDirect ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-200 text-[10.5px] font-bold">
+                                Đã chọn • Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                              </span>
+                            ) : isPicked ? (
+                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[10.5px] font-bold">
+                                Đã chọn
+                              </span>
+                            ) : firstDirect ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 text-[10.5px] font-semibold">
+                                Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                              </span>
+                            ) : companionConflict ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10.5px] font-semibold">
+                                LT đi kèm ({companionConflict.companionGroup.groupCode}) trùng {companionConflict.detail.groupB.courseCode} ({formatYmdShort(companionConflict.detail.firstDate)} • {companionConflict.detail.totalConflictCount}b)
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
+                                Hợp lệ
+                              </span>
+                            )}
+                            {role === 'th' && info?.parentGroupCode && (
+                              <span className="text-[10px] text-violet-300/90">
+                                Đi kèm LT {info.parentGroupCode}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pl-6 space-y-1">
+                        <div className="text-xs font-semibold text-slate-100 leading-snug">
+                          {g.courseName}
+                        </div>
+                        {g.lecturers.length > 0 && (
+                          <div className="text-[11px] text-slate-400">
+                            GV: {g.lecturers.join(', ')}
+                          </div>
+                        )}
+                        <div className="space-y-0.5 pt-0.5">
+                          {g.patterns.map((p, idx) => (
+                            <div
+                              key={idx}
+                              className="text-[11px] font-mono text-slate-300 leading-snug"
+                            >
+                              {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
+                              {p.startPeriod + p.periodCount - 1} • {p.room} ({p.dateRangeRaw})
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop table (md+) */}
+              <div className="hidden md:block max-h-96 overflow-y-auto overflow-x-auto rounded-xl border border-slate-800">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10">
                     <tr>
                       <th className="py-2 px-2.5 w-10 text-center">Chọn</th>
                       <th className="py-2 px-2.5">Môn &amp; Nhóm</th>
+                      <th className="py-2 px-2.5">Trạng thái</th>
                       <th className="py-2 px-2 text-center">TC</th>
                       <th className="py-2 px-2.5">Giảng viên</th>
                       <th className="py-2 px-2.5">Lịch học • Phòng • Đợt</th>
-                      <th className="py-2 px-2.5 text-right">Trạng thái</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
                     {manualGroups.slice(0, 120).map((g) => {
-                      const isPicked = activePlan.groupIds.includes(g.id);
-                      const otherPicked = activePlanGroups.filter(
-                        (og) => og.courseCode !== g.courseCode,
-                      );
-                      let conflictInfo: { courseCode: string; date: string; periods: number[] } | null =
-                        null;
-                      for (const og of otherPicked) {
-                        const c = findFirstConflict(g, og);
-                        if (c) {
-                          conflictInfo = {
-                            courseCode: og.courseCode,
-                            date: c.date,
-                            periods: c.overlappingPeriods,
-                          };
-                          break;
-                        }
-                      }
+                      const {
+                        isPicked,
+                        info,
+                        role,
+                        directConflicts,
+                        companionConflict,
+                      } = evaluateManualRowStatus(g);
+                      const firstDirect = directConflicts[0] ?? null;
 
                       return (
                         <tr
                           key={g.id}
                           onClick={() => handleToggleManualGroup(g)}
                           className={`cursor-pointer transition ${
-                            isPicked
-                              ? 'bg-sky-500/12'
-                              : conflictInfo
-                                ? 'bg-rose-500/[0.06] hover:bg-rose-500/10'
-                                : 'hover:bg-slate-800/40'
+                            isPicked && firstDirect
+                              ? 'bg-rose-500/15 hover:bg-rose-500/20'
+                              : isPicked
+                                ? 'bg-sky-500/12'
+                                : firstDirect || companionConflict
+                                  ? 'bg-rose-500/[0.06] hover:bg-rose-500/10'
+                                  : 'hover:bg-slate-800/40'
                           }`}
                         >
                           <td className="py-2.5 px-2.5 text-center">
                             <input
                               type="checkbox"
                               checked={isPicked}
-                              onChange={() => {}}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => handleToggleManualGroup(g)}
+                              aria-label={`Chọn ${g.courseCode} ${g.groupCode}`}
                               className="rounded accent-sky-600 cursor-pointer"
                             />
                           </td>
                           <td className="py-2.5 px-2.5">
-                            <div className="font-semibold text-slate-100">{g.courseName}</div>
-                            <div className="text-[11px] font-mono text-slate-400">
-                              {g.courseCode} • <strong className="text-sky-300">{g.groupCode}</strong>
-                              {g.className ? ` • ${g.className}` : ''}
+                            <div className="font-semibold text-slate-100">
+                              {g.courseName}
                             </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-400 mt-0.5">
+                              <RoleBadge role={role} />
+                              <span>{g.courseCode}</span>
+                              <span>•</span>
+                              <strong className="text-sky-300">{g.groupCode}</strong>
+                              {role === 'th' && info?.parentGroupCode && (
+                                <span className="font-sans text-[10px] text-violet-300">
+                                  (của LT {info.parentGroupCode})
+                                </span>
+                              )}
+                              {g.className ? <span>• {g.className}</span> : null}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 whitespace-nowrap">
+                            {isPicked && firstDirect ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-200 text-[10.5px] font-bold">
+                                Đã chọn • Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                              </span>
+                            ) : isPicked ? (
+                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[10.5px] font-bold">
+                                Đã chọn
+                              </span>
+                            ) : firstDirect ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10.5px] font-semibold">
+                                Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                              </span>
+                            ) : companionConflict ? (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10.5px] font-semibold">
+                                LT đi kèm ({companionConflict.companionGroup.groupCode}) trùng {companionConflict.detail.groupB.courseCode} ({formatYmdShort(companionConflict.detail.firstDate)} • {companionConflict.detail.totalConflictCount}b)
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
+                                Hợp lệ
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-2 text-center font-mono text-slate-300">
                             {g.credits}
@@ -1601,26 +2597,15 @@ export function CoursePlannerPanel({
                           </td>
                           <td className="py-2.5 px-2.5 space-y-0.5">
                             {g.patterns.map((p, idx) => (
-                              <div key={idx} className="text-[11px] font-mono text-slate-300">
+                              <div
+                                key={idx}
+                                className="text-[11px] font-mono text-slate-300"
+                              >
                                 {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
-                                {p.startPeriod + p.periodCount - 1} • {p.room} ({p.dateRangeRaw})
+                                {p.startPeriod + p.periodCount - 1} • {p.room} (
+                                {p.dateRangeRaw})
                               </div>
                             ))}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
-                            {isPicked ? (
-                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[10.5px] font-bold">
-                                Đã chọn
-                              </span>
-                            ) : conflictInfo ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10.5px] font-semibold">
-                                Trùng {conflictInfo.courseCode} ({formatYmdShort(conflictInfo.date)})
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
-                                Hợp lệ
-                              </span>
-                            )}
                           </td>
                         </tr>
                       );
@@ -1635,182 +2620,536 @@ export function CoursePlannerPanel({
               )}
             </div>
           )}
+        </>
+      )}
 
-          {/* 3. SAVED BACKUP PLANS WORKSPACE (PA 1 | PA 2 | PA 3 | +) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 pb-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {plans.map((p) => {
-                  const active = p.id === activePlan.id;
-                  return (
-                    <div
-                      key={p.id}
-                      className={`inline-flex items-center rounded-xl border text-xs font-bold transition ${
-                        active
-                          ? 'bg-sky-600 border-sky-500 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                      }`}
+      {/* 3. SAVED BACKUP PLANS WORKSPACE (ALWAYS VISIBLE when catalog > 0 OR user has saved plans — DK09!) */}
+      {(catalog.length > 0 || hasAnySavedPlanContent) && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {plans.map((p) => {
+                const active = p.id === activePlan.id;
+                const pGroups = resolvePlanGroups(p, groupMap);
+                const pReport = validatePlanReadiness(pGroups, catalog);
+                return (
+                  <div
+                    key={p.id}
+                    className={`inline-flex items-center rounded-xl border text-xs font-bold transition ${
+                      active
+                        ? 'bg-sky-600 border-sky-500 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActivePlanId(p.id)}
+                      className="px-3 py-1.5 cursor-pointer inline-flex items-center gap-1"
                     >
+                      <span>{p.name}</span>
+                      <span className="opacity-80 font-mono text-[10.5px]">
+                        ({pReport.courseCount}m/{pReport.groupCount}n)
+                      </span>
+                      {pGroups.length > 0 && !pReport.isReadyToRegister && (
+                        <AlertTriangle className="w-3 h-3 text-amber-300" />
+                      )}
+                    </button>
+                    {plans.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => setActivePlanId(p.id)}
-                        className="px-3 py-1.5 cursor-pointer"
+                        onClick={() => handleDeletePlan(p.id)}
+                        aria-label={`Xóa ${p.name}`}
+                        className="pr-2 pl-0.5 py-1.5 opacity-70 hover:opacity-100 cursor-pointer"
                       >
-                        {p.name}
-                        <span className="ml-1 opacity-75 font-mono text-[10.5px]">
-                          ({p.groupIds.length})
-                        </span>
+                        <X className="w-3 h-3" />
                       </button>
-                      {plans.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePlan(p.id)}
-                          aria-label={`Xóa ${p.name}`}
-                          className="pr-2 pl-0.5 py-1.5 opacity-70 hover:opacity-100 cursor-pointer"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={handleAddNewPlan}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-dashed border-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Phương án mới
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={effectivePlanShowEvening}
+                  onChange={(e) => handleSetPlanShowEvening(e.target.checked)}
+                  className="rounded accent-sky-600"
+                />
+                Tiết tối
+              </label>
+
+              <select
+                value={planWeek}
+                onChange={(e) => setPlanWeek(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200"
+              >
+                <option value="all">Tổng hợp cả kỳ</option>
+                {availableWeeks.map((w) => (
+                  <option key={w.monday} value={w.monday}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+
+              {activePlanGroups.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleAddNewPlan}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-dashed border-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                  onClick={handleClickCopyPlan}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    activePlanReport.isReadyToRegister
+                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                      : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/40'
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Phương án mới
+                  {copiedPlan === 'clean' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      Đã copy!
+                    </>
+                  ) : copiedPlan === 'draft' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-amber-300" />
+                      Đã copy bản nháp!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy mã ĐKMH
+                    </>
+                  )}
                 </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showEveningGrid}
-                    onChange={(e) => setShowEveningGrid(e.target.checked)}
-                    className="rounded accent-sky-600"
-                  />
-                  Tiết tối
-                </label>
-
-                <select
-                  value={planWeek}
-                  onChange={(e) => setPlanWeek(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-200"
-                >
-                  <option value="all">Tổng hợp cả kỳ</option>
-                  {catalogWeeks.map((w) => (
-                    <option key={w.monday} value={w.monday}>
-                      {w.label}
-                    </option>
-                  ))}
-                </select>
-
-                {activePlanGroups.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleCopyRegistrationList}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
-                  >
-                    {copiedPlan ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        Đã copy!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        Copy mã ĐKMH
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
+              )}
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-bold text-white">
-                Lịch dự kiến — {activePlan.name}
-                <span className="ml-2 px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-xs font-mono">
-                  {activePlanTotalCredits} tín chỉ • {activePlanGroups.length} môn
-                </span>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-white">
+              <span>Lịch dự kiến — {activePlan.name}</span>
+              <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-xs font-mono">
+                {activePlanReport.totalCredits} TC • {activePlanReport.courseCount} môn •{' '}
+                {activePlanReport.groupCount} nhóm ĐKMH • {activePlanReport.totalSessions} buổi •{' '}
+                {activePlanReport.totalPeriods} tiết
+              </span>
+              {activePlanGroups.length > 0 &&
+                (activePlanReport.isReadyToRegister ? (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">
+                    Sẵn sàng ĐKMH
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[11px] font-semibold">
+                    {!activePlanReport.isConflictFree
+                      ? `Có ${activePlanReport.conflicts.length} xung đột lịch`
+                      : 'Bản nháp • Chưa đủ LT/TH'}
+                  </span>
+                ))}
             </div>
-
-            {activePlanGroups.length === 0 ? (
-              <div className="p-8 rounded-xl bg-slate-950/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
-                Chưa có môn nào trong <strong>{activePlan.name}</strong>. Hãy dùng{' '}
-                <strong>✨ Xếp Tự Động → Lưu thành Phương án</strong> hoặc chuyển sang{' '}
-                <strong>✍️ Xếp Thủ Công</strong> để tick chọn nhóm tổ!
-              </div>
-            ) : (
-              <>
-                <PlannerTimetableGrid
-                  groups={activePlanGroups}
-                  campusPreset={campusPreset}
-                  customHours={customHours}
-                  customCampuses={customCampuses}
-                  showEvening={showEveningGrid}
-                  selectedWeekMonday={planWeek}
-                  timetablePalette={timetablePalette}
-                />
-
-                {/* Registration Cheat-Sheet Table */}
-                <div className="overflow-x-auto rounded-xl border border-slate-800">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                      <tr>
-                        <th className="py-2 px-3">Mã MH</th>
-                        <th className="py-2 px-3">Tên môn học</th>
-                        <th className="py-2 px-2.5">Nhóm tổ</th>
-                        <th className="py-2 px-2 text-center">TC</th>
-                        <th className="py-2 px-2.5">Giảng viên</th>
-                        <th className="py-2 px-2.5">Cơ sở</th>
-                        <th className="py-2 px-2 text-right">Xóa</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
-                      {activePlanGroups.map((g) => (
-                        <tr key={g.id}>
-                          <td className="py-2 px-3 font-mono font-bold text-sky-300">
-                            {g.courseCode}
-                          </td>
-                          <td className="py-2 px-3 font-medium text-slate-100">
-                            {g.courseName}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-bold text-emerald-300">
-                            {g.groupCode}
-                          </td>
-                          <td className="py-2 px-2 text-center font-mono text-slate-300">
-                            {g.credits}
-                          </td>
-                          <td className="py-2 px-2.5 text-slate-300">
-                            {g.lecturers.join(', ') || '—'}
-                          </td>
-                          <td className="py-2 px-2.5 text-[11px] text-slate-400">
-                            {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
-                          </td>
-                          <td className="py-2 px-2 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleManualGroup(g)}
-                              className="p-1 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
-                              aria-label="Xóa khỏi phương án"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
+            {activePlan.semesterLabel && (
+              <span className="text-[11px] text-slate-400 font-mono">
+                {activePlan.semesterLabel}
+              </span>
             )}
           </div>
-        </>
+
+          {/* DK02 & DK04: Persistent Conflict & Missing LT/TH Alert Box */}
+          {activePlanGroups.length > 0 && !activePlanReport.isReadyToRegister && (
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/35 space-y-2 text-xs">
+              <div className="font-bold text-rose-200 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-300" />
+                Phương án này đang ở trạng thái Bản nháp — CHƯA sẵn sàng đăng ký trên cổng OU:
+              </div>
+              {activePlanReport.conflicts.length > 0 && (
+                <ul className="list-disc pl-5 space-y-1 text-rose-200/95">
+                  {activePlanReport.conflicts.map((c, idx) => (
+                    <li key={idx}>{c.description}</li>
+                  ))}
+                </ul>
+              )}
+              {activePlanReport.missingCompanions.length > 0 && (
+                <div className="space-y-1.5 pt-0.5">
+                  {activePlanReport.missingCompanions.map((m, idx) => (
+                    <div
+                      key={idx}
+                      className="flex flex-wrap items-center justify-between gap-2 text-amber-200 bg-amber-500/10 border border-amber-500/25 px-3 py-2 rounded-lg"
+                    >
+                      <span>{m.message}</span>
+                      {m.suggestedGroups.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {m.suggestedGroups.map((sg) => (
+                            <button
+                              key={sg.id}
+                              type="button"
+                              onClick={() => handleToggleManualGroup(sg)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] cursor-pointer"
+                            >
+                              + Thêm {m.missingRole === 'th' ? 'TH' : 'LT'} {sg.groupCode}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* DK05: Fixed notice whenever evening classes are hidden on the active plan */}
+          {activePlanGroups.length > 0 &&
+            !effectivePlanShowEvening &&
+            activePlanReport.eveningSessionCount > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                <span>
+                  Đang ẩn <strong>{activePlanReport.eveningSessionCount} buổi học tối</strong> (Tiết 12–16) trong lưới {activePlan.name}.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSetPlanShowEvening(true)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold cursor-pointer"
+                >
+                  Hiện tiết tối ngay
+                </button>
+              </div>
+            )}
+
+          {activePlanGroups.length === 0 ? (
+            <div className="p-8 rounded-xl bg-slate-950/60 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+              Chưa có môn nào trong <strong>{activePlan.name}</strong>. Hãy dùng{' '}
+              <strong>Xếp Tự Động → Lưu thành Phương án</strong> hoặc chuyển sang{' '}
+              <strong>Xếp Thủ Công</strong> để tick chọn nhóm tổ!
+            </div>
+          ) : (
+            <>
+              <PlannerTimetableGrid
+                groups={activePlanGroups}
+                structureMap={structureMap}
+                campusPreset={campusPreset}
+                customHours={customHours}
+                customCampuses={customCampuses}
+                showEvening={effectivePlanShowEvening}
+                selectedWeekMonday={planWeek}
+                timetablePalette={timetablePalette}
+              />
+
+              {/* Registration Cheat-Sheet Table */}
+              <div className="overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th className="py-2 px-3">Mã MH</th>
+                      <th className="py-2 px-3">Tên môn học</th>
+                      <th className="py-2 px-2.5">Nhóm tổ ĐKMH</th>
+                      <th className="py-2 px-2 text-center">TC</th>
+                      <th className="py-2 px-2.5">Giảng viên</th>
+                      <th className="py-2 px-2.5">Cơ sở</th>
+                      <th className="py-2 px-2 text-right">Xóa</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
+                    {(() => {
+                      const ordered = [...activePlanGroups].sort(
+                        (a, b) =>
+                          a.courseCode.localeCompare(b.courseCode) ||
+                          a.groupCode.localeCompare(b.groupCode),
+                      );
+                      const seenCourseCredits = new Set<string>();
+                      return ordered.map((g) => {
+                        const role = structureMap.get(g.id)?.role ?? 'single';
+                        const showCredits = !seenCourseCredits.has(g.courseCode);
+                        seenCourseCredits.add(g.courseCode);
+                        return (
+                          <tr key={g.id}>
+                            <td className="py-2 px-3 font-mono font-bold text-sky-300">
+                              {g.courseCode}
+                            </td>
+                            <td className="py-2 px-3 font-medium text-slate-100">
+                              {g.courseName}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono font-bold text-emerald-300">
+                              <span className="inline-flex items-center gap-1.5">
+                                <RoleBadge role={role} />
+                                <span>{g.groupCode}</span>
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono text-slate-300">
+                              {showCredits ? (
+                                g.credits
+                              ) : (
+                                <span className="text-[10px] text-slate-500">chung môn</span>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 text-slate-300">
+                              {g.lecturers.join(', ') || '—'}
+                            </td>
+                            <td className="py-2 px-2.5 text-[11px] text-slate-400">
+                              {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
+                            </td>
+                            <td className="py-2 px-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleManualGroup(g)}
+                                className="p-1 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                                aria-label="Xóa khỏi phương án"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* MODAL 1 (DK08): Merge Comparison Dialog for Room Changes / Cross-Semester Imports */}
+      {pendingMerge && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="So sánh thay đổi khi nạp bổ sung file TKB"
+        >
+          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-base font-bold text-white flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400" />
+                  Phát hiện thay đổi phòng / lịch hoặc khác học kỳ
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Để tránh trộn nhầm hai phòng cùng ngày hoặc kéo dài nhóm sang học kỳ khác, hãy chọn cách xử lý phù hợp. Các Phương án đã lưu (PA 1..PA {plans.length}) có bản sao độc lập nên sẽ không bị thay đổi ngầm.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingMerge(null)}
+                aria-label="Đóng"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pendingMerge.analysis.semesterMismatch && (
+              <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-1">
+                <div className="font-bold">Cảnh báo lệch học kỳ dự kiến</div>
+                <p>{pendingMerge.analysis.semesterMismatch.message}</p>
+              </div>
+            )}
+
+            {pendingMerge.analysis.groupChanges.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-slate-300">
+                  Các nhóm trùng mã nhưng khác phòng / thời gian ({pendingMerge.analysis.groupChanges.length} nhóm):
+                </div>
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {pendingMerge.analysis.groupChanges.map((ch) => (
+                    <div
+                      key={ch.groupId}
+                      className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-sky-300">
+                          {ch.courseCode} • {ch.groupCode} — {ch.courseName}
+                        </span>
+                      </div>
+                      <p className="text-amber-200 text-[11px]">{ch.summary}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                          <div className="text-slate-400 font-semibold mb-0.5">
+                            Trong kho hiện tại
+                          </div>
+                          <div className="text-slate-200">
+                            Phòng: {ch.before.rooms.join(', ')}
+                          </div>
+                          <div className="text-slate-400 font-mono">
+                            {ch.before.sessionCount} buổi • {ch.before.dateRange}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-900 border border-sky-500/30">
+                          <div className="text-sky-300 font-semibold mb-0.5">
+                            Trong file vừa nạp
+                          </div>
+                          <div className="text-slate-100">
+                            Phòng: {ch.after.rooms.join(', ')}
+                          </div>
+                          <div className="text-slate-300 font-mono">
+                            {ch.after.sessionCount} buổi • {ch.after.dateRange}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setPendingMerge(null)}
+                className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Hủy nạp file
+              </button>
+              <button
+                type="button"
+                onClick={() => handleResolvePendingMerge('keep_existing')}
+                className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 cursor-pointer"
+              >
+                Giữ nhóm cũ (chỉ thêm nhóm mới)
+              </button>
+              {pendingMerge.analysis.semesterMismatch && (
+                <button
+                  type="button"
+                  onClick={() => handleResolvePendingMerge('replace_all')}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
+                >
+                  Tạo kho học kỳ mới (giữ nguyên PA đã lưu)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleResolvePendingMerge('replace_changed')}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+              >
+                Cập nhật nhóm theo file mới (không trộn phòng)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2 (DK09): Safe Clear Catalog Confirmation */}
+      {showClearConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận xóa kho môn học"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h4 className="text-base font-bold text-white">
+                  Xác nhận xóa kho môn mở học kỳ?
+                </h4>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Kho hiện có <strong>{catalogByCourse.length} môn học</strong> (
+                  <strong>{catalog.length} nhóm tổ</strong>) và{' '}
+                  <strong>{requirements.length} môn</strong> trong bộ xếp tự động.
+                </p>
+                <p className="text-xs text-emerald-300 leading-relaxed">
+                  Mặc định <strong>giữ nguyên {nonEmptySavedPlanCount} Phương án đã lưu</strong> và hoàn toàn không ảnh hưởng TKB chính, Lịch thi hay GPA.
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clearPlansToo}
+                onChange={(e) => setClearPlansToo(e.target.checked)}
+                className="mt-0.5 rounded accent-rose-600"
+              />
+              <span>
+                Xóa kèm toàn bộ Phương án dự kiến đã lưu ({plans.length} PA) — mặc định tắt để bảo toàn lịch dự kiến.
+              </span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClearCatalog}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                Xác nhận xóa kho
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3 (DK04): Guarded Copy mã ĐKMH when Plan has Conflicts or Missing LT/TH */}
+      {showCopyWarningModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cảnh báo trước khi copy mã ĐKMH"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-rose-500/40 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h4 className="text-base font-bold text-white">
+                  Phương án chưa hợp lệ để đăng ký môn học!
+                </h4>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  <strong>{activePlan.name}</strong> vẫn còn trùng lịch hoặc thiếu nhóm LT/TH bắt buộc. Bạn nên chỉnh sửa trước khi đăng ký trên cổng OU.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs max-h-52 overflow-y-auto">
+              {activePlanReport.conflicts.map((c, idx) => (
+                <div
+                  key={`c-${idx}`}
+                  className="p-2.5 rounded-lg bg-rose-500/12 border border-rose-500/30 text-rose-200"
+                >
+                  {c.description}
+                </div>
+              ))}
+              {activePlanReport.missingCompanions.map((m, idx) => (
+                <div
+                  key={`m-${idx}`}
+                  className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-500/30 text-amber-200"
+                >
+                  {m.message}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowCopyWarningModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer"
+              >
+                Quay lại chỉnh sửa
+              </button>
+              <button
+                type="button"
+                onClick={() => void executeCopyRegistrationList(true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/35 cursor-pointer"
+              >
+                Vẫn copy dạng Bản nháp (kèm cảnh báo)
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
