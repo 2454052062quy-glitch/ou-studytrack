@@ -202,12 +202,25 @@ export type DrlEventType =
 
 export type DrlFormat = 'online' | 'offline';
 export type DrlActivityStatus = 'earned' | 'upcoming';
+export type DrlActivityOrigin = 'pdf' | 'paste' | 'manual';
 
 export interface DrlActivity {
   id: string;
   semesterKey: string; // e.g., "20261"
   article: number; // 1..6 (Điều 1 .. Điều 6)
   eventName: string;
+  /** Raw unmodified event name extracted from PDF/text before any display normalization or manual edits */
+  rawEventName?: string;
+  /** Canonical normalized match key for near-duplicate detection & re-import reconciliation */
+  matchKey?: string;
+  /** Source origin so PDF absent-item checks & batch undo never touch manual entries */
+  origin?: DrlActivityOrigin;
+  /** True when user manually edited eventName so subsequent imports preserve the custom title */
+  manualTitleEdited?: boolean;
+  /** Occurrence index within same (article, normalized name) group so real same-name activities stay distinct */
+  occurrenceIndex?: number;
+  /** ID of the import batch that created or last updated this record */
+  lastImportBatchId?: string;
   evidenceDetail: string; // e.g., "Tham gia ngày 11/10/2026", "Đúng từ 30/40 câu trở lên"
   score: number; // Điểm SV đạt (hoặc điểm dự kiến nếu upcoming)
   maxScore: number; // Điểm tối đa của hoạt động
@@ -269,11 +282,43 @@ export interface ParsedDrlArticleSummary {
   maxScore: number;
 }
 
+export type DrlRegulationEra = 'new_2026' | 'legacy_2025' | 'ambiguous' | 'insufficient';
+
+export interface DrlArticleMismatch {
+  article: number;
+  printedEarned: number;
+  summedActivities: number;
+}
+
+export interface DrlParseDiagnostics {
+  pdfReportedTotal: number | null;
+  computedCappedTotal: number;
+  rawActivityTotal: number;
+  articleMismatches: DrlArticleMismatch[];
+  totalMismatch: boolean;
+  pageCount?: number;
+  extractedCharCount?: number;
+  isLikelyScannedOrEmpty?: boolean;
+  repairedMidWordBreaks?: { before: string; after: string }[];
+}
+
+export interface DrlRegulationSignalReport {
+  detectedEra: DrlRegulationEra;
+  evidence: string[];
+  hasExplicitSemesterField: boolean;
+  explicitSemesterKey: string | null;
+  suggestedSemesterFromFileName: string | null;
+}
+
 export interface ParsedDrlResult {
   studentId?: string;
   studentName?: string;
   semesterKey: string;
+  origin?: DrlActivityOrigin;
+  sourceFileName?: string;
   articles: ParsedDrlArticleSummary[];
   activities: DrlActivity[];
   totalScore: number;
+  regulationSignals?: DrlRegulationSignalReport;
+  diagnostics?: DrlParseDiagnostics;
 }

@@ -11,6 +11,21 @@ import type {
 import { isTaskAutoPassed } from '../lib/taskHighlight';
 import { DEFAULT_CUSTOM_HOURS } from '../lib/campusPresets';
 import { DEFAULT_REMINDER_OFFSETS } from '../lib/reminderLogic';
+import {
+  buildDrlActivityMatchKey,
+  detectDrlEventType,
+  normalizeDrlComparisonText,
+  planDrlImportMerge,
+  validateOuSemesterKey,
+  type DrlMergeOptions,
+  type DrlMergePlan,
+} from '../lib/ouDrlParser';
+import {
+  loadDrlImportBatches,
+  saveDrlImportBatch,
+  updateDrlImportBatch,
+  type DrlImportBatchRecord,
+} from '../lib/drlImportBatches';
 import { planScheduleMerge } from '../lib/ouExcelParser';
 import {
   planTranscriptMerge,
@@ -374,24 +389,301 @@ export async function saveGradeRecordLocal(
 }
 
 function buildDrlActivityBusinessKey(
-  a: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail'>,
+  a: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail' | 'occurrenceIndex'>,
 ): string {
   const rawSem = (a.semesterKey || '').trim();
-  const sem = /^\d{3}$/.test(rawSem) ? `20${rawSem}` : rawSem;
-  return `${sem}|${a.status}|${a.article}|${a.eventName.trim().toLowerCase()}|${(a.evidenceDetail || '').trim().toLowerCase()}`;
+  const check = validateOuSemesterKey(rawSem);
+  const sem = check.valid && check.normalized ? check.normalized : rawSem;
+  return `${sem}|${a.status}|${a.article}|${normalizeDrlComparisonText(a.eventName)}|${normalizeDrlComparisonText(a.evidenceDetail)}|${a.occurrenceIndex ?? 0}`;
+}
+
+export interface DrlBatchCommitResult {
+  semesterKey: string;
+  addedCount: number;
+  updatedCount: number;
+  removedCount: number;
+  unchangedCount: number;
+  writtenCount: number;
+  afterCount: number;
+  afterCappedScore: number;
+  afterRawScore: number;
+  batchId: string | null;
+  plan: DrlMergePlan;
+}
+
+/**
+ * Atomic single-transaction DRL import using the exact same `planDrlImportMerge` logic as Preview
+ * (DR03–DR17, Section 4):
+ * - Strictly validates `targetSemesterKey` (blocks empty / 269 / abc — DR11).
+ * - Blocks regulation-conflicting writes unless explicitly overridden (DR06, DR07).
+ * - Produces 0 DB writes and 0 dirty flags when re-importing identical files (DR03, DR17).
+ * - Records an exact before/after batch ledger enabling safe 1-click Undo or Move-Semester!
+ */
+export async function importDrlMergePlanLocal(
+  parsed: import('../types/models').ParsedDrlResult,
+  targetSemesterKey: string,
+  options?: DrlMergeOptions & {
+    sourceName?: string;
+    allowRegulationOverride?: boolean;
+  },
+): Promise<DrlBatchCommitResult> {
+  const semCheck = validateOuSemesterKey(targetSemesterKey);
+  if (!semCheck.valid || !semCheck.normalized) {
+    throw new Error(semCheck.reason || `Mã học kỳ "${targetSemesterKey}" không hợp lệ.`);
+  }
+  const validSem = semCheck.normalized;
+  const now = options?.nowIso ?? new Date().toISOString();
+  const batchId =
+    options?.batchId ?? `drl-batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  let committedPlan!: DrlMergePlan;
+  let batchRecord: DrlImportBatchRecord | null = null;
+
+  await db.transaction('rw', db.drlActivities, async () => {
+    const allExisting = await db.drlActivities.toArray();
+    const existingById = new Map(allExisting.map((a) => [a.id, a]));
+
+    const plan = planDrlImportMerge(allExisting, parsed, validSem, {
+      ...options,
+      batchId,
+      nowIso: now,
+    });
+
+    if (
+      !options?.allowRegulationOverride &&
+      plan.regulationCompatibility.severity === 'conflict'
+    ) {
+      throw new Error(plan.regulationCompatibility.message);
+    }
+
+    committedPlan = plan;
+
+    const allTouched = [...plan.itemsToWrite, ...plan.itemsToSoftDelete];
+    if (allTouched.length === 0) {
+      return; // Zero changes -> zero IndexedDB writes & zero dirty flags (DR03, DR17)!
+    }
+
+    const beforeSnapshots: Record<string, DrlActivity | null> = {};
+    const afterSnapshots: Record<string, DrlActivity> = {};
+    const createdIds: string[] = [];
+
+    for (const item of allTouched) {
+      const prev = existingById.get(item.id) ?? null;
+      beforeSnapshots[item.id] = prev ? structuredClone(prev) : null;
+      afterSnapshots[item.id] = structuredClone(item);
+      if (!prev) createdIds.push(item.id);
+    }
+
+    await db.drlActivities.bulkPut(allTouched);
+
+    batchRecord = {
+      id: batchId,
+      createdAt: now,
+      semesterKey: validSem,
+      sourceName: options?.sourceName || parsed.sourceFileName || (parsed.origin === 'paste' ? 'Dán văn bản' : 'File PDF ĐRL'),
+      origin: parsed.origin === 'paste' ? 'paste' : 'pdf',
+      addedCount: plan.addedItems.length,
+      updatedCount: plan.updatedItems.length,
+      removedCount: plan.itemsToSoftDelete.length,
+      unchangedCount: plan.unchangedItems.length,
+      createdIds,
+      beforeSnapshots,
+      afterSnapshots,
+      rolledBackAt: null,
+      movedToSemesterKey: null,
+    };
+  });
+
+  if (batchRecord) {
+    saveDrlImportBatch(batchRecord);
+  }
+
+  return {
+    semesterKey: validSem,
+    addedCount: committedPlan.addedItems.length,
+    updatedCount: committedPlan.updatedItems.length,
+    removedCount: committedPlan.itemsToSoftDelete.length,
+    unchangedCount: committedPlan.unchangedItems.length,
+    writtenCount: committedPlan.itemsToWrite.length + committedPlan.itemsToSoftDelete.length,
+    afterCount: committedPlan.afterCount,
+    afterCappedScore: committedPlan.afterCappedScore,
+    afterRawScore: committedPlan.afterRawScore,
+    batchId: batchRecord ? batchId : null,
+    plan: committedPlan,
+  };
+}
+
+/**
+ * Surgically rolls back ONLY the records created or modified by a specific DRL import batch (Section 4).
+ * Skips any record that was edited after this batch so later manual edits are NEVER clobbered!
+ */
+export async function rollbackDrlImportBatchLocal(batchId: string): Promise<{
+  ok: boolean;
+  restoredCount: number;
+  deletedCount: number;
+  skippedConflictIds: string[];
+  semesterKey: string;
+}> {
+  const batch = loadDrlImportBatches().find((b) => b.id === batchId);
+  if (!batch || batch.rolledBackAt) {
+    return {
+      ok: false,
+      restoredCount: 0,
+      deletedCount: 0,
+      skippedConflictIds: [],
+      semesterKey: batch?.semesterKey ?? '',
+    };
+  }
+
+  const now = new Date().toISOString();
+  let restoredCount = 0;
+  let deletedCount = 0;
+  const skippedConflictIds: string[] = [];
+
+  await db.transaction('rw', db.drlActivities, async () => {
+    const toPut: DrlActivity[] = [];
+    for (const [id, afterSnap] of Object.entries(batch.afterSnapshots)) {
+      const current = await db.drlActivities.get(id);
+      // Detect post-batch modification conflict
+      if (current && current.updatedAt > afterSnap.updatedAt) {
+        skippedConflictIds.push(id);
+        continue;
+      }
+
+      const beforeSnap = batch.beforeSnapshots[id] ?? null;
+      if (!beforeSnap) {
+        // Row was created by this batch -> soft-delete so Cloud sync also removes it cleanly
+        if (current && !current.deletedAt) {
+          toPut.push({
+            ...current,
+            deletedAt: now,
+            updatedAt: now,
+            dirty: true,
+          });
+          deletedCount += 1;
+        }
+      } else {
+        // Row existed before this batch -> restore exact pre-batch state
+        toPut.push({
+          ...beforeSnap,
+          updatedAt: now,
+          dirty: true,
+        });
+        restoredCount += 1;
+      }
+    }
+
+    if (toPut.length > 0) {
+      await db.drlActivities.bulkPut(toPut);
+    }
+  });
+
+  updateDrlImportBatch(batchId, { rolledBackAt: now });
+  return {
+    ok: true,
+    restoredCount,
+    deletedCount,
+    skippedConflictIds,
+    semesterKey: batch.semesterKey,
+  };
+}
+
+/**
+ * Safely moves a mistakenly imported DRL batch to the intended semester (DR08 recovery):
+ * - Validates `targetSemesterKey` strictly.
+ * - Rolls back the mistaken batch in its old semester AND imports its records cleanly into `targetSemesterKey`.
+ */
+export async function moveDrlImportBatchSemesterLocal(
+  batchId: string,
+  targetSemesterKey: string,
+): Promise<{
+  ok: boolean;
+  fromSemester: string;
+  toSemester: string;
+  movedCount: number;
+  skippedConflictIds: string[];
+}> {
+  const semCheck = validateOuSemesterKey(targetSemesterKey);
+  if (!semCheck.valid || !semCheck.normalized) {
+    throw new Error(semCheck.reason || `Mã học kỳ đích "${targetSemesterKey}" không hợp lệ.`);
+  }
+  const toSem = semCheck.normalized;
+  const batch = loadDrlImportBatches().find((b) => b.id === batchId);
+  if (!batch || batch.rolledBackAt || batch.semesterKey === toSem) {
+    return {
+      ok: false,
+      fromSemester: batch?.semesterKey ?? '',
+      toSemester: toSem,
+      movedCount: 0,
+      skippedConflictIds: [],
+    };
+  }
+
+  // Collect active items that were created by this batch to replay into `toSem`
+  const itemsToReplay: DrlActivity[] = [];
+  for (const id of batch.createdIds) {
+    const snap = batch.afterSnapshots[id];
+    if (snap && !snap.deletedAt) itemsToReplay.push(snap);
+  }
+
+  const rollbackRes = await rollbackDrlImportBatchLocal(batchId);
+  if (!rollbackRes.ok) {
+    return {
+      ok: false,
+      fromSemester: batch.semesterKey,
+      toSemester: toSem,
+      movedCount: 0,
+      skippedConflictIds: rollbackRes.skippedConflictIds,
+    };
+  }
+
+  let movedCount = 0;
+  if (itemsToReplay.length > 0) {
+    const syntheticParsed: import('../types/models').ParsedDrlResult = {
+      semesterKey: toSem,
+      origin: batch.origin,
+      sourceFileName: `${batch.sourceName} (chuyển từ ${batch.semesterKey})`,
+      articles: [],
+      activities: itemsToReplay,
+      totalScore: 0,
+    };
+    const commitRes = await importDrlMergePlanLocal(syntheticParsed, toSem, {
+      sourceName: `${batch.sourceName} (chuyển kỳ)`,
+      allowRegulationOverride: true,
+    });
+    movedCount = commitRes.addedCount + commitRes.updatedCount + commitRes.unchangedCount;
+  }
+
+  updateDrlImportBatch(batchId, { movedToSemesterKey: toSem });
+  return {
+    ok: true,
+    fromSemester: batch.semesterKey,
+    toSemester: toSem,
+    movedCount,
+    skippedConflictIds: rollbackRes.skippedConflictIds,
+  };
 }
 
 export async function importDrlActivitiesLocal(
   semesterKey: string,
   activities: DrlActivity[],
   options?: { mode?: 'merge' | 'replace_semester' },
-): Promise<{ imported: number }> {
-  if (activities.length === 0) return { imported: 0 };
+): Promise<{ imported: number; addedCount: number; updatedCount: number; unchangedCount: number }> {
+  if (activities.length === 0) {
+    return { imported: 0, addedCount: 0, updatedCount: 0, unchangedCount: 0 };
+  }
+  const semCheck = validateOuSemesterKey(semesterKey);
+  if (!semCheck.valid || !semCheck.normalized) {
+    throw new Error(semCheck.reason || `Mã học kỳ "${semesterKey}" không hợp lệ.`);
+  }
   const mode = options?.mode ?? 'merge';
   const now = new Date().toISOString();
-  const normalizedSem =
-    /^\d{3}$/.test(semesterKey.trim()) ? `20${semesterKey.trim()}` : semesterKey.trim();
+  const normalizedSem = semCheck.normalized;
   const shortAlias = normalizedSem.length === 5 ? normalizedSem.slice(2) : normalizedSem;
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let unchangedCount = 0;
 
   await db.transaction('rw', db.drlActivities, async () => {
     const all = await db.drlActivities.toArray();
@@ -413,12 +705,22 @@ export async function importDrlActivitiesLocal(
     const matchedIds = new Set<string>();
     const toWrite: DrlActivity[] = [];
     for (const inc of activities) {
-      const normalizedInc: DrlActivity = { ...inc, semesterKey: normalizedSem };
+      const normalizedInc: DrlActivity = {
+        ...inc,
+        semesterKey: normalizedSem,
+        matchKey: inc.matchKey ?? buildDrlActivityMatchKey(inc),
+      };
       const prev =
         existingById.get(normalizedInc.id) ??
         existingByBizKey.get(buildDrlActivityBusinessKey(normalizedInc));
       const targetId = prev?.id ?? normalizedInc.id;
       matchedIds.add(targetId);
+
+      // Never auto-resurrect intentionally soft-deleted activities
+      if (prev && prev.deletedAt) {
+        unchangedCount += 1;
+        continue;
+      }
 
       // Avoid rewriting identical synced rows when nothing changed
       if (
@@ -432,12 +734,20 @@ export async function importDrlActivitiesLocal(
         prev.maxScore === normalizedInc.maxScore &&
         prev.status === normalizedInc.status
       ) {
+        unchangedCount += 1;
         continue;
       }
+
+      if (prev) updatedCount += 1;
+      else addedCount += 1;
 
       toWrite.push({
         ...normalizedInc,
         id: targetId,
+        eventName: prev?.manualTitleEdited ? prev.eventName : normalizedInc.eventName,
+        rawEventName: normalizedInc.rawEventName ?? prev?.rawEventName,
+        manualTitleEdited: prev?.manualTitleEdited,
+        origin: prev?.origin ?? normalizedInc.origin ?? 'pdf',
         updatedAt: now,
         deletedAt: null,
         dirty: true,
@@ -447,7 +757,7 @@ export async function importDrlActivitiesLocal(
     // X11 / Section 2 #1: Default 'merge' preserves previously earned DRL records absent from partial imports.
     if (mode === 'replace_semester') {
       for (const old of existing) {
-        if (old.status === 'earned' && !matchedIds.has(old.id) && !old.deletedAt) {
+        if (old.status === 'earned' && old.origin !== 'manual' && !matchedIds.has(old.id) && !old.deletedAt) {
           await db.drlActivities.update(old.id, {
             deletedAt: now,
             updatedAt: now,
@@ -462,20 +772,50 @@ export async function importDrlActivitiesLocal(
     }
   });
 
-  return { imported: activities.length };
+  return { imported: activities.length, addedCount, updatedCount, unchangedCount };
 }
 
 export async function saveDrlActivityLocal(
   input: Omit<DrlActivity, 'id' | 'updatedAt' | 'dirty'> & { id?: string },
 ): Promise<DrlActivity> {
+  const semCheck = validateOuSemesterKey(input.semesterKey);
+  if (!semCheck.valid || !semCheck.normalized) {
+    throw new Error(semCheck.reason || `Mã học kỳ "${input.semesterKey}" không hợp lệ.`);
+  }
   const item: DrlActivity = {
     ...input,
+    semesterKey: semCheck.normalized,
     id: input.id ?? crypto.randomUUID(),
+    origin: input.origin ?? 'manual',
+    matchKey: buildDrlActivityMatchKey(input),
     updatedAt: new Date().toISOString(),
     dirty: true,
   };
   await db.drlActivities.put(item);
   return item;
+}
+
+/**
+ * Allows the user to manually refine an activity's display name while preserving `rawEventName`
+ * so subsequent PDF re-imports keep their custom edit intact (Section 3)!
+ */
+export async function updateDrlActivityTitleLocal(
+  id: string,
+  nextEventName: string,
+): Promise<void> {
+  const trimmed = nextEventName.normalize('NFC').trim();
+  if (!trimmed) return;
+  const existing = await db.drlActivities.get(id);
+  if (!existing) return;
+  await db.drlActivities.update(id, {
+    eventName: trimmed,
+    rawEventName: existing.rawEventName ?? existing.eventName,
+    manualTitleEdited: true,
+    eventType: detectDrlEventType(trimmed),
+    matchKey: buildDrlActivityMatchKey({ ...existing, eventName: trimmed }),
+    updatedAt: new Date().toISOString(),
+    dirty: true,
+  });
 }
 
 export async function softDeleteDrlActivityLocal(id: string): Promise<void> {

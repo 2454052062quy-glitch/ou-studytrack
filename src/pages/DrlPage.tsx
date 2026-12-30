@@ -1,17 +1,24 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRightLeft,
   Award,
   Bell,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
   ExternalLink,
   FileUp,
   Filter,
+  History,
+  Pencil,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   Wifi,
+  X,
 } from 'lucide-react';
 import type {
   DrlActivity,
@@ -22,16 +29,17 @@ import type {
 import {
   buildCommonOuSemesterKeys,
   classifyDrlScore,
-  computeCappedDrlTotal,
+  computeDrlSemesterBreakdown,
   formatOuSemesterLabel,
   formatOuSemesterShort,
-  getOuDrlArticlesForSemester,
   isNewDrlRegulation,
+  isValidOuSemesterKey,
   normalizeOuSemesterKey,
   OU_DRL_ARTICLES,
   OU_DRL_CAMPUSES,
   OU_DRL_EVENT_TYPES,
 } from '../lib/ouDrlParser';
+import type { DrlImportBatchRecord } from '../lib/drlImportBatches';
 import { formatDateTimeVN } from '../lib/dateUtils';
 
 interface DrlPageProps {
@@ -40,11 +48,16 @@ interface DrlPageProps {
   onSelectSemester: (sem: string) => void;
   activities: DrlActivity[];
   summaries: SemesterSummary[];
+  contextSemesters?: string[];
+  recentBatches?: DrlImportBatchRecord[];
   onOpenImport: () => void;
   onOpenAddEvent: (status: 'upcoming' | 'earned') => void;
   onMarkEventEarned: (activity: DrlActivity) => Promise<void>;
   onCreateReminderForEvent: (activity: DrlActivity) => Promise<void>;
   onDeleteActivity: (id: string) => Promise<void>;
+  onEditActivityTitle?: (id: string, nextTitle: string) => Promise<void>;
+  onRollbackBatch?: (batchId: string) => Promise<void>;
+  onMoveBatchSemester?: (batchId: string, nextSemesterKey: string) => Promise<void>;
 }
 
 export function DrlPage({
@@ -53,15 +66,30 @@ export function DrlPage({
   onSelectSemester,
   activities,
   summaries,
+  contextSemesters = [],
+  recentBatches = [],
   onOpenImport,
   onOpenAddEvent,
   onMarkEventEarned,
   onCreateReminderForEvent,
   onDeleteActivity,
+  onEditActivityTitle,
+  onRollbackBatch,
+  onMoveBatchSemester,
 }: DrlPageProps) {
   const [subTab, setSubTab] = useState<'progress' | 'events'>('progress');
-  // Base score estimate for automatic points not yet printed mid-semester (TT 40/2026: Điều 1 nội quy 25đ + Điều 2 GPA ~14đ = 39đ; legacy: ~50đ)
-  const [estimatedBaseScore, setEstimatedBaseScore] = useState<number>(40);
+  // Independent per-article missing base assumptions (DR15: never double-counts Điều 1 when already on PDF!)
+  const [expectedConductScore, setExpectedConductScore] = useState<number>(25);
+  const [expectedAcademicNew, setExpectedAcademicNew] = useState<number>(15);
+  const [expectedAcademicLegacy, setExpectedAcademicLegacy] = useState<number>(14);
+
+  // Inline title editing state (Section 3: preserve manual title edits across future PDF re-imports!)
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [editingTitleDraft, setEditingTitleDraft] = useState<string>('');
+
+  // Recent import batch undo / move-semester state (Section 4)
+  const [showBatchDrawer, setShowBatchDrawer] = useState(false);
+  const [moveTargetByBatch, setMoveTargetByBatch] = useState<Record<string, string>>({});
 
   // Filters inspired by OU SmartGrade (/diem-ren-luyen)
   const [search, setSearch] = useState('');
@@ -70,29 +98,37 @@ export function DrlPage({
   const [formatFilter, setFormatFilter] = useState<DrlFormat | 'all'>('all');
   const [campusFilter, setCampusFilter] = useState<string>('all');
 
-  const activeSemester = normalizeOuSemesterKey(selectedSemester || semesterKey);
+  const activeSemester = normalizeOuSemesterKey(selectedSemester || semesterKey, '20261');
 
   const activeItems = useMemo(
     () => activities.filter((a) => !a.deletedAt),
     [activities],
   );
 
-  // Collect all selectable semesters: common OU terms + any semester with imported ĐRL items + transcript summaries
-  const availableSemesters = useMemo(() => {
-    const set = new Set<string>(buildCommonOuSemesterKeys(semesterKey));
-    set.add(activeSemester);
+  // Preserve abnormal legacy semester keys separately so user can review them without silently coercing to 20261 (DR11)
+  const abnormalSemesterKeys = useMemo(() => {
+    const set = new Set<string>();
     for (const a of activeItems) {
-      if (a.status === 'earned' && a.semesterKey) {
-        set.add(normalizeOuSemesterKey(a.semesterKey));
+      if (a.status === 'earned' && a.semesterKey && !isValidOuSemesterKey(a.semesterKey)) {
+        set.add(a.semesterKey.trim());
       }
     }
-    for (const s of summaries) {
-      if (s.semesterOrder > 0) {
-        set.add(String(s.semesterOrder));
-      }
-    }
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [semesterKey, activeSemester, activeItems, summaries]);
+    return Array.from(set).sort();
+  }, [activeItems]);
+
+  // Collect all selectable semesters across academic years (DR10: from 253 ALWAYS shows 261 & 262!)
+  const availableSemesters = useMemo(() => {
+    const extras = [
+      semesterKey,
+      ...contextSemesters,
+      ...activeItems
+        .filter((a) => a.status === 'earned' && isValidOuSemesterKey(a.semesterKey))
+        .map((a) => normalizeOuSemesterKey(a.semesterKey)),
+      ...summaries.filter((s) => s.semesterOrder > 0).map((s) => String(s.semesterOrder)),
+    ];
+    const validKeys = buildCommonOuSemesterKeys(activeSemester, extras);
+    return [...validKeys, ...abnormalSemesterKeys];
+  }, [semesterKey, activeSemester, contextSemesters, activeItems, summaries, abnormalSemesterKeys]);
 
   const earnedItems = useMemo(
     () =>
@@ -112,36 +148,21 @@ export function DrlPage({
   );
 
   const isNewReg = isNewDrlRegulation(activeSemester);
-  const semesterArticles = useMemo(
+
+  // DR15: Accurate per-article breakdown + per-article capped missing-base projection (R02: 15->55, R08: 40->55, R09: 55->55!)
+  const scoreBreakdown = useMemo(
     () =>
-      getOuDrlArticlesForSemester(
-        activeSemester,
-        !isNewReg && earnedItems.some((a) => a.article === 6),
-      ),
-    [activeSemester, isNewReg, earnedItems],
+      computeDrlSemesterBreakdown(earnedItems, activeSemester, {
+        expectedConductScore,
+        expectedAcademicScore: isNewReg ? expectedAcademicNew : expectedAcademicLegacy,
+      }),
+    [earnedItems, activeSemester, expectedConductScore, isNewReg, expectedAcademicNew, expectedAcademicLegacy],
   );
 
-  const articleBreakdown = useMemo(() => {
-    return semesterArticles.map((meta) => {
-      const items = earnedItems.filter((a) => a.article === meta.article);
-      const rawEarned = items.reduce((acc, i) => acc + i.score, 0);
-      const cappedEarned = Math.min(meta.maxScore, rawEarned);
-      return {
-        ...meta,
-        items,
-        rawEarned,
-        cappedEarned,
-        remainingCap: Math.max(0, meta.maxScore - cappedEarned),
-      };
-    });
-  }, [semesterArticles, earnedItems]);
+  const articleBreakdown = scoreBreakdown.articles;
+  const earnedActivityTotal = scoreBreakdown.activityCappedTotal;
 
-  const earnedActivityTotal = useMemo(
-    () => Math.min(100, articleBreakdown.reduce((acc, a) => acc + a.cappedEarned, 0)),
-    [articleBreakdown],
-  );
-
-  // Official score for currently viewed semester (if already finalized in Diem.xlsx)
+  // Official score for currently viewed semester (strictly distinguishes 0 from null/missing!)
   const officialSummaryForSelected = useMemo(
     () =>
       summaries.find(
@@ -150,20 +171,24 @@ export function DrlPage({
     [summaries, activeSemester],
   );
 
-  // Detect if the imported PDF already contains automatic base points (e.g. finalized semester like 253 with Điều 1 + Điều 2 = 85đ)
-  const isCompletePdfSemester = useMemo(
-    () => earnedItems.some((a) => a.article === 1) && earnedActivityTotal >= 45,
-    [earnedItems, earnedActivityTotal],
-  );
-
+  const isCompletePdfSemester = scoreBreakdown.hasCompleteBase;
   const projectedTotal =
-    officialSummaryForSelected?.drlScore ??
-    (isCompletePdfSemester
-      ? earnedActivityTotal
-      : Math.min(100, estimatedBaseScore + earnedActivityTotal));
+    officialSummaryForSelected !== null
+      ? officialSummaryForSelected.drlScore!
+      : scoreBreakdown.projectedTotal;
   const projectedRank = classifyDrlScore(projectedTotal, activeSemester);
 
-  // Unified DRL history across BOTH Diem.xlsx finalized scores AND semesters imported via PDF/Paste (e.g. HK3 25-26 / 253 = 85đ!)
+  const officialDiffersFromPdf =
+    officialSummaryForSelected !== null &&
+    earnedItems.length > 0 &&
+    Math.abs(officialSummaryForSelected.drlScore! - earnedActivityTotal) > 0.05;
+
+  const activeBatches = useMemo(
+    () => recentBatches.filter((b) => !b.rolledBackAt),
+    [recentBatches],
+  );
+
+  // Unified DRL history across BOTH Diem.xlsx finalized scores AND semesters imported via PDF/Paste
   const drlHistory = useMemo(() => {
     const itemsBySem = new Map<string, DrlActivity[]>();
     for (const a of activeItems) {
@@ -188,18 +213,17 @@ export function DrlPage({
       .map((key) => {
         const off = officialMap.get(key);
         const semItems = itemsBySem.get(key) ?? [];
-        const pdfCappedScore = computeCappedDrlTotal(semItems, key);
-        const pdfHasFullBase =
-          semItems.some((a) => a.article === 1) && pdfCappedScore >= 45;
+        const bd = computeDrlSemesterBreakdown(semItems, key);
 
         return {
           key,
-          order: Number(key) || 0,
+          order: isValidOuSemesterKey(key) ? Number(key) : 0,
           officialScore: off?.drlScore ?? null,
           officialRank: off?.drlRank ?? '',
-          pdfCappedScore,
+          pdfCappedScore: bd.activityCappedTotal,
+          pdfRawScore: bd.rawActivityTotal,
           pdfCount: semItems.length,
-          pdfHasFullBase,
+          pdfHasFullBase: bd.hasCompleteBase,
         };
       })
       .sort((a, b) => a.order - b.order);
@@ -296,30 +320,33 @@ export function DrlPage({
         </div>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (DR15 & DR16: separates PDF activity score, per-article projection, official transcript score & cumulative ĐRL) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
           <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
             {isCompletePdfSemester
               ? `Tổng ĐRL (PDF) ${formatOuSemesterShort(activeSemester)}`
-              : `Điểm hoạt động ${formatOuSemesterShort(activeSemester)}`}
+              : `Điểm minh chứng ${formatOuSemesterShort(activeSemester)}`}
           </div>
           <div className="text-2xl font-bold text-sky-400 mt-1.5">
-            {isCompletePdfSemester ? earnedActivityTotal : `+${earnedActivityTotal}`}
+            {earnedActivityTotal}
             <span className="text-sm font-normal text-slate-500"> đ</span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-            {earnedItems.length} minh chứng đã ghi nhận
+            {earnedItems.length} minh chứng
+            {scoreBreakdown.rawActivityTotal > earnedActivityTotal
+              ? ` • thô ${scoreBreakdown.rawActivityTotal}đ`
+              : ''}
           </div>
         </div>
 
         <div className="p-3 sm:p-4 rounded-2xl bg-slate-900/80 border border-slate-800/90 min-w-0">
           <div className="text-[11px] sm:text-xs text-slate-400 leading-tight">
-            {officialSummaryForSelected
+            {officialSummaryForSelected !== null
               ? 'Điểm ĐRL chính thức'
               : isCompletePdfSemester
-                ? 'Xếp loại học kỳ'
-                : 'Ước tính cuối kỳ'}
+                ? 'Xếp loại học kỳ (PDF)'
+                : 'Dự báo cuối kỳ'}
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1.5">
             <span className={`text-2xl font-bold ${projectedRank.color}`}>
@@ -330,12 +357,14 @@ export function DrlPage({
             </span>
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-            {officialSummaryForSelected
-              ? 'Đã chốt trên bảng điểm OU'
+            {officialSummaryForSelected !== null
+              ? officialDiffersFromPdf
+                ? `Bảng điểm OU • PDF hiện ${earnedActivityTotal}đ`
+                : 'Đã chốt trên bảng điểm OU'
               : isCompletePdfSemester
                 ? isNewReg
-                  ? 'Quy chế mới TT 40/2026'
-                  : 'Quy chế cũ (đã trần từng Điều)'
+                  ? 'Đã đủ điểm nền (TT 40/2026)'
+                  : 'Đã đủ điểm nền (quy chế cũ)'
                 : projectedTotal < (isNewReg ? 70 : 65)
                   ? `Thiếu ${(isNewReg ? 70 : 65) - projectedTotal}đ đạt Khá`
                   : projectedTotal < 80
@@ -385,9 +414,9 @@ export function DrlPage({
           }`}
         >
           <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="sm:hidden">Điều 1–{semesterArticles.length} ({earnedItems.length})</span>
+          <span className="sm:hidden">Điều 1–{articleBreakdown.length} ({earnedItems.length})</span>
           <span className="hidden sm:inline">
-            Tiến độ Điều 1–{semesterArticles.length} &amp; Minh chứng ({earnedItems.length})
+            Tiến độ Điều 1–{articleBreakdown.length} &amp; Minh chứng ({earnedItems.length})
           </span>
         </button>
         <button
@@ -407,7 +436,124 @@ export function DrlPage({
 
       {subTab === 'progress' ? (
         <div className="space-y-5">
-          {/* Regulation Era Banner + Base Estimator (shown only for in-progress semesters without Điều 1 yet) */}
+          {/* DR11: Abnormal Legacy Key Banner (preserved for user review — never silently rewritten to 20261!) */}
+          {abnormalSemesterKeys.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-amber-300">
+                  Phát hiện mã học kỳ bất thường từ dữ liệu cũ: {abnormalSemesterKeys.join(', ')}
+                </div>
+                <p className="text-[11px] text-amber-200/90">
+                  Dữ liệu cũ vẫn được giữ nguyên để bạn rà soát trong menu chọn kỳ (không tự gộp nhầm sang 20261).
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* DR16: Official Transcript vs PDF Evidence Divergence Banner */}
+          {officialDiffersFromPdf && officialSummaryForSelected && (
+            <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
+              <div className="leading-relaxed">
+                <strong>Đối chiếu hai nguồn ({formatOuSemesterShort(activeSemester)}):</strong> Bảng điểm OU chốt{' '}
+                <strong className="text-white">{officialSummaryForSelected.drlScore}đ</strong> (
+                {officialSummaryForSelected.drlRank || classifyDrlScore(officialSummaryForSelected.drlScore!, activeSemester).label}
+                ), trong khi tổng minh chứng PDF hiện tại là{' '}
+                <strong className="text-white">{earnedActivityTotal}đ</strong> ({earnedItems.length} minh chứng). Điểm chính thức từ bảng điểm luôn được ưu tiên giữ nguyên.
+              </div>
+            </div>
+          )}
+
+          {/* Section 4: Recent Import Batches Undo / Move-Semester Drawer */}
+          {activeBatches.length > 0 && (onRollbackBatch || onMoveBatchSemester) && (
+            <div className="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                  <History className="w-4 h-4 text-violet-400 shrink-0" />
+                  Lịch sử nhập ĐRL gần đây ({activeBatches.length} lô có thể hoàn tác / chuyển kỳ)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowBatchDrawer((v) => !v)}
+                  className="text-violet-300 font-semibold hover:underline cursor-pointer shrink-0"
+                >
+                  {showBatchDrawer ? 'Ẩn' : 'Quản lý lô nhập'}
+                </button>
+              </div>
+              {showBatchDrawer && (
+                <div className="space-y-2 pt-1">
+                  {activeBatches.slice(0, 5).map((b) => {
+                    const validMoveOptions = availableSemesters.filter(
+                      (k) => isValidOuSemesterKey(k) && k !== b.semesterKey,
+                    );
+                    const moveTarget = moveTargetByBatch[b.id] ?? validMoveOptions[0] ?? '';
+                    return (
+                      <div
+                        key={b.id}
+                        className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-100 truncate">
+                            {formatOuSemesterShort(b.semesterKey)} • {b.sourceName}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            +{b.addedCount} mới
+                            {b.updatedCount > 0 ? ` • ${b.updatedCount} cập nhật` : ''}
+                            {b.removedCount > 0 ? ` • ${b.removedCount} hủy` : ''} •{' '}
+                            {formatDateTimeVN(b.createdAt)}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {onMoveBatchSemester && b.createdIds.length > 0 && validMoveOptions.length > 0 && (
+                            <>
+                              <select
+                                aria-label="Chọn kỳ đích để chuyển lô nhập"
+                                value={moveTarget}
+                                onChange={(e) =>
+                                  setMoveTargetByBatch((prev) => ({
+                                    ...prev,
+                                    [b.id]: e.target.value,
+                                  }))
+                                }
+                                className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                              >
+                                {validMoveOptions.map((k) => (
+                                  <option key={k} value={k}>
+                                    {formatOuSemesterShort(k)}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => moveTarget && void onMoveBatchSemester(b.id, moveTarget)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/35 text-sky-200 font-semibold text-[11px] cursor-pointer"
+                              >
+                                <ArrowRightLeft className="w-3 h-3" />
+                                Chuyển kỳ
+                              </button>
+                            </>
+                          )}
+                          {onRollbackBatch && (
+                            <button
+                              type="button"
+                              onClick={() => void onRollbackBatch(b.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/35 text-rose-200 font-semibold text-[11px] cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Hoàn tác
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Regulation Era Banner + Per-Article Missing-Base Estimator (DR15: never double-counts Điều 1!) */}
           <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span
@@ -428,26 +574,61 @@ export function DrlPage({
               </span>
             </div>
 
-            {!officialSummaryForSelected && !isCompletePdfSemester && (
-              <div className="pt-2.5 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-xs">
-                  <div className="font-semibold text-slate-200">
-                    Điểm nền tự động cuối kỳ ({isNewReg ? 'Điều 1 nội quy 25đ + GPA Điều 2' : 'GPA Điều 1 + Nội quy Điều 2'}):{' '}
-                    <strong className="text-sky-300">{estimatedBaseScore} điểm</strong>
+            {officialSummaryForSelected === null && (
+              <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5 text-xs">
+                <p className="text-[11.5px] text-slate-300 leading-relaxed">
+                  {scoreBreakdown.explanation}
+                </p>
+                {!scoreBreakdown.hasCompleteBase && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    {!scoreBreakdown.hasConductBase && (
+                      <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                          <span className="text-slate-300 font-medium">
+                            Nội quy (Điều {isNewReg ? 1 : 2})
+                          </span>
+                          <strong className="text-sky-300 font-mono">
+                            +{scoreBreakdown.missingConductEstimate}đ
+                          </strong>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={25}
+                          step={1}
+                          value={expectedConductScore}
+                          onChange={(e) => setExpectedConductScore(Number(e.target.value))}
+                          className="w-full progress-slider cursor-pointer"
+                        />
+                      </div>
+                    )}
+                    {!scoreBreakdown.hasAcademicBase && (
+                      <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                          <span className="text-slate-300 font-medium">
+                            Điểm học tập (Điều {isNewReg ? 2 : 1})
+                          </span>
+                          <strong className="text-sky-300 font-mono">
+                            +{scoreBreakdown.missingAcademicEstimate}đ
+                          </strong>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={20}
+                          step={1}
+                          value={isNewReg ? expectedAcademicNew : expectedAcademicLegacy}
+                          onChange={(e) =>
+                            isNewReg
+                              ? setExpectedAcademicNew(Number(e.target.value))
+                              : setExpectedAcademicLegacy(Number(e.target.value))
+                          }
+                          className="w-full progress-slider cursor-pointer"
+                        />
+                      </div>
+                    )}
                   </div>
-                  <p className="text-[11px] text-slate-400">
-                    Kéo để ước lượng phần điểm cố định cuối kỳ cộng thêm với +{earnedActivityTotal}đ minh chứng hiện có.
-                  </p>
-                </div>
-                <input
-                  type="range"
-                  min={20}
-                  max={65}
-                  step={1}
-                  value={estimatedBaseScore}
-                  onChange={(e) => setEstimatedBaseScore(Number(e.target.value))}
-                  className="w-full sm:w-44 progress-slider cursor-pointer"
-                />
+                )}
               </div>
             )}
           </div>
@@ -495,18 +676,68 @@ export function DrlPage({
                           key={item.id}
                           className="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800/80 flex items-start justify-between gap-2 text-xs"
                         >
-                          <div className="min-w-0">
-                            <div className="font-medium text-slate-200 leading-snug">
-                              {item.eventName}
-                            </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">
+                          <div className="min-w-0 flex-1">
+                            {editingTitleId === item.id && onEditActivityTitle ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={editingTitleDraft}
+                                  onChange={(e) => setEditingTitleDraft(e.target.value)}
+                                  className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-900 border border-violet-500/60 text-xs text-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (editingTitleDraft.trim()) {
+                                      await onEditActivityTitle(item.id, editingTitleDraft.trim());
+                                    }
+                                    setEditingTitleId(null);
+                                  }}
+                                  title="Lưu tên mới"
+                                  className="p-1 rounded bg-emerald-600 text-white cursor-pointer"
+                                >
+                                  <Check className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTitleId(null)}
+                                  title="Hủy sửa"
+                                  className="p-1 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="font-medium text-slate-200 leading-snug break-words">
+                                {item.eventName}
+                              </div>
+                            )}
+                            <div className="text-[11px] text-slate-400 mt-0.5 break-words">
                               {item.evidenceDetail} • {item.eventType}
+                              {item.origin === 'manual' && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px]">
+                                  Nhập tay
+                                </span>
+                              )}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-mono font-bold text-[11px]">
                               +{item.score}
                             </span>
+                            {onEditActivityTitle && editingTitleId !== item.id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTitleId(item.id);
+                                  setEditingTitleDraft(item.eventName);
+                                }}
+                                title="Sửa tên hiển thị (giữ qua các lần nhập PDF sau)"
+                                className="p-1 rounded text-slate-500 hover:text-sky-300 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => void onDeleteActivity(item.id)}

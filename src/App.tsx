@@ -5,15 +5,18 @@ import {
   db,
   DEFAULT_APP_SETTINGS,
   ensureDefaultSettings,
-  importDrlActivitiesLocal,
+  importDrlMergePlanLocal,
   importSemesterSessionsLocal,
   importTranscriptLocal,
   markOverdueTasksDoneLocal,
+  moveDrlImportBatchSemesterLocal,
+  rollbackDrlImportBatchLocal,
   saveDrlActivityLocal,
   saveTaskLocal,
   softDeleteDrlActivityLocal,
   softDeleteTaskLocal,
   toggleTaskDoneLocal,
+  updateDrlActivityTitleLocal,
   updateSettings,
   updateTaskProgressLocal,
 } from './db/localDb';
@@ -30,7 +33,18 @@ import type {
 } from './types/models';
 import { getCurrentUser, hasCachedSupabaseSession, supabase } from './lib/supabaseClient';
 import { syncWithCloud } from './lib/syncEngine';
-import { formatOuSemesterShort, normalizeOuSemesterKey } from './lib/ouDrlParser';
+import {
+  formatOuSemesterShort,
+  isValidOuSemesterKey,
+  normalizeOuSemesterKey,
+  type DrlMergeOptions,
+} from './lib/ouDrlParser';
+import {
+  loadDrlImportBatches,
+  loadSavedDrlViewedSemester,
+  saveDrlViewedSemester,
+  type DrlImportBatchRecord,
+} from './lib/drlImportBatches';
 import {
   loadPersonalizationConfig,
   playLocalVoice,
@@ -274,7 +288,13 @@ export function App() {
   const [drlImportModalOpen, setDrlImportModalOpen] = useState(false);
   const [drlEventModalStatus, setDrlEventModalStatus] = useState<DrlActivityStatus | null>(null);
   const [selectedScheduleSemester, setSelectedScheduleSemester] = useState<string | null>(null);
-  const [selectedDrlSemester, setSelectedDrlSemester] = useState<string>('');
+  // DR08: Keep DRL viewed semester strictly independent of TKB semester (`settings.semesterKey`) across reloads!
+  const [selectedDrlSemester, setSelectedDrlSemester] = useState<string>(() =>
+    loadSavedDrlViewedSemester(),
+  );
+  const [drlBatches, setDrlBatches] = useState<DrlImportBatchRecord[]>(() =>
+    loadDrlImportBatches(),
+  );
   // T05: Non-destructive in-memory sample TKB preview (never overwrites user's IndexedDB schedule!)
   const [samplePreview, setSamplePreview] = useState<{
     sessions: ClassSession[];
@@ -1300,17 +1320,100 @@ export function App() {
     if (navigator.onLine) void syncWithCloud();
   };
 
-  const activeDrlSemester = normalizeOuSemesterKey(
-    selectedDrlSemester || settings.semesterKey || '20261',
-  );
+  const handleSelectDrlSemester = (sem: string) => {
+    const norm = normalizeOuSemesterKey(sem);
+    setSelectedDrlSemester(norm);
+    if (isValidOuSemesterKey(norm)) {
+      saveDrlViewedSemester(norm);
+    }
+  };
 
-  const handleConfirmDrlImport = async (result: ParsedDrlResult) => {
-    const sem = normalizeOuSemesterKey(result.semesterKey);
-    const { imported } = await importDrlActivitiesLocal(sem, result.activities);
-    setSelectedDrlSemester(sem);
+  // Independent DRL viewed semester: saved choice -> latest DRL earned semester -> settings fallback (DR08!)
+  const activeDrlSemester = useMemo(() => {
+    if (selectedDrlSemester) return normalizeOuSemesterKey(selectedDrlSemester);
+    const earnedValidSems = drlActivities
+      .filter((a) => !a.deletedAt && a.status === 'earned' && isValidOuSemesterKey(a.semesterKey))
+      .map((a) => normalizeOuSemesterKey(a.semesterKey))
+      .sort((a, b) => b.localeCompare(a));
+    if (earnedValidSems.length > 0) return earnedValidSems[0];
+    return normalizeOuSemesterKey(settings.semesterKey || '20261', '20261');
+  }, [selectedDrlSemester, drlActivities, settings.semesterKey]);
+
+  // All known context semesters (TKB + Transcript + DRL + Settings) so DR10 never hides 20261 from 20253!
+  const allKnownContextSemesters = useMemo(() => {
+    const set = new Set<string>();
+    if (settings.semesterKey) set.add(settings.semesterKey);
+    for (const s of sessions) if (!s.deletedAt && s.semesterKey) set.add(s.semesterKey);
+    for (const sum of semesterSummaries) if (sum.semesterOrder > 0) set.add(String(sum.semesterOrder));
+    for (const g of gradeRecords) if (!g.deletedAt && g.semesterOrder > 0) set.add(String(g.semesterOrder));
+    for (const d of drlActivities) if (!d.deletedAt && d.semesterKey) set.add(d.semesterKey);
+    return Array.from(set);
+  }, [settings.semesterKey, sessions, semesterSummaries, gradeRecords, drlActivities]);
+
+  const handleConfirmDrlImport = async (
+    result: ParsedDrlResult,
+    targetSemesterKey: string,
+    options: DrlMergeOptions & { sourceName?: string },
+  ) => {
+    const commit = await importDrlMergePlanLocal(result, targetSemesterKey, options);
+    handleSelectDrlSemester(commit.semesterKey);
+    setDrlBatches(loadDrlImportBatches());
+
+    const semShort = formatOuSemesterShort(commit.semesterKey);
+    if (commit.writtenCount === 0) {
+      // DR17: Accurate 0-change notification (never prints "+Xđ" on identical re-import!)
+      showToast(
+        `Không có thay đổi mới ở ${semShort} (giữ nguyên ${commit.afterCount} minh chứng • ${commit.afterCappedScore}đ).`,
+      );
+      return;
+    }
+
+    const parts = [
+      ...(commit.addedCount > 0 ? [`+${commit.addedCount} mới`] : []),
+      ...(commit.updatedCount > 0 ? [`${commit.updatedCount} cập nhật`] : []),
+      ...(commit.removedCount > 0 ? [`${commit.removedCount} hủy`] : []),
+      ...(commit.unchangedCount > 0 ? [`${commit.unchangedCount} giữ nguyên`] : []),
+    ];
     showToast(
-      `Đã nhập ${imported} minh chứng ĐRL ${formatOuSemesterShort(sem)} (+${result.totalScore}đ)!`,
+      `Đã lưu ĐRL ${semShort}: ${parts.join(', ')} (tổng ${commit.afterCount} MC • ${commit.afterCappedScore}đ)!`,
     );
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleRollbackDrlBatch = async (batchId: string) => {
+    const res = await rollbackDrlImportBatchLocal(batchId);
+    setDrlBatches(loadDrlImportBatches());
+    if (!res.ok) {
+      showToast('Lô nhập này đã được hoàn tác trước đó.');
+      return;
+    }
+    const conflictNote =
+      res.skippedConflictIds.length > 0
+        ? ` (bỏ qua ${res.skippedConflictIds.length} dòng đã chỉnh sửa sau đó)`
+        : '';
+    showToast(
+      `Đã hoàn tác lô nhập ${formatOuSemesterShort(res.semesterKey)}: khôi phục ${res.restoredCount}, gỡ ${res.deletedCount} dòng${conflictNote}.`,
+    );
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleMoveDrlBatchSemester = async (batchId: string, nextSemesterKey: string) => {
+    const res = await moveDrlImportBatchSemesterLocal(batchId, nextSemesterKey);
+    setDrlBatches(loadDrlImportBatches());
+    if (!res.ok) {
+      showToast('Không thể chuyển kỳ cho lô nhập này.');
+      return;
+    }
+    handleSelectDrlSemester(res.toSemester);
+    showToast(
+      `Đã chuyển ${res.movedCount} minh chứng từ ${formatOuSemesterShort(res.fromSemester)} sang ${formatOuSemesterShort(res.toSemester)}!`,
+    );
+    if (navigator.onLine) void syncWithCloud();
+  };
+
+  const handleEditDrlActivityTitle = async (id: string, nextTitle: string) => {
+    await updateDrlActivityTitleLocal(id, nextTitle);
+    showToast('Đã cập nhật tên hiển thị (sẽ được giữ nguyên qua các lần nhập PDF sau).');
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -1614,14 +1717,19 @@ export function App() {
           <DrlPage
             semesterKey={settings.semesterKey || '20261'}
             selectedSemester={activeDrlSemester}
-            onSelectSemester={setSelectedDrlSemester}
+            onSelectSemester={handleSelectDrlSemester}
             activities={drlActivities}
             summaries={semesterSummaries}
+            contextSemesters={allKnownContextSemesters}
+            recentBatches={drlBatches}
             onOpenImport={() => setDrlImportModalOpen(true)}
             onOpenAddEvent={(st) => setDrlEventModalStatus(st)}
             onMarkEventEarned={handleMarkDrlEventEarned}
             onCreateReminderForEvent={handleCreateReminderForDrlEvent}
             onDeleteActivity={handleDeleteDrlActivity}
+            onEditActivityTitle={handleEditDrlActivityTitle}
+            onRollbackBatch={handleRollbackDrlBatch}
+            onMoveBatchSemester={handleMoveDrlBatchSemester}
           />
         )}
 
@@ -1724,6 +1832,8 @@ export function App() {
       {drlImportModalOpen && (
         <DrlImportModal
           defaultSemesterKey={activeDrlSemester}
+          availableContextSemesters={allKnownContextSemesters}
+          existingActivities={drlActivities}
           onConfirm={handleConfirmDrlImport}
           onClose={() => setDrlImportModalOpen(false)}
         />

@@ -13,6 +13,10 @@ import {
   saveExams,
   type ExamRecord,
 } from './ouExamParser';
+import {
+  normalizeDrlComparisonText,
+  validateOuSemesterKey,
+} from './ouDrlParser';
 import { buildSessionBusinessKey } from './ouExcelParser';
 import { buildGradeBusinessKey, isGradeFinalized } from './ouTranscriptParser';
 import {
@@ -213,11 +217,12 @@ export function reconcileUserScopedRecords<
 }
 
 function buildDrlSyncBusinessKey(
-  d: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail'>,
+  d: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail' | 'occurrenceIndex'>,
 ): string {
   const rawSem = (d.semesterKey || '').trim();
-  const sem = /^\d{3}$/.test(rawSem) ? `20${rawSem}` : rawSem;
-  return `${sem}|${d.status}|${d.article}|${d.eventName.trim().toLowerCase()}|${(d.evidenceDetail || '').trim().toLowerCase()}`;
+  const check = validateOuSemesterKey(rawSem);
+  const sem = check.valid && check.normalized ? check.normalized : rawSem;
+  return `${sem}|${d.status}|${d.article}|${normalizeDrlComparisonText(d.eventName)}|${normalizeDrlComparisonText(d.evidenceDetail)}|${d.occurrenceIndex ?? 0}`;
 }
 
 function mergeSummaryNonRegressively(
@@ -2022,17 +2027,27 @@ export async function syncWithCloud(): Promise<SyncResult> {
         }),
       );
       const remoteDrlIds = new Set<string>(parsedRemoteDrl.map((d) => d.id));
+      const remoteDrlById = new Map<string, DrlActivity>(parsedRemoteDrl.map((d) => [d.id, d]));
+      const remoteDrlByBizKey = new Map<string, DrlActivity>();
       const remoteDrlIdByNaturalKey = new Map<string, string>();
       for (const rd of parsedRemoteDrl) {
+        const bk = buildDrlSyncBusinessKey(rd);
+        const cur = remoteDrlByBizKey.get(bk);
+        if (!cur || (cur.deletedAt && !rd.deletedAt) || rd.updatedAt >= cur.updatedAt) {
+          remoteDrlByBizKey.set(bk, rd);
+        }
         const natKey = `drl|${rd.semesterKey}|${rd.status}|${rd.article}|${rd.eventName}|${rd.evidenceDetail}`;
         if (!remoteDrlIdByNaturalKey.has(natKey) || !rd.deletedAt) {
           remoteDrlIdByNaturalKey.set(natKey, rd.id);
+        }
+        if (!remoteDrlIdByNaturalKey.has(bk) || !rd.deletedAt) {
+          remoteDrlIdByNaturalKey.set(bk, rd.id);
         }
       }
 
       const dirtyDrl = await db.drlActivities.filter((d) => Boolean(d.dirty)).toArray();
       if (!dPullErr && dirtyDrl.length > 0) {
-        const { itemsToPush: drlToPush, rekeyedOldIds: rekeyedDrlOldIds } =
+        const { itemsToPush: reconciledDrl, rekeyedOldIds: rekeyedDrlOldIds } =
           reconcileUserScopedRecords(
             dirtyDrl,
             remoteDrlIds,
@@ -2040,35 +2055,72 @@ export async function syncWithCloud(): Promise<SyncResult> {
             (d) => `drl|${d.semesterKey}|${d.status}|${d.article}|${d.eventName}|${d.evidenceDetail}`,
             { remoteIdByNaturalKey: remoteDrlIdByNaturalKey },
           );
-        const { error: dPushErr } = await supabase.from('drl_activities').upsert(
-          drlToPush.map((d) => ({
-            id: d.id,
-            user_id: user.id,
-            semester_key: d.semesterKey,
-            article: d.article,
-            event_name: d.eventName,
-            evidence_detail: d.evidenceDetail,
-            score: d.score,
-            max_score: d.maxScore,
-            status: d.status,
-            event_type: d.eventType,
-            format: d.format,
-            campus: d.campus,
-            register_deadline: d.registerDeadline ?? null,
-            source_url: d.sourceUrl ?? null,
-            updated_at: d.updatedAt,
-            deleted_at: d.deletedAt ?? null,
-          })),
-          { onConflict: 'id' },
-        );
-        if (!dPushErr) {
-          pushedDrl = drlToPush.length;
-          if (rekeyedDrlOldIds.length > 0) {
-            await db.drlActivities.bulkDelete(rekeyedDrlOldIds);
+
+        // Preserve existing remote ID by canonical business key & never revive a newer deleted remote row with an older local row
+        const drlToPush: DrlActivity[] = [];
+        const healedLocalDrl: DrlActivity[] = [];
+        const extraRekeyDeletes: string[] = [...rekeyedDrlOldIds];
+        for (const candidate of reconciledDrl) {
+          const bk = buildDrlSyncBusinessKey(candidate);
+          const remotePeer = remoteDrlById.get(candidate.id) ?? remoteDrlByBizKey.get(bk);
+          if (
+            remotePeer &&
+            remotePeer.deletedAt &&
+            !candidate.deletedAt &&
+            remotePeer.updatedAt > candidate.updatedAt
+          ) {
+            healedLocalDrl.push({ ...remotePeer, dirty: false });
+            if (candidate.id !== remotePeer.id) extraRekeyDeletes.push(candidate.id);
+            continue;
           }
-          await db.drlActivities.bulkPut(drlToPush.map((d) => ({ ...d, dirty: false })));
-        } else if (!extraTableWarning) {
-          extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
+          const targetId = remotePeer ? remotePeer.id : candidate.id;
+          if (targetId !== candidate.id) extraRekeyDeletes.push(candidate.id);
+          drlToPush.push({ ...candidate, id: targetId });
+        }
+
+        const safePushDrlIds = new Set(drlToPush.map((d) => d.id));
+        const healedDrlIds = new Set(healedLocalDrl.map((d) => d.id));
+        const finalDrlDeletes = Array.from(new Set(extraRekeyDeletes)).filter(
+          (id) => !safePushDrlIds.has(id) && !healedDrlIds.has(id),
+        );
+
+        if (drlToPush.length > 0) {
+          const { error: dPushErr } = await supabase.from('drl_activities').upsert(
+            drlToPush.map((d) => ({
+              id: d.id,
+              user_id: user.id,
+              semester_key: d.semesterKey,
+              article: d.article,
+              event_name: d.eventName,
+              evidence_detail: d.evidenceDetail,
+              score: d.score,
+              max_score: d.maxScore,
+              status: d.status,
+              event_type: d.eventType,
+              format: d.format,
+              campus: d.campus,
+              register_deadline: d.registerDeadline ?? null,
+              source_url: d.sourceUrl ?? null,
+              updated_at: d.updatedAt,
+              deleted_at: d.deletedAt ?? null,
+            })),
+            { onConflict: 'id' },
+          );
+          if (!dPushErr) {
+            pushedDrl = drlToPush.length;
+            if (finalDrlDeletes.length > 0) {
+              await db.drlActivities.bulkDelete(finalDrlDeletes);
+            }
+            await db.drlActivities.bulkPut([
+              ...drlToPush.map((d) => ({ ...d, dirty: false })),
+              ...healedLocalDrl,
+            ]);
+          } else if (!extraTableWarning) {
+            extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
+          }
+        } else if (healedLocalDrl.length > 0 || finalDrlDeletes.length > 0) {
+          if (finalDrlDeletes.length > 0) await db.drlActivities.bulkDelete(finalDrlDeletes);
+          if (healedLocalDrl.length > 0) await db.drlActivities.bulkPut(healedLocalDrl);
         }
       }
       if (!dPullErr && parsedRemoteDrl.length > 0) {
@@ -2090,8 +2142,23 @@ export async function syncWithCloud(): Promise<SyncResult> {
         for (const remote of parsedRemoteDrl) {
           const local =
             localDrlById.get(remote.id) ?? localDrlByBizKey.get(buildDrlSyncBusinessKey(remote));
-          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
-            merged.push(remote);
+          // Never let an older non-deleted remote record revive a locally soft-deleted item!
+          const remoteRevivesLocalDelete =
+            Boolean(local?.deletedAt) &&
+            !remote.deletedAt &&
+            !isRemoteNewerOrEqual(remote.updatedAt, local!.updatedAt);
+          if (
+            !remoteRevivesLocalDelete &&
+            (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt)))
+          ) {
+            merged.push({
+              ...remote,
+              rawEventName: local?.rawEventName ?? remote.rawEventName,
+              origin: local?.origin ?? remote.origin,
+              manualTitleEdited: local?.manualTitleEdited ?? remote.manualTitleEdited,
+              occurrenceIndex: local?.occurrenceIndex ?? remote.occurrenceIndex,
+              lastImportBatchId: local?.lastImportBatchId ?? remote.lastImportBatchId,
+            });
             if (local && local.id !== remote.id && !local.dirty) {
               obsoleteDrlIds.push(local.id);
             }
