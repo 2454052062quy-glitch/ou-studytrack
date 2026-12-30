@@ -490,11 +490,11 @@ function PlannerTimetableGrid({
   }, [blocks]);
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto">
+    <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll">
       <table className="w-full min-w-[900px] border-collapse table-fixed text-xs">
         <thead>
           <tr className="border-b border-slate-800 bg-slate-950/70">
-            <th className="w-14 py-2 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
+            <th className="w-14 py-2 px-1 text-center font-bold text-slate-400 border-r border-slate-800 whitespace-nowrap">
               Tiết
             </th>
             {[2, 3, 4, 5, 6, 7, 8].map((day) => {
@@ -531,8 +531,8 @@ function PlannerTimetableGrid({
                   period >= 12 ? 'bg-indigo-700' : 'bg-sky-600'
                 }`}
               >
-                <div className="text-[11px] font-bold">Tiết {period}</div>
-                <div className="text-[9.5px] font-mono opacity-80">
+                <div className="text-[11px] font-bold whitespace-nowrap">Tiết {period}</div>
+                <div className="text-[9.5px] font-mono opacity-80 whitespace-nowrap">
                   {periodLabels[period]}
                 </div>
               </td>
@@ -1794,35 +1794,89 @@ export function CoursePlannerPanel({
                   </p>
                 )}
 
-                {/* Requirements List: Mobile stacked cards (no broken mid-code wraps) + Desktop table */}
+                {/* Unified 5-column Selected Courses Table (mobile + desktop, crisp columns & zero awkward wraps) */}
                 {requirements.length > 0 && (
-                  <>
-                    <div className="md:hidden space-y-2">
-                      {requirements.map((req) => {
-                        const cObj = catalogByCourse.find(
-                          (c) => c.courseCode === req.courseCode,
-                        );
-                        const pinned = req.pinnedGroupId
-                          ? groupMap.get(req.pinnedGroupId)
-                          : null;
-                        const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
-                        const advisory = gradeAdvisoryMap.get(
-                          req.courseCode.toUpperCase(),
-                        );
+                  <div className="overflow-x-auto ou-table-scroll rounded-xl border border-slate-800">
+                    <table className="w-full min-w-[520px] md:min-w-full text-left text-xs tabular-nums">
+                      <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                        <tr>
+                          <th className="py-2.5 px-3 font-semibold min-w-[190px] whitespace-nowrap">
+                            Tên môn
+                          </th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
+                            Ghim nhóm
+                          </th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">
+                            Giảng viên
+                          </th>
+                          <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">
+                            TC
+                          </th>
+                          <th className="py-2.5 px-2.5 text-right font-semibold whitespace-nowrap">
+                            Xóa
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/40">
+                        {requirements.map((req) => {
+                          const cObj = catalogByCourse.find(
+                            (c) => c.courseCode === req.courseCode,
+                          );
+                          const pinned = req.pinnedGroupId
+                            ? groupMap.get(req.pinnedGroupId)
+                            : null;
+                          const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
+                          const advisory = gradeAdvisoryMap.get(
+                            req.courseCode.toUpperCase(),
+                          );
 
-                        return (
-                          <div
-                            key={req.courseCode}
-                            className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="font-semibold text-[13px] text-slate-100 leading-snug min-w-0">
-                                {cObj?.courseName ?? req.courseCode}
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-mono text-[11px] font-bold whitespace-nowrap">
-                                  {cObj?.credits ?? 3} TC
-                                </span>
+                          return (
+                            <tr key={req.courseCode} className="hover:bg-slate-800/30">
+                              <td className="py-2.5 px-3 min-w-[190px]">
+                                <div className="font-semibold text-slate-100 leading-snug">
+                                  {cObj?.courseName ?? req.courseCode}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
+                                  <span className="whitespace-nowrap">{req.courseCode}</span>
+                                  {cObj?.hasSplitLtTh ? (
+                                    <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold whitespace-nowrap">
+                                      Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
+                                    </span>
+                                  ) : (
+                                    <span className="whitespace-nowrap">
+                                      • {cObj?.groups.length ?? 0} nhóm mở
+                                    </span>
+                                  )}
+                                  {advisory && advisory.badgeLabel && (
+                                    <span
+                                      className={`font-sans px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap ${
+                                        advisory.status === 'failed_not_passed'
+                                          ? 'bg-rose-500/15 text-rose-300'
+                                          : 'bg-amber-500/15 text-amber-300'
+                                      }`}
+                                    >
+                                      {advisory.badgeLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                {pinned ? (
+                                  <span className="inline-flex items-center gap-1 font-mono">
+                                    {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
+                                    <span>{pinned.groupCode}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">Bất kỳ</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                {req.preferredLecturer || 'Bất kỳ'}
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
+                                {cObj?.credits ?? 3}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveRequirement(req.courseCode)}
@@ -1831,146 +1885,13 @@ export function CoursePlannerPanel({
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span className="font-mono font-semibold text-slate-300 whitespace-nowrap">
-                                {req.courseCode}
-                              </span>
-                              {cObj?.hasSplitLtTh ? (
-                                <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10.5px] font-semibold whitespace-nowrap">
-                                  Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
-                                </span>
-                              ) : (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 text-[10.5px] whitespace-nowrap">
-                                  {cObj?.groups.length ?? 0} nhóm mở
-                                </span>
-                              )}
-                              {advisory && advisory.badgeLabel && (
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10.5px] whitespace-nowrap ${
-                                    advisory.status === 'failed_not_passed'
-                                      ? 'bg-rose-500/15 text-rose-300'
-                                      : 'bg-amber-500/15 text-amber-300'
-                                  }`}
-                                >
-                                  {advisory.badgeLabel}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-slate-800/70 text-[11px] text-slate-400">
-                              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                                <span>Nhóm:</span>
-                                {pinned ? (
-                                  <span className="inline-flex items-center gap-1 font-mono font-semibold text-sky-300">
-                                    {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
-                                    <span>{pinned.groupCode}</span>
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-300">Bất kỳ</span>
-                                )}
-                              </span>
-                              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                                <span>GV:</span>
-                                <span className="text-slate-200">
-                                  {req.preferredLecturer || 'Bất kỳ'}
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                          <tr>
-                            <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Tên môn</th>
-                            <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Ghim nhóm</th>
-                            <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Giảng viên</th>
-                            <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">TC</th>
-                            <th className="py-2.5 px-2 text-right font-semibold whitespace-nowrap">Xóa</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/70 bg-slate-950/40">
-                          {requirements.map((req) => {
-                            const cObj = catalogByCourse.find(
-                              (c) => c.courseCode === req.courseCode,
-                            );
-                            const pinned = req.pinnedGroupId
-                              ? groupMap.get(req.pinnedGroupId)
-                              : null;
-                            const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
-                            const advisory = gradeAdvisoryMap.get(
-                              req.courseCode.toUpperCase(),
-                            );
-
-                            return (
-                              <tr key={req.courseCode}>
-                                <td className="py-2.5 px-3">
-                                  <div className="font-semibold text-slate-100">
-                                    {cObj?.courseName ?? req.courseCode}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-slate-400">
-                                    <span className="whitespace-nowrap">{req.courseCode}</span>
-                                    {cObj?.hasSplitLtTh ? (
-                                      <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold whitespace-nowrap">
-                                        Ghép LT + TH ({cObj.validUnitCount} tổ hợp)
-                                      </span>
-                                    ) : (
-                                      <span className="whitespace-nowrap">
-                                        • {cObj?.groups.length ?? 0} nhóm mở
-                                      </span>
-                                    )}
-                                    {advisory && advisory.badgeLabel && (
-                                      <span
-                                        className={`font-sans px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap ${
-                                          advisory.status === 'failed_not_passed'
-                                            ? 'bg-rose-500/15 text-rose-300'
-                                            : 'bg-amber-500/15 text-amber-300'
-                                        }`}
-                                      >
-                                        {advisory.badgeLabel}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-2.5 px-2.5 font-mono text-slate-300 whitespace-nowrap">
-                                  {pinned ? (
-                                    <span className="inline-flex items-center gap-1">
-                                      {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
-                                      <span>{pinned.groupCode}</span>
-                                    </span>
-                                  ) : (
-                                    'Bất kỳ'
-                                  )}
-                                </td>
-                                <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
-                                  {req.preferredLecturer || 'Bất kỳ'}
-                                </td>
-                                <td className="py-2.5 px-2 text-center font-mono font-semibold text-sky-300 whitespace-nowrap">
-                                  {cObj?.credits ?? 3}
-                                </td>
-                                <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveRequirement(req.courseCode)}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                                    aria-label="Xóa môn"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
 
                 {/* Filter & Optimization Bar + Run Solver CTA */}
@@ -2580,130 +2501,17 @@ export function CoursePlannerPanel({
                 </select>
               </div>
 
-              {/* DK13: Responsive stacked cards on mobile (< md) so LT/TH & conflicts appear immediately next to checkbox without horizontal scroll! */}
-              <div className="md:hidden max-h-[28rem] overflow-y-auto no-scrollbar space-y-2 pr-0.5">
-                {manualGroups.slice(0, 120).map((g) => {
-                  const {
-                    isPicked,
-                    info,
-                    role,
-                    directConflicts,
-                    companionConflict,
-                  } = evaluateManualRowStatus(g);
-                  const firstDirect = directConflicts[0] ?? null;
-
-                  return (
-                    <div
-                      key={g.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleToggleManualGroup(g)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleToggleManualGroup(g);
-                        }
-                      }}
-                      className={`p-3 rounded-xl border transition cursor-pointer space-y-1.5 ${
-                        isPicked && firstDirect
-                          ? 'bg-rose-500/15 border-rose-500/60'
-                          : isPicked
-                            ? 'bg-sky-500/12 border-sky-500/45'
-                            : firstDirect || companionConflict
-                              ? 'bg-rose-500/[0.07] border-rose-500/35'
-                              : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      {/* Top line: Checkbox + LT/TH badge + Group code + Immediate Conflict/Status badge */}
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={isPicked}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={() => handleToggleManualGroup(g)}
-                          aria-label={`Chọn ${g.courseCode} ${g.groupCode}`}
-                          className="mt-0.5 rounded accent-sky-600 cursor-pointer shrink-0"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <RoleBadge role={role} />
-                            <span className="font-mono text-xs font-bold text-sky-300">
-                              {g.courseCode} • {g.groupCode}
-                            </span>
-                            <span className="font-mono text-[10.5px] text-slate-400">
-                              ({g.credits} TC)
-                            </span>
-                          </div>
-
-                          {/* Status / Conflict badge IMMEDIATELY visible beside checkbox */}
-                          <div className="flex flex-wrap items-center gap-1">
-                            {isPicked && firstDirect ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-200 text-[10.5px] font-bold">
-                                Đã chọn • Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
-                              </span>
-                            ) : isPicked ? (
-                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[10.5px] font-bold">
-                                Đã chọn
-                              </span>
-                            ) : firstDirect ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 text-[10.5px] font-semibold">
-                                Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
-                              </span>
-                            ) : companionConflict ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[10.5px] font-semibold">
-                                LT đi kèm ({companionConflict.companionGroup.groupCode}) trùng {companionConflict.detail.groupB.courseCode} ({formatYmdShort(companionConflict.detail.firstDate)} • {companionConflict.detail.totalConflictCount}b)
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
-                                Hợp lệ
-                              </span>
-                            )}
-                            {role === 'th' && info?.parentGroupCode && (
-                              <span className="text-[10px] text-violet-300/90">
-                                Đi kèm LT {info.parentGroupCode}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pl-6 space-y-1">
-                        <div className="text-xs font-semibold text-slate-100 leading-snug">
-                          {g.courseName}
-                        </div>
-                        {g.lecturers.length > 0 && (
-                          <div className="text-[11px] text-slate-400">
-                            GV: {g.lecturers.join(', ')}
-                          </div>
-                        )}
-                        <div className="space-y-0.5 pt-0.5">
-                          {g.patterns.map((p, idx) => (
-                            <div
-                              key={idx}
-                              className="text-[11px] font-mono text-slate-300 leading-snug"
-                            >
-                              {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
-                              {p.startPeriod + p.periodCount - 1} • {p.room} ({p.dateRangeRaw})
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Desktop table (md+) */}
-              <div className="hidden md:block max-h-96 overflow-y-auto overflow-x-auto rounded-xl border border-slate-800">
-                <table className="w-full text-left text-xs">
+              {/* Unified 6-column Manual Class Groups Table (mobile + desktop, aligned columns & checkboxes like PC) */}
+              <div className="max-h-[28rem] overflow-auto ou-table-scroll rounded-xl border border-slate-800">
+                <table className="w-full min-w-[740px] text-left text-xs tabular-nums">
                   <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10">
                     <tr>
-                      <th className="py-2 px-2.5 w-10 text-center">Chọn</th>
-                      <th className="py-2 px-2.5">Môn &amp; Nhóm</th>
-                      <th className="py-2 px-2.5">Trạng thái</th>
-                      <th className="py-2 px-2 text-center">TC</th>
-                      <th className="py-2 px-2.5">Giảng viên</th>
-                      <th className="py-2 px-2.5">Lịch học • Phòng • Đợt</th>
+                      <th className="py-2.5 px-2.5 w-11 text-center whitespace-nowrap">Chọn</th>
+                      <th className="py-2.5 px-2.5 min-w-[205px] whitespace-nowrap">Môn &amp; Nhóm</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Trạng thái</th>
+                      <th className="py-2.5 px-2 text-center whitespace-nowrap">TC</th>
+                      <th className="py-2.5 px-2.5 whitespace-nowrap">Giảng viên</th>
+                      <th className="py-2.5 px-2.5 min-w-[220px] whitespace-nowrap">Lịch học • Phòng • Đợt</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
@@ -2731,7 +2539,7 @@ export function CoursePlannerPanel({
                                   : 'hover:bg-slate-800/40'
                           }`}
                         >
-                          <td className="py-2.5 px-2.5 text-center">
+                          <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                             <input
                               type="checkbox"
                               checked={isPicked}
@@ -2741,21 +2549,24 @@ export function CoursePlannerPanel({
                               className="rounded accent-sky-600 cursor-pointer"
                             />
                           </td>
-                          <td className="py-2.5 px-2.5">
-                            <div className="font-semibold text-slate-100">
+                          <td className="py-2.5 px-2.5 min-w-[205px]">
+                            <div className="font-semibold text-slate-100 leading-snug">
                               {g.courseName}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-400 mt-0.5">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono text-slate-400 mt-0.5">
                               <RoleBadge role={role} />
-                              <span>{g.courseCode}</span>
-                              <span>•</span>
-                              <strong className="text-sky-300">{g.groupCode}</strong>
+                              <span className="whitespace-nowrap">{g.courseCode}</span>
+                              <strong className="text-sky-300 whitespace-nowrap">{g.groupCode}</strong>
                               {role === 'th' && info?.parentGroupCode && (
-                                <span className="font-sans text-[10px] text-violet-300">
+                                <span className="font-sans text-[10px] text-violet-300 whitespace-nowrap">
                                   (của LT {info.parentGroupCode})
                                 </span>
                               )}
-                              {g.className ? <span>• {g.className}</span> : null}
+                              {g.className ? (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300 text-[10px] whitespace-nowrap">
+                                  {g.className}
+                                </span>
+                              ) : null}
                             </div>
                           </td>
                           <td className="py-2.5 px-2.5 whitespace-nowrap">
@@ -2781,17 +2592,17 @@ export function CoursePlannerPanel({
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-2 text-center font-mono text-slate-300">
+                          <td className="py-2.5 px-2 text-center font-mono text-slate-300 whitespace-nowrap">
                             {g.credits}
                           </td>
-                          <td className="py-2.5 px-2.5 text-slate-300">
+                          <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
                             {g.lecturers.join(', ') || '—'}
                           </td>
                           <td className="py-2.5 px-2.5 space-y-0.5">
                             {g.patterns.map((p, idx) => (
                               <div
                                 key={idx}
-                                className="text-[11px] font-mono text-slate-300"
+                                className="text-[11px] font-mono text-slate-300 whitespace-nowrap"
                               >
                                 {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
                                 {p.startPeriod + p.periodCount - 1} • {p.room} (
@@ -3032,141 +2843,84 @@ export function CoursePlannerPanel({
                 timetablePalette={timetablePalette}
               />
 
-              {/* Registration Cheat-Sheet: Mobile stacked cards (no 7-column squeezing!) + Desktop table */}
+              {/* Unified 7-column Registration Cheat-Sheet Table (mobile + desktop, aligned columns & delete action like PC) */}
               {(() => {
                 const ordered = [...activePlanGroups].sort(
                   (a, b) =>
                     a.courseCode.localeCompare(b.courseCode) ||
                     a.groupCode.localeCompare(b.groupCode),
                 );
-                const seenMobileCredits = new Set<string>();
                 const seenDesktopCredits = new Set<string>();
 
                 return (
-                  <>
-                    <div className="md:hidden space-y-2">
-                      {ordered.map((g) => {
-                        const role = structureMap.get(g.id)?.role ?? 'single';
-                        const showCredits = !seenMobileCredits.has(g.courseCode);
-                        seenMobileCredits.add(g.courseCode);
-                        return (
-                          <div
-                            key={g.id}
-                            className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                <RoleBadge role={role} />
-                                <span className="font-mono text-xs font-bold text-sky-300 whitespace-nowrap">
-                                  {g.courseCode}
+                  <div className="overflow-x-auto ou-table-scroll rounded-xl border border-slate-800">
+                    <table className="w-full min-w-[650px] md:min-w-full text-left text-xs tabular-nums border-collapse">
+                      <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
+                        <tr>
+                          <th className="py-2.5 px-3 whitespace-nowrap max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-slate-950 max-md:border-r max-md:border-slate-800/70">
+                            Mã MH
+                          </th>
+                          <th className="py-2.5 px-3 min-w-[180px] whitespace-nowrap">Tên môn học</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Nhóm tổ ĐKMH</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">TC</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Giảng viên</th>
+                          <th className="py-2.5 px-2.5 whitespace-nowrap">Cơ sở</th>
+                          <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Xóa</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
+                        {ordered.map((g) => {
+                          const role = structureMap.get(g.id)?.role ?? 'single';
+                          const showCredits = !seenDesktopCredits.has(g.courseCode);
+                          seenDesktopCredits.add(g.courseCode);
+                          return (
+                            <tr key={g.id} className="hover:bg-slate-800/30">
+                              <td className="py-2.5 px-3 font-mono font-bold text-sky-300 whitespace-nowrap max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-slate-900 max-md:border-r max-md:border-slate-800/60">
+                                {g.courseCode}
+                              </td>
+                              <td className="py-2.5 px-3 font-medium text-slate-100 min-w-[180px]">
+                                <div className="leading-snug">{g.courseName}</div>
+                                {g.className && (
+                                  <div className="text-[10.5px] font-mono text-slate-400 mt-0.5 whitespace-nowrap">
+                                    Lớp: {g.className}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-emerald-300 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <RoleBadge role={role} />
+                                  <span>{g.groupCode}</span>
                                 </span>
-                                <span className="text-slate-600">•</span>
-                                <span className="font-mono text-xs font-bold text-emerald-300 whitespace-nowrap">
-                                  {g.groupCode}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 font-mono text-[10.5px] text-slate-300 whitespace-nowrap">
-                                  {showCredits ? `${g.credits} TC` : 'chung môn'}
-                                </span>
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-mono text-slate-300 whitespace-nowrap">
+                                {showCredits ? (
+                                  g.credits
+                                ) : (
+                                  <span className="text-[10px] text-slate-500">chung môn</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                {g.lecturers.join(', ') || '—'}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-[11px] text-slate-400 whitespace-nowrap">
+                                {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() => handleToggleManualGroup(g)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                                   aria-label="Xóa khỏi phương án"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </div>
-                            </div>
-                            <div className="text-xs font-semibold text-slate-100 leading-snug">
-                              {g.courseName}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
-                              {g.className && (
-                                <span className="whitespace-nowrap">
-                                  Lớp: <strong className="font-mono font-semibold text-slate-200">{g.className}</strong>
-                                </span>
-                              )}
-                              <span className="whitespace-nowrap">
-                                GV: <strong className="font-normal text-slate-300">{g.lecturers.join(', ') || '—'}</strong>
-                              </span>
-                              <span>
-                                {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-800">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                          <tr>
-                            <th className="py-2 px-3 whitespace-nowrap">Mã MH</th>
-                            <th className="py-2 px-3 whitespace-nowrap">Tên môn học</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Nhóm tổ ĐKMH</th>
-                            <th className="py-2 px-2 text-center whitespace-nowrap">TC</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Giảng viên</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">Cơ sở</th>
-                            <th className="py-2 px-2 text-right whitespace-nowrap">Xóa</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/70 bg-slate-950/30">
-                          {ordered.map((g) => {
-                            const role = structureMap.get(g.id)?.role ?? 'single';
-                            const showCredits = !seenDesktopCredits.has(g.courseCode);
-                            seenDesktopCredits.add(g.courseCode);
-                            return (
-                              <tr key={g.id}>
-                                <td className="py-2 px-3 font-mono font-bold text-sky-300 whitespace-nowrap">
-                                  {g.courseCode}
-                                </td>
-                                <td className="py-2 px-3 font-medium text-slate-100">
-                                  <div>{g.courseName}</div>
-                                  {g.className && (
-                                    <div className="text-[10.5px] font-mono text-slate-400 mt-0.5">
-                                      Lớp: {g.className}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-2 px-2.5 font-mono font-bold text-emerald-300 whitespace-nowrap">
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <RoleBadge role={role} />
-                                    <span>{g.groupCode}</span>
-                                  </span>
-                                </td>
-                                <td className="py-2 px-2 text-center font-mono text-slate-300 whitespace-nowrap">
-                                  {showCredits ? (
-                                    g.credits
-                                  ) : (
-                                    <span className="text-[10px] text-slate-500">chung môn</span>
-                                  )}
-                                </td>
-                                <td className="py-2 px-2.5 text-slate-300 whitespace-nowrap">
-                                  {g.lecturers.join(', ') || '—'}
-                                </td>
-                                <td className="py-2 px-2.5 text-[11px] text-slate-400">
-                                  {g.campuses.map((c) => OU_CAMPUS_LABELS[c]).join(', ')}
-                                </td>
-                                <td className="py-2 px-2 text-right whitespace-nowrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleManualGroup(g)}
-                                    className="p-1 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
-                                    aria-label="Xóa khỏi phương án"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 );
               })()}
             </>

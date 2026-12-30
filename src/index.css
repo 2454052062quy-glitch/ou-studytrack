@@ -655,6 +655,24 @@ input[type="range"].progress-slider {
   height: 0;
 }
 
+/* Smooth touch-friendly horizontal table scrolling on mobile & desktop */
+.ou-table-scroll {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+}
+.ou-table-scroll::-webkit-scrollbar {
+  height: 5px;
+  width: 5px;
+}
+.ou-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ou-table-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+
 /* On touch screens, keep native clean feel without forcing thick WebKit scrollbar bars */
 @media (hover: none) and (pointer: coarse) {
   ::-webkit-scrollbar {

@@ -1205,7 +1205,7 @@ export function SchedulePage({
           })()}
 
           {/* OU Timetable Grid Table */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto shadow-sm">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll shadow-sm">
             <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
