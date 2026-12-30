@@ -174,6 +174,6 @@ describe('eveningReport (Daily Evening Briefing Builder)', () => {
     expect(report.pushTitle).not.toContain('chill');
     expect(report.pushBody).toContain('🎓 Lịch thi ngày mai (27/12): 15:20 Hệ thống thông tin quản lý (NB.C203)');
     expect(report.pushBody).not.toContain('Chủ Nhật thật bình yên');
-    expect(report.pushBody).toContain('chúc bạn mai thi thật tốt');
+    expect(report.pushBody).toContain('Chúc bạn mai thi thật tốt');
   });
 });

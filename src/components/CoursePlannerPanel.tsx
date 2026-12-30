@@ -1151,7 +1151,7 @@ export function CoursePlannerPanel({
       tone: 'warn',
       text: clearPlansToo
         ? 'Đã xóa kho môn học và đặt lại danh sách Phương án dự kiến (có thể bấm Hoàn tác ngay bên dưới).'
-        : `Đã xóa kho môn học — vẫn giữ nguyên ${keptPlanCount} Phương án đã lưu và không ảnh hưởng TKB chính.`,
+        : `Đã xóa kho môn học, vẫn giữ nguyên ${keptPlanCount} Phương án đã lưu và không ảnh hưởng TKB chính.`,
     });
     setShowClearConfirm(false);
     setClearPlansToo(false);
@@ -1357,7 +1357,7 @@ export function CoursePlannerPanel({
     const headerLines: string[] = [];
     if (asDraftWithWarnings) {
       headerLines.push(
-        `⚠️ [BẢN NHÁP CHƯA HỢP LỆ — KHÔNG DÙNG ĐĂNG KÝ CHÍNH THỨC TRÊN CỔNG OU]`,
+        `⚠️ [BẢN NHÁP CHƯA HỢP LỆ • KHÔNG DÙNG ĐĂNG KÝ CHÍNH THỨC TRÊN CỔNG OU]`,
       );
       for (const c of activePlanReport.conflicts) {
         headerLines.push(`- XUNG ĐỘT: ${c.description}`);
@@ -1384,7 +1384,7 @@ export function CoursePlannerPanel({
         const showCredits = !seenCreditCourse.has(g.courseCode);
         seenCreditCourse.add(g.courseCode);
         const creditText = showCredits ? `${g.credits} TC` : 'gồm TC chung môn';
-        return `${idx + 1}. ${g.courseCode} | ${roleTag}Nhóm ${g.groupCode} | ${g.courseName} (${creditText}) — GV: ${g.lecturers.join(', ') || '—'}`;
+        return `${idx + 1}. ${g.courseCode} | ${roleTag}Nhóm ${g.groupCode} | ${g.courseName} (${creditText}) | GV: ${g.lecturers.join(', ') || '—'}`;
       }),
     ];
 
@@ -1712,7 +1712,7 @@ export function CoursePlannerPanel({
                           : `${c.groups.length} nhóm`;
                         return (
                           <option key={c.courseCode} value={c.courseCode}>
-                            {c.courseCode} — {c.courseName} ({c.credits} TC, {unitSummary})
+                            {c.courseCode} • {c.courseName} ({c.credits} TC, {unitSummary})
                             {badgeText}
                           </option>
                         );
@@ -1790,7 +1790,7 @@ export function CoursePlannerPanel({
                 {gradeAdvisoryMap.size > 0 && (
                   <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
                     <Info className="w-3.5 h-3.5 shrink-0" />
-                    Nhãn học lại / cải thiện chỉ mang tính tham khảo theo bảng điểm đã nạp — vui lòng đối chiếu điều kiện đăng ký trên cổng OU.
+                    Nhãn học lại / cải thiện chỉ mang tính tham khảo theo bảng điểm đã nạp, vui lòng đối chiếu điều kiện đăng ký trên cổng OU.
                   </p>
                 )}
 
@@ -2123,7 +2123,7 @@ export function CoursePlannerPanel({
                     {hiddenEveningBusyCount > 0 && (
                       <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 px-3 py-1.5 rounded-lg flex items-center justify-between gap-2">
                         <span>
-                          Đang khóa {hiddenEveningBusyCount} ô tiết tối (Tiết 12–16) — vẫn có hiệu lực khi tìm lịch.
+                          Đang khóa {hiddenEveningBusyCount} ô tiết tối (Tiết 12–16), vẫn có hiệu lực khi tìm lịch.
                         </span>
                         <button
                           type="button"
@@ -2481,7 +2481,7 @@ export function CoursePlannerPanel({
                   <option value="">-- Tất cả môn ({catalogByCourse.length}) --</option>
                   {catalogByCourse.map((c) => (
                     <option key={c.courseCode} value={c.courseCode}>
-                      {c.courseCode} — {c.courseName} ({c.groups.length} nhóm)
+                      {c.courseCode} • {c.courseName} ({c.groups.length} nhóm)
                     </option>
                   ))}
                 </select>
@@ -2618,7 +2618,7 @@ export function CoursePlannerPanel({
               </div>
               {manualGroups.length > 120 && (
                 <p className="text-[11px] text-slate-500">
-                  Đang hiển thị 120/{manualGroups.length} nhóm đầu tiên — hãy chọn môn hoặc nhập từ khóa để lọc nhanh hơn.
+                  Đang hiển thị 120/{manualGroups.length} nhóm đầu tiên, hãy chọn môn hoặc nhập từ khóa để lọc nhanh hơn.
                 </p>
               )}
             </div>
@@ -2737,7 +2737,7 @@ export function CoursePlannerPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-white">
-              <span>Lịch dự kiến — {activePlan.name}</span>
+              <span>Lịch dự kiến: {activePlan.name}</span>
               <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-xs font-mono">
                 {activePlanReport.totalCredits} TC • {activePlanReport.courseCount} môn •{' '}
                 {activePlanReport.groupCount} nhóm ĐKMH • {activePlanReport.totalSessions} buổi •{' '}
@@ -2768,7 +2768,7 @@ export function CoursePlannerPanel({
             <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/35 space-y-2 text-xs">
               <div className="font-bold text-rose-200 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-rose-300" />
-                Phương án này đang ở trạng thái Bản nháp — CHƯA sẵn sàng đăng ký trên cổng OU:
+                Phương án này đang ở trạng thái Bản nháp (CHƯA sẵn sàng đăng ký trên cổng OU):
               </div>
               {activePlanReport.conflicts.length > 0 && (
                 <ul className="list-disc pl-5 space-y-1 text-rose-200/95">
@@ -2977,7 +2977,7 @@ export function CoursePlannerPanel({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono font-bold text-sky-300">
-                          {ch.courseCode} • {ch.groupCode} — {ch.courseName}
+                          {ch.courseCode} • {ch.groupCode}: {ch.courseName}
                         </span>
                       </div>
                       <p className="text-amber-200 text-[11px]">{ch.summary}</p>
@@ -3081,7 +3081,7 @@ export function CoursePlannerPanel({
                 className="mt-0.5 rounded accent-rose-600"
               />
               <span>
-                Xóa kèm toàn bộ Phương án dự kiến đã lưu ({plans.length} PA) — mặc định tắt để bảo toàn lịch dự kiến.
+                Xóa kèm toàn bộ Phương án dự kiến đã lưu ({plans.length} PA), mặc định tắt để bảo toàn lịch dự kiến.
               </span>
             </label>
 

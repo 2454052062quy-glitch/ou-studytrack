@@ -70,7 +70,7 @@ export function CourseLinkModal({
             <div className="text-xs font-mono font-semibold text-cyan-400">{courseCode}</div>
             <div className="text-sm font-semibold text-white mt-0.5">{courseName}</div>
             <p className="text-[11px] text-slate-400 mt-1">
-              Lưu 1 lần — mọi buổi học Online của môn này trên <strong>Lịch học</strong> và <strong>Hôm nay</strong> sẽ tự gắn nút vào lớp trực tiếp.
+              Lưu 1 lần, mọi buổi học Online của môn này trên <strong>Lịch học</strong> và <strong>Hôm nay</strong> sẽ tự gắn nút vào lớp trực tiếp.
             </p>
           </div>
 

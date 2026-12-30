@@ -331,7 +331,7 @@ export function evaluateLmsLinkHealth(params: {
       daysLeft,
       urlSemesterShort,
       activeSemesterShort,
-      badge: 'Quét LMS lỗi — cần kiểm tra lại link',
+      badge: 'Quét LMS lỗi, cần kiểm tra lại link',
       title: 'Không đọc được lịch từ link LMS này',
       detail:
         matchingVerify.message ||
@@ -349,7 +349,7 @@ export function evaluateLmsLinkHealth(params: {
       daysLeft,
       urlSemesterShort,
       activeSemesterShort,
-      badge: `Đã quá ${maxDays} ngày — cần cập nhật`,
+      badge: `Đã quá ${maxDays} ngày, cần cập nhật`,
       title: 'Link lịch LMS OU có thể đã hết hạn!',
       detail: `Link LMS này đã dùng ${daysUsed} ngày (vượt mốc ${maxDays} ngày). Vui lòng vào LMS OU → Lịch → Xuất lịch lấy link mới và dán lại trong Cài đặt để không bỏ sót deadline!`,
     };
@@ -402,7 +402,7 @@ export function evaluateLmsLinkHealth(params: {
       urlSemesterShort,
       activeSemesterShort,
       badge: 'Đã lưu link • Chưa xác minh lịch',
-      title: 'Link đã lưu — cần quét thử để xác minh',
+      title: 'Link đã lưu, cần quét thử để xác minh',
       detail:
         'Bấm "Quét LMS OU" để xác minh server đọc được nội dung lịch (.ics) thực tế trước khi coi là đang hoạt động.',
     };
@@ -426,6 +426,6 @@ export function evaluateLmsLinkHealth(params: {
     detail:
       daysLeft !== null
         ? `Còn khoảng ${daysLeft} ngày trước chu kỳ làm mới ${maxDays} ngày.`
-        : 'Link LMS hợp lệ — hệ thống sẽ nhắc bạn làm mới trước khi hết hạn.',
+        : 'Link LMS hợp lệ. Hệ thống sẽ nhắc bạn làm mới trước khi hết hạn.',
   };
 }

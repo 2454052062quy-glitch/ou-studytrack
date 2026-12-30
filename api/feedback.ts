@@ -313,7 +313,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         authExpired: auth.reason === 'invalid_token',
         isAdmin: false,
         items: [],
-        error: `Phiên đăng nhập đã hết hạn${auth.detail ? ` (${auth.detail})` : ''} — đang tự làm mới.`,
+        error: `Phiên đăng nhập đã hết hạn${auth.detail ? ` (${auth.detail})` : ''}, đang tự làm mới.`,
       });
     }
 

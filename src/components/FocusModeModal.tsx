@@ -250,7 +250,7 @@ export function FocusModeModal({
     }
     const onPopState = () => {
       pushGuard();
-      flashLockHint('Đang bật Khóa tập trung — nhấn giữ nút "Giữ 3s để thoát" đủ 3 giây để mở khóa!');
+      flashLockHint('Đang bật Khóa tập trung: Nhấn giữ nút "Giữ 3s để thoát" đủ 3 giây để mở khóa!');
     };
     window.addEventListener('popstate', onPopState);
     return () => {
@@ -694,7 +694,7 @@ export function FocusModeModal({
           {distractions > 0 && (
             <div className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300 leading-snug text-balance">
               <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span>Đã rời màn hình {distractions} lần — cố giữ tập trung nhé!</span>
+              <span>Đã rời màn hình {distractions} lần, cố giữ tập trung nhé!</span>
             </div>
           )}
 

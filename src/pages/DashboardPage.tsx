@@ -368,12 +368,32 @@ export function DashboardPage({
   const tomorrowOtherDeadlines = eveningReport.tomorrowDeadlines.filter(
     (d) => classifyTaskHighlight(d).kind !== 'final_exam',
   );
+  const tomorrowDateKey = toLocalDateKey(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+  );
+  const tomorrowExamMatch =
+    exams
+      .filter((ex) => ex.examDate === tomorrowDateKey)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime))[0] ?? null;
+  const tomorrowExamForMood = tomorrowExamMatch
+    ? { courseName: tomorrowExamMatch.courseName, startTime: tomorrowExamMatch.startTime }
+    : tomorrowExams[0]
+      ? {
+          courseName:
+            stripTaskEventPrefix(tomorrowExams[0].title)
+              .replace(/^thi\s+/i, '')
+              .trim() || tomorrowExams[0].title,
+          startTime: formatTimeHHMM(tomorrowExams[0].dueAt),
+        }
+      : null;
+
   const todayState = analyzeTodaySchedule(
     todaySessions,
     now,
     urgentTasks.length,
     sessions.some((s) => !s.deletedAt),
     todayExamState,
+    { tomorrowExam: tomorrowExamForMood },
   );
   const showTodayClassesSection =
     !hasAnySessions || todaySessions.length > 0 || todayState.moodCard !== null;
@@ -763,7 +783,7 @@ export function DashboardPage({
 
           <p className="text-xs text-slate-300 leading-relaxed">
             {todayUpcomingExams.some((ex) => ex.isOngoing)
-              ? 'Bình tĩnh đọc kỹ đề và phân bổ thời gian hợp lý — chúc bạn làm bài thật tốt nhé!'
+              ? 'Bình tĩnh đọc kỹ đề và phân bổ thời gian hợp lý, chúc bạn làm bài thật tốt nhé!'
               : 'Nhớ mang thẻ SV/CCCD, bút và đến trước giờ thi 15 phút cho thoải mái tinh thần nhé!'}
           </p>
         </section>
@@ -1002,7 +1022,7 @@ export function DashboardPage({
               {taskFilter === 'personal'
                 ? 'Chưa có việc cá nhân nào đang chờ.'
                 : upcomingExams.length > 0
-                  ? 'Không có bài tập hay thuyết trình gấp — lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược bên dưới.'
+                  ? 'Không có bài tập hay thuyết trình gấp. Lịch thi cuối kỳ đã được gom gọn ở thẻ Đếm ngược bên dưới.'
                   : activeTasks.length === 0
                     ? 'Chưa có công việc hay deadline nào. Bạn có thể bấm Thêm việc mới hoặc gắn link LMS OU trong Cài đặt để bài tập tự đồng bộ về đây.'
                     : 'Không có deadline nào đang chờ! Khi đồng bộ LMS OU, các bài tập mới sẽ tự hiện ở đây.'}
@@ -1203,7 +1223,7 @@ export function DashboardPage({
             {tomorrowOtherDeadlines.length > 0
               ? ` • ${tomorrowOtherDeadlines.length} hạn nộp`
               : ''}
-            {' — bấm tiêu đề để mở rộng.'}
+            {' • Bấm tiêu đề để mở rộng.'}
           </p>
         ) : (
           <>
@@ -1251,7 +1271,7 @@ export function DashboardPage({
               ) : (
                 <p className="text-xs text-slate-400">
                   {tomorrowExams.length > 0
-                    ? `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) không có tiết học thường — tập trung chuẩn bị cho lịch thi bên dưới nhé.`
+                    ? `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) không có tiết học thường, tập trung chuẩn bị cho lịch thi bên dưới nhé.`
                     : `Ngày mai (${eveningReport.tomorrowWeekdayLabel} ${eveningReport.tomorrowShortDate}) trống lịch học.`}
                 </p>
               )

@@ -327,12 +327,12 @@ export function computeAttendanceStatus(
   let summaryText = `An toàn • còn nghỉ tối đa ${remainingSafe} buổi`;
   if (absentPercent > 30) {
     status = 'danger';
-    summaryText = `Vượt 30% (${absentPercent}%) — nguy cơ CẤM THI!`;
+    summaryText = `Vượt 30% (${absentPercent}%): Nguy cơ CẤM THI!`;
   } else if (absentPercent >= 20 || remainingSafe === 0) {
     status = 'warning';
     summaryText =
       remainingSafe === 0
-        ? `Chạm trần 30% (${safeAbsent}/${maxAllowedAbsences}) — không được nghỉ thêm!`
+        ? `Chạm trần 30% (${safeAbsent}/${maxAllowedAbsences}): Không được nghỉ thêm!`
         : `Cận ngưỡng 30% • chỉ còn nghỉ được ${remainingSafe} buổi`;
   }
 

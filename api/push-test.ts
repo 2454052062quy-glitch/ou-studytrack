@@ -47,7 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const safeHttps = (v?: string) =>
       typeof v === 'string' && /^https:\/\//i.test(v.trim()) ? v.trim() : undefined;
 
-    const pushTitle = body.title?.trim() || 'OUMate — Kết nối thành công!';
+    const pushTitle = body.title?.trim() || 'OUMate: Kết nối thành công!';
     const pushBody =
       body.body?.trim() ||
       'Thông báo đẩy trên thiết bị này đã sẵn sàng báo deadline LMS & ĐRL tức thì.';
@@ -128,7 +128,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         ok: false,
         message:
-          'Chưa có thiết bị nào đăng ký Push — hãy bấm "Bật Push trên máy này" trước rồi gửi thử lại nhé!' +
+          'Chưa có thiết bị nào đăng ký Push. Hãy bấm "Bật Push trên máy này" trước rồi gửi thử lại nhé!' +
           emailNote,
         ...result,
       });

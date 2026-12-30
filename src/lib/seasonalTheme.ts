@@ -126,17 +126,17 @@ export const TET_LUCKY_CARDS: TetLuckyCard[] = [
   {
     badge: 'Quẻ An Nhiên • Sức khỏe',
     title: 'Lộc Ngủ Sớm Vẫn Xong Deadline',
-    wish: 'Không còn cảnh thức trắng đêm chạy bài — làm gì cũng xong sớm, ăn ngon ngủ kỹ và giữ tinh thần thật chill!',
+    wish: 'Không còn cảnh thức trắng đêm chạy bài, làm gì cũng xong sớm, ăn ngon ngủ kỹ và giữ tinh thần thật chill!',
   },
   {
     badge: 'Quẻ Tài Lộc • Thành tích',
     title: 'Lộc Học Bổng Gõ Cửa',
-    wish: 'Cả học lực lẫn rèn luyện đều tỏa sáng — sẵn sàng đón tin vui học bổng và thật nhiều cơ hội mới trong năm nay!',
+    wish: 'Cả học lực lẫn rèn luyện đều tỏa sáng, sẵn sàng đón tin vui học bổng và thật nhiều cơ hội mới trong năm nay!',
   },
   {
     badge: 'Quẻ May Mắn • Qua môn',
     title: 'Lộc Qua Môn Nhẹ Tựa Lông Hồng',
-    wish: 'Mọi môn khó nhằn nhất năm nay đều biến thành chuyện nhỏ — điểm chuyên cần, giữa kỳ, cuối kỳ đều đẹp rực rỡ!',
+    wish: 'Mọi môn khó nhằn nhất năm nay đều biến thành chuyện nhỏ, điểm chuyên cần, giữa kỳ, cuối kỳ đều đẹp rực rỡ!',
   },
 ];
 
@@ -192,7 +192,7 @@ export function getSeasonalSplashConfig(
         unopenedTitle: 'Bạn có 1 bao lì xì đầu năm!',
         unopenedSubtitle: 'Chạm vào bao lì xì đang rung rinh để khui quẻ Lộc học tập năm mới nhé.',
         ctaOpenLabel: 'Khui lì xì ngay',
-        openedHeadline: 'Chúc Mừng Năm Mới — Vạn Sự Như Ý!',
+        openedHeadline: 'Chúc Mừng Năm Mới, Vạn Sự Như Ý!',
         openedMessage:
           'OUMate kính chúc bạn cùng gia đình năm mới sức khỏe dồi dào, lì xì rủng rỉnh và một năm học thật bứt phá tại OU!',
         ctaContinueLabel: 'Tiếp tục vào OUMate',
@@ -220,7 +220,7 @@ export function getSeasonalSplashConfig(
         unopenedTitle: 'Bạn nhận được 1 hộp quà Noel!',
         unopenedSubtitle: 'Chạm vào hộp quà đang rung nhẹ để mở thiệp chúc Giáng Sinh ấm áp nhé.',
         ctaOpenLabel: 'Mở thiệp Giáng Sinh',
-        openedHeadline: 'Merry Christmas — Giáng Sinh an lành!',
+        openedHeadline: 'Merry Christmas, Giáng Sinh an lành!',
         openedMessage: theme.greeting,
         ctaContinueLabel: 'Tiếp tục vào OUMate',
         burstColors: ['#38bdf8', '#ef4444', '#22c55e', '#fde047', '#bae6fd'],
@@ -449,7 +449,7 @@ export function buildSeasonalThemeSpec(
         shortLabel: 'Tết Nguyên Đán',
         emoji: '🌼',
         badge: `🌼 Chúc Mừng Năm Mới ${tetYear}`,
-        headline: 'An khang thịnh vượng — Vạn sự như ý!',
+        headline: 'An khang thịnh vượng, Vạn sự như ý!',
         greeting:
           'Chúc bạn đón mùa xuân thật ấm áp bên gia đình, lì xì rủng rỉnh, sang kỳ mới học đâu hiểu đó và bảng điểm toàn điểm A nhé!',
         particleKind: 'mai',
@@ -469,7 +469,7 @@ export function buildSeasonalThemeSpec(
         badge: '🏮 Tết Trung Thu ấm áp',
         headline: 'Chúc bạn một mùa Trung Thu thật trọn vẹn!',
         greeting:
-          'Tạm gác deadline sang một bên tối nay — chúc bạn ăn bánh ngon, ngắm trăng sáng và tận hưởng buổi tối thật vui bên người thân, bạn bè nhé!',
+          'Tạm gác deadline sang một bên tối nay, chúc bạn ăn bánh ngon, ngắm trăng sáng và tận hưởng buổi tối thật vui bên người thân, bạn bè nhé!',
         particleKind: 'lantern_star',
         ornamentKind: 'lantern',
         accentHex: '#f59e0b',

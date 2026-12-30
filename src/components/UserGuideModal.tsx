@@ -65,7 +65,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 Hướng dẫn sử dụng OUMate
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                TKB, Lịch thi, Chuyên cần 30%, Ghi chú môn, Pomodoro, GPA/ĐRL, Thời tiết &amp; Sao lưu — chạy 100% offline.
+                TKB, Lịch thi, Chuyên cần 30%, Ghi chú môn, Pomodoro, GPA/ĐRL, Thời tiết &amp; Sao lưu, chạy 100% offline.
               </p>
             </div>
           </div>
@@ -108,7 +108,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
             <div className="space-y-3.5">
               <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
                 <div className="font-bold text-emerald-300 text-sm">
-                  Dùng ngay không cần đăng nhập — Riêng tư tuyệt đối 100%
+                  Dùng ngay không cần đăng nhập • Riêng tư tuyệt đối 100%
                 </div>
                 <p className="text-slate-300">
                   Mọi file Thời khóa biểu, Lịch thi, Bảng điểm, Điểm rèn luyện, Ghi chú môn, Task, ảnh nền &amp; voice đều được xử lý và lưu <strong>trực tiếp trên máy bạn (IndexedDB)</strong>. Hoạt động cả khi mất mạng và không ai khác có thể xem dữ liệu của bạn.
@@ -169,9 +169,9 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                 <div className="font-bold text-white text-sm">3. Đánh dấu buổi học, Chuyên cần 30% &amp; Ghi chú môn</div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>Đánh dấu buổi học đặc biệt:</strong> Chạm vào bất kỳ buổi học nào trên TKB để gắn nhãn <strong>Kiểm tra giữa kỳ</strong>, <strong>Thuyết trình</strong>, <strong>Báo cáo BTL</strong> hoặc <strong>Nghỉ học</strong> — thẻ sẽ đổi màu nổi bật và có thể tự tạo Task nhắc deadline.</li>
+                  <li><strong>Đánh dấu buổi học đặc biệt:</strong> Chạm vào bất kỳ buổi học nào trên TKB để gắn nhãn <strong>Kiểm tra giữa kỳ</strong>, <strong>Thuyết trình</strong>, <strong>Báo cáo BTL</strong> hoặc <strong>Nghỉ học</strong>. Thẻ sẽ đổi màu nổi bật và có thể tự tạo Task nhắc deadline.</li>
                   <li><strong>Chuyên cần 30% (Quy chế OU):</strong> Chuyển sang góc nhìn <strong>Theo môn</strong> để bấm <code>+ / -</code> ghi nhận số buổi vắng; app tự tính tỷ lệ <code>%</code>, số buổi còn được phép nghỉ và cảnh báo khi chạm ngưỡng cấm thi <code>&gt; 30%</code>.</li>
-                  <li><strong>Ghi chú gọn từng môn:</strong> Ngay dưới thanh chuyên cần của mỗi môn (hoặc trong hộp thoại bấm vào buổi học), bạn có thể lưu nhanh tỉ lệ điểm, link nhóm Zalo/Drive, mật khẩu LMS — app tự nhận diện link <code>https://...</code> để hiện nút <strong>Mở link nhanh</strong> 1 chạm.</li>
+                  <li><strong>Ghi chú gọn từng môn:</strong> Ngay dưới thanh chuyên cần của mỗi môn (hoặc trong hộp thoại bấm vào buổi học), bạn có thể lưu nhanh tỉ lệ điểm, link nhóm Zalo/Drive, mật khẩu LMS. App tự nhận diện link <code>https://...</code> để hiện nút <strong>Mở link nhanh</strong> 1 chạm.</li>
                 </ul>
               </div>
 
@@ -191,7 +191,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 <div className="font-bold text-white text-sm">1. Tách riêng Học tập &amp; Việc cá nhân</div>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Tab <strong>Tasks</strong> hỗ trợ chuyển nhanh giữa <strong>Tất cả</strong>, <strong>Học tập</strong> (bài tập LMS, ĐRL, thi, kiểm tra, thuyết trình) và <strong>Cá nhân</strong> (gắn thẻ Sức khỏe, Tài chính, Việc nhà, Dự án riêng...).</li>
-                  <li><strong>Đổi màu ưu tiên theo sự kiện:</strong> Các mục <strong>Thi cuối kỳ / Kiểm tra</strong> (đỏ dịu), <strong>Thuyết trình</strong> (cam), <strong>Báo cáo / BTL</strong> (tím) và <strong>Ưu tiên cao</strong> tự nổi bật với viền màu riêng đồng bộ TKB — bấm chip <strong>Quan trọng</strong> để lọc nhanh ngay.</li>
+                  <li><strong>Đổi màu ưu tiên theo sự kiện:</strong> Các mục <strong>Thi cuối kỳ / Kiểm tra</strong> (đỏ dịu), <strong>Thuyết trình</strong> (cam), <strong>Báo cáo / BTL</strong> (tím) và <strong>Ưu tiên cao</strong> tự nổi bật với viền màu riêng đồng bộ TKB. Bấm chip <strong>Quan trọng</strong> để lọc nhanh ngay.</li>
                   <li><strong>Gọn nhẹ, không rườm rà %:</strong> Các sự kiện diễn ra theo giờ (<em>Thi cuối kỳ, Kiểm tra, Thuyết trình</em>) tự chuyển sang <strong>Đã diễn ra</strong> sau 2 tiếng mà không báo đỏ quá hạn; bài tập / báo cáo / việc cá nhân chỉ cần 1 chạm tick <strong>Hoàn thành</strong> (có <strong>Hoàn tác</strong> trong 5 giây).</li>
                 </ul>
               </div>
@@ -253,11 +253,11 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-white text-sm">2. Đối chiếu Bảng điểm ↔ PDF, Chống trùng &amp; Hoàn tác lô nhập</div>
+                <div className="font-bold text-white text-sm">2. Đối chiếu Bảng điểm ↔ PDF, Chống trùng &amp; Hoàn tác lần nhập</div>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>Tự ghép &amp; Đối chiếu thông minh:</strong> Tự sửa lỗi PDF ngắt giữa âm tiết, phát hiện hoạt động gần trùng, giảm điểm hoặc vắng mặt trong file mới (mặc định giữ an toàn, chỉ thay đổi khi bạn xác nhận). Chạm biểu tượng bút chì để sửa tên hiển thị — bản sửa tay được giữ nguyên qua các lần nạp PDF sau.</li>
+                  <li><strong>Tự ghép &amp; Đối chiếu thông minh:</strong> Tự sửa lỗi PDF ngắt giữa âm tiết, phát hiện hoạt động gần trùng, giảm điểm hoặc vắng mặt trong file mới (mặc định giữ an toàn, chỉ thay đổi khi bạn xác nhận). Chạm biểu tượng bút chì để sửa tên hiển thị, bản sửa tay được giữ nguyên qua các lần nạp PDF sau.</li>
                   <li><strong>Đối chiếu hai nguồn:</strong> Khi kỳ đó có cả <em>Bảng điểm .xlsx</em> và <em>PDF minh chứng</em>, app tách bạch điểm minh chứng, dự báo từng Điều và điểm chính thức, đồng thời báo rõ <strong>Trùng khớp 100%</strong> hoặc <strong>Chênh lệch bao nhiêu điểm</strong>.</li>
-                  <li><strong>Quản lý lô nhập:</strong> Bấm <strong>Quản lý lô nhập</strong> ngay trên trang ĐRL để <strong>Hoàn tác</strong> lô vừa nhập hoặc <strong>Chuyển kỳ</strong> nhanh nếu trước đó lưu nhầm học kỳ.</li>
+                  <li><strong>Lịch sử nhập gần đây:</strong> Bấm <strong>Xem lịch sử nhập</strong> ngay trên trang ĐRL để <strong>Hoàn tác</strong> lần vừa nhập hoặc <strong>Chuyển kỳ</strong> nhanh nếu trước đó lưu nhầm học kỳ.</li>
                   <li>Bấm <strong>+ Thêm sự kiện</strong> để lưu hoạt động ĐRL sắp mở đăng ký và tạo Task nhắc săn slot trước giờ mở.</li>
                 </ul>
               </div>

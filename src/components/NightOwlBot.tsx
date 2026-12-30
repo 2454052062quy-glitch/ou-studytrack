@@ -334,7 +334,7 @@ export function NightOwlBot({
   return (
     <aside
       ref={containerRef}
-      aria-label="Ú — Linh vật OUMate nhắc ngủ sớm"
+      aria-label="Ú, linh vật OUMate nhắc ngủ sớm"
       style={{
         transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
       }}
@@ -401,7 +401,7 @@ export function NightOwlBot({
         <div
           role="button"
           tabIndex={0}
-          aria-label="Bé cú Ú của OUMate — chạm để đánh thức"
+          aria-label="Bé cú Ú của OUMate, chạm để đánh thức"
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();

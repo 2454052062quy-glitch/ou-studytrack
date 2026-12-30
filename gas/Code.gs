@@ -158,7 +158,7 @@ function runScheduledSync() {
 function testAlertChannels() {
   var cfg = loadConfig_();
   notifyAllChannels_(cfg, {
-    title: 'OUMate — Kiểm tra cảnh báo thành công!',
+    title: 'OUMate: Kiểm tra cảnh báo thành công!',
     body: 'Google Apps Script đã kết nối mượt với Gmail cá nhân và Push Notification Mac/iPhone/Android.',
     htmlBody:
       '<p>Xin chào,</p><p>Hệ thống tự động hóa <strong>OUMate (24/7)</strong> đã hoạt động ổn định. Mọi deadline mới từ LMS OU và lịch ĐRL sẽ được báo ngay tới Gmail này và thiết bị của bạn.</p>',
@@ -688,7 +688,7 @@ function dispatchLmsBatchEmail_(cfg, items) {
     var tagPrefix = it.kind === 'changed' ? '[ĐỔI HẠN]' : '[MỚI]';
     var cPrefix = it.courseCode ? '[' + it.courseCode + '] ' : '';
     plainLines.push(
-      (i + 1) + '. ' + tagPrefix + ' ' + cPrefix + it.summary + ' — Hạn: ' + formatDateTimeVN_(it.dueDate)
+      (i + 1) + '. ' + tagPrefix + ' ' + cPrefix + it.summary + ' • Hạn: ' + formatDateTimeVN_(it.dueDate)
     );
   }
 
@@ -923,63 +923,63 @@ function buildSmartReminderCopyGas_(task, minutesLeft, urgentThreshold, nowHour,
       title = '🚀 Sắp thi' + meta.courseSuffix;
     }
     if (isLongHorizon) {
-      body = 'Môn ' + examSubject + ' (' + dueShort + ') — chỉ ' + lowerCd + ' nữa thôi, lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
+      body = 'Môn ' + examSubject + ' (' + dueShort + '), chỉ ' + lowerCd + ' nữa thôi. Lên kế hoạch ôn dần từ hôm nay để nhắm điểm A nhé!';
     } else if (isMidHorizon) {
       body = 'Chỉ ' + lowerCd + ' nữa thi ' + examSubject + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ hệ thống lại kiến thức để lấy điểm A nhé!';
     } else if (isDayHorizon) {
       body = 'Mai thi ' + examSubject + ' rồi (' + dueShort + ')! Ôn nhẹ lại các ý trọng tâm, kiểm tra thẻ SV và giữ tinh thần thoải mái nhé.';
     } else if (isHourHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa vào phòng thi ' + examSubject + ' (' + dueShort + ') — kiểm tra thẻ SV, giấy tờ và xuất phát sớm kẻo kẹt xe nhé. Chúc bạn làm bài thật tốt!';
+      body = 'Chỉ ' + lowerCd + ' nữa vào phòng thi ' + examSubject + ' (' + dueShort + '). Kiểm tra thẻ SV, giấy tờ và xuất phát sớm kẻo kẹt xe nhé. Chúc bạn làm bài thật tốt!';
     } else {
-      body = 'Sắp tới giờ thi ' + examSubject + ' (' + dueShort + ') — bình tĩnh, tự tin và làm bài thật xuất sắc nha!';
+      body = 'Sắp tới giờ thi ' + examSubject + ' (' + dueShort + '), bình tĩnh, tự tin và làm bài thật xuất sắc nha!';
     }
   } else if (meta.kind === 'midterm') {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + midtermSubject + ' (' + dueShort + ') — tranh thủ xem lại slide dần để kiếm trọn điểm quá trình nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + midtermSubject + ' (' + dueShort + '), tranh thủ xem lại slide dần để kiếm trọn điểm quá trình nhé!';
     } else if (isDayHorizon) {
       body = 'Chỉ ' + lowerCd + ' nữa kiểm tra ' + midtermSubject + ' (' + dueShort + '), bạn đã ôn bài chưa? Nhớ ôn kỹ để được điểm A nhé!';
     } else if (isHourHorizon) {
-      body = 'Sắp tới giờ kiểm tra ' + midtermSubject + ' (' + lowerCd + ' • ' + dueShort + ') — xem lướt lại ý chính lần cuối rồi tự tin chiến thôi!';
+      body = 'Sắp tới giờ kiểm tra ' + midtermSubject + ' (' + lowerCd + ' • ' + dueShort + '), xem lướt lại ý chính lần cuối rồi tự tin chiến thôi!';
     } else {
-      body = 'Chỉ ' + lowerCd + ' nữa vào bài kiểm tra ' + midtermSubject + ' — hít thở sâu và làm thật chắc tay nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa vào bài kiểm tra ' + midtermSubject + ', hít thở sâu và làm thật chắc tay nhé!';
     }
   } else if (meta.kind === 'presentation') {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa thuyết trình ' + presSubject + ' (' + dueShort + ') — kiểm tra lại slide và khớp phần nói với nhóm cho mượt nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa thuyết trình ' + presSubject + ' (' + dueShort + '), kiểm tra lại slide và khớp phần nói với nhóm cho mượt nhé!';
     } else if (isDayHorizon) {
       body = 'Mai lên sóng thuyết trình ' + presSubject + ' rồi (' + dueShort + ')! Nhớ lưu dự phòng file PDF và tập nói thử 1 lượt cho tự tin nha.';
     } else if (isHourHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa tới lượt thuyết trình ' + presSubject + ' (' + dueShort + ') — kiểm tra lại file chiếu và tự tin tỏa sáng nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa tới lượt thuyết trình ' + presSubject + ' (' + dueShort + '), kiểm tra lại file chiếu và tự tin tỏa sáng nhé!';
     } else {
-      body = 'Sắp lên thuyết trình ' + presSubject + ' (' + lowerCd + ') — hít thở sâu, nói thật rõ ràng và tự tin nhé!';
+      body = 'Sắp lên thuyết trình ' + presSubject + ' (' + lowerCd + '), hít thở sâu, nói thật rõ ràng và tự tin nhé!';
     }
   } else if (meta.kind === 'report') {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + ') — hoàn thiện dần để khỏi chạy nước rút tối cuối nha!';
+      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + '), hoàn thiện dần để khỏi chạy nước rút tối cuối nha!';
     } else if (isDayHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa chốt nộp ' + name + ' (' + dueShort + ') — rà lại format, chính tả và đặt tên file đúng yêu cầu nhé!';
+      body = 'Chỉ ' + lowerCd + ' nữa chốt nộp ' + name + ' (' + dueShort + '), rà lại format, chính tả và đặt tên file đúng yêu cầu nhé!';
     } else if (isHourHorizon) {
-      body = 'Sắp chốt hạn ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — nộp sớm trước 15–30 phút kẻo sát giờ web LMS lag nha!';
+      body = 'Sắp chốt hạn ' + name + ' (' + lowerCd + ' • ' + dueShort + '), nộp sớm trước 15–30 phút kẻo sát giờ web LMS lag nha!';
     } else {
-      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ' — chốt nộp liền tay kẻo trễ hạn nhé!';
+      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ', chốt nộp liền tay kẻo trễ hạn nhé!';
     }
   } else if (meta.kind === 'personal') {
     if (isLongHorizon || isMidHorizon || isDayHorizon) {
-      body = 'Nhớ lịch ' + name + ' (' + dueShort + ' • ' + lowerCd + ') — sắp xếp thời gian cho thoải mái nha!';
+      body = 'Nhớ lịch ' + name + ' (' + dueShort + ' • ' + lowerCd + '), sắp xếp thời gian cho thoải mái nha!';
     } else if (isHourHorizon) {
-      body = 'Sắp tới giờ ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — đừng quên nhé!';
+      body = 'Sắp tới giờ ' + name + ' (' + lowerCd + ' • ' + dueShort + '), đừng quên nhé!';
     } else {
       body = 'Chỉ ' + lowerCd + ' nữa tới lịch ' + name + ' (' + dueShort + ') rồi nè!';
     }
   } else {
     if (isLongHorizon || isMidHorizon) {
-      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + ') — làm dần từ sớm cho nhẹ đầu nhé!';
+      body = 'Chỉ ' + lowerCd + ' tới hạn ' + name + ' (' + dueShort + '), làm dần từ sớm cho nhẹ đầu nhé!';
     } else if (isDayHorizon) {
-      body = 'Chỉ ' + lowerCd + ' nữa hết hạn ' + name + ' (' + dueShort + ') — tranh thủ hoàn thành sớm để đỡ cập rập nha!';
+      body = 'Chỉ ' + lowerCd + ' nữa hết hạn ' + name + ' (' + dueShort + '), tranh thủ hoàn thành sớm để đỡ cập rập nha!';
     } else if (isHourHorizon) {
-      body = 'Sắp đóng cổng ' + name + ' (' + lowerCd + ' • ' + dueShort + ') — nhớ kiểm tra lại và bấm nộp sớm nhé!';
+      body = 'Sắp đóng cổng ' + name + ' (' + lowerCd + ' • ' + dueShort + '), nhớ kiểm tra lại và bấm nộp sớm nhé!';
     } else {
-      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ' — chốt nộp ngay kẻo quá giờ nha!';
+      body = '🚨 Chỉ ' + lowerCd + ' cuối cho ' + name + ', chốt nộp ngay kẻo quá giờ nha!';
     }
   }
 
@@ -1020,17 +1020,17 @@ function buildPostExamComfortCopyGas_(task, remainingExamsCount) {
       body:
         'Đã hoàn thành môn cuối (' +
         subject +
-        ')! Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều — ăn thật ngon, ngủ thật đã nhé! Nếu còn hơi lo lắng về điểm, bấm mở Giả lập điểm để tính thử cho nhẹ lòng nha!',
+        ')! Dù kết quả thế nào thì cả kỳ vừa qua bạn đã nỗ lực rất nhiều, ăn thật ngon, ngủ thật đã nhé! Nếu còn hơi lo lắng về điểm, bấm mở Giả lập điểm để tính thử cho nhẹ lòng nha!',
     };
   }
 
   var pool = [
-    'Xong môn ' + subject + ' rồi! Dù kết quả thế nào bạn cũng đã cố gắng hết mình — tối nay ăn ngon và ngủ bù lại sức nhé! Nếu còn hơi lo, bấm mở Giả lập điểm ước tính thử cho đỡ hồi hộp nha!',
-    'Vượt ải ' + subject + ' rồi nhẹ cả người! Tự thưởng món bạn thích rồi nghỉ ngơi cho thoải mái nha — nếu còn lăn tăn về điểm thì bấm vào đây mở Giả lập điểm tính thử cho yên tâm nhé!',
-    'Bạn vừa hoàn thành xong môn ' + subject + ' rồi đó! Hôm nay nhớ ăn uống đầy đủ và ngủ thật sâu nhé — còn hơi lo lắng về kết quả thì bấm mở Giả lập điểm xem thử cho nhẹ đầu nha!',
-    'Khép lại môn ' + subject + ' thật gọn gàng! Thả lỏng nghe nhạc chill và nạp lại năng lượng nha — nếu muốn ước tính trước điểm môn này cho đỡ lo, bấm mở Giả lập điểm ngay nhé!',
-    'Chúc mừng bạn đã đi qua môn ' + subject + '! Tạm gác bài vở, ăn món ngon và ngủ bù cho đã tối nay nhé — còn hồi hộp về điểm thì bấm mở Giả lập điểm tính thử cho yên tâm nha!',
-    'Hoàn thành môn ' + subject + ' rồi nè! Cho phép bản thân xả hơi và nghỉ ngơi thật tốt nha — nếu còn hơi lo về kết quả, bấm vào đây mở Giả lập điểm tính thử cho đỡ lo nhé!',
+    'Xong môn ' + subject + ' rồi! Dù kết quả thế nào bạn cũng đã cố gắng hết mình, tối nay ăn ngon và ngủ bù lại sức nhé! Nếu còn hơi lo, bấm mở Giả lập điểm ước tính thử cho đỡ hồi hộp nha!',
+    'Vượt ải ' + subject + ' rồi nhẹ cả người! Tự thưởng món bạn thích rồi nghỉ ngơi cho thoải mái nha. Nếu còn lăn tăn về điểm thì bấm vào đây mở Giả lập điểm tính thử cho yên tâm nhé!',
+    'Bạn vừa hoàn thành xong môn ' + subject + ' rồi đó! Hôm nay nhớ ăn uống đầy đủ và ngủ thật sâu nhé. Còn hơi lo lắng về kết quả thì bấm mở Giả lập điểm xem thử cho nhẹ đầu nha!',
+    'Khép lại môn ' + subject + ' thật gọn gàng! Thả lỏng nghe nhạc chill và nạp lại năng lượng nha. Nếu muốn ước tính trước điểm môn này cho đỡ lo, bấm mở Giả lập điểm ngay nhé!',
+    'Chúc mừng bạn đã đi qua môn ' + subject + '! Tạm gác bài vở, ăn món ngon và ngủ bù cho đã tối nay nhé. Còn hồi hộp về điểm thì bấm mở Giả lập điểm tính thử cho yên tâm nha!',
+    'Hoàn thành môn ' + subject + ' rồi nè! Cho phép bản thân xả hơi và nghỉ ngơi thật tốt nha. Nếu còn hơi lo về kết quả, bấm vào đây mở Giả lập điểm tính thử cho đỡ lo nhé!',
   ];
   var seed = (code + '|' + subject).toUpperCase();
   var hash = 0;
@@ -1213,7 +1213,7 @@ function syncPendingTkbToGcal_(cfg) {
   var getMinimalTkbCalendar_ = function (courseCode, room, isOnline) {
     var bucket = pickMinimalTkbBucket_(cfg.tkbCalendarName, courseCode, room, isOnline);
     if (!subCalCache[bucket.name]) {
-      var c = getOrCreateCalendar_(bucket.name, bucket.hex, 'OUMate — Minimal Workspace');
+      var c = getOrCreateCalendar_(bucket.name, bucket.hex, 'OUMate • Minimal Workspace');
       if (c.getColor().toLowerCase() !== bucket.hex.toLowerCase()) {
         c.setColor(bucket.hex);
         Utilities.sleep(250);
@@ -1518,7 +1518,7 @@ function cleanupDuplicateCalendarEvents() {
       ' sự kiện trùng với lịch bạn đã tạo tay, và ' +
       removedLms +
       ' sự kiện trùng trong LMS OU.' +
-      (remaining > 0 ? ' Còn ' + remaining + ' sự kiện trùng — đợi 1 phút rồi chạy lại để xóa nốt.' : '')
+      (remaining > 0 ? ' Còn ' + remaining + ' sự kiện trùng, đợi 1 phút rồi chạy lại để xóa nốt.' : '')
   );
 }
 
@@ -1667,7 +1667,7 @@ function clearTkbCalendar() {
   }
   Logger.log(
     'Đã xóa ' + deleted + ' buổi trong ' + cfg.tkbCalendarName +
-      (remaining > 0 ? '. Còn ' + remaining + ' buổi — đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
+      (remaining > 0 ? '. Còn ' + remaining + ' buổi, đợi 1 phút rồi chạy lại để xóa nốt.' : '. Đã sạch hoàn toàn!')
   );
 }
 
@@ -1825,7 +1825,7 @@ function recolorExistingCalendarEvents() {
       lmsCount +
       ' sự kiện LMS OU!' +
       (remaining > 0
-        ? ' Còn ' + remaining + ' sự kiện — đợi 1 phút rồi bấm Chạy lại để hoàn tất.'
+        ? ' Còn ' + remaining + ' sự kiện, đợi 1 phút rồi bấm Chạy lại để hoàn tất.'
         : ' Đã hoàn tất 100%!')
   );
 }
@@ -2230,15 +2230,15 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
   }
 
   if (tomorrowFinalExams.length > 0) {
-    lines.push('💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức — chúc bạn mai thi thật tốt nhé!');
+    lines.push('💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức. Chúc bạn mai thi thật tốt nhé!');
   } else if (tomorrowMajorEvents.length > 0) {
-    lines.push('💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé — chúc bạn ngày mai thật tự tin!');
+    lines.push('💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé. Chúc bạn ngày mai thật tự tin!');
   } else if (isFridayNightFree) {
-    lines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
+    lines.push('✨ Cuối tuần rồi, nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
     lines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');
   } else if (isSundayNight) {
-    lines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
+    lines.push('✨ Ngủ sớm nhé, chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
   var shouldEmail = isOwner && (Boolean(options.forceEmail) || sendEmail);
@@ -2319,8 +2319,8 @@ function buildEveningReportEmailHtml_(
   html += '<div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:6px;">📅 Lịch học ' + escapeHtml_(weekday) + ' (' + escapeHtml_(shortDate) + ')</div>';
   if (tomorrowClasses.length === 0) {
     html += scheduleImported
-      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>'
-      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này — vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
+      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học, nghỉ ngơi hoặc ôn bài nhé!</p>'
+      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này. Vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
   } else {
     html += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#1e293b;">';
     for (var j = 0; j < tomorrowClasses.length; j++) {
@@ -2342,7 +2342,7 @@ function buildEveningReportEmailHtml_(
     html += '<div style="font-size:13px;font-weight:700;color:#92400e;margin-bottom:6px;">⏰ Deadline cần lưu ý ngày mai (' + tomorrowDeadlines.length + ')</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#78350f;">';
     for (var k = 0; k < tomorrowDeadlines.length; k++) {
       var dHm = Utilities.formatDate(new Date(tomorrowDeadlines[k].due_at), TIMEZONE, 'HH:mm');
-      html += '<li><strong>' + dHm + '</strong> — ' + escapeHtml_(tomorrowDeadlines[k].title) + '</li>';
+      html += '<li><strong>' + dHm + '</strong> • ' + escapeHtml_(tomorrowDeadlines[k].title) + '</li>';
     }
     html += '</ul></div>';
   }
@@ -2442,11 +2442,11 @@ function buildTomorrowWeatherSummaryGas_(meteo, campusShortName, tomorrowYmd) {
   var tip = 'Thời tiết dễ chịu.';
   if (peakPrecip >= 0.8 || (peakRainProb >= 65 && peakPrecip >= 0.2)) {
     var hh = (peakRainHour < 10 ? '0' : '') + peakRainHour + ':00';
-    tip = 'Có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ' — nhớ để sẵn áo mưa!';
+    tip = 'Có khả năng mưa ' + Math.round(peakRainProb) + '% lúc ' + hh + ', nhớ để sẵn áo mưa!';
   } else if (maxUv >= 9 || maxT >= 36) {
-    tip = 'Nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
+    tip = 'Nắng khá gắt, nhớ mang áo khoác chống nắng & nước uống.';
   } else if (minT <= 23) {
-    tip = 'Sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
+    tip = 'Sáng sớm hơi mát, nên mang thêm áo khoác nhẹ.';
   }
   return campusShortName + ' (' + Math.round(minT) + '–' + Math.round(maxT) + '°C): ' + tip;
 }
@@ -3008,13 +3008,13 @@ function checkPreClassWeatherAlertsForUser_(cfg, targetUserId, forceSend, weathe
   var tips = [];
   if (maxPrecip >= 0.8 || (maxRainProb >= 65 && maxPrecip >= 0.2)) {
     var rHr = (maxRainHour < 10 ? '0' : '') + maxRainHour + ':00';
-    tips.push('☔ Mưa ' + Math.round(maxRainProb) + '% lúc ' + rHr + ' — nhớ mang áo mưa!');
+    tips.push('☔ Mưa ' + Math.round(maxRainProb) + '% lúc ' + rHr + ', nhớ mang áo mưa!');
   }
   if (maxUv >= 9 || maxAppTemp >= 37) {
-    tips.push('☀️ Nắng gắt (' + Math.round(maxAppTemp) + '°C, UV ' + Math.round(maxUv) + ') — mang áo khoác chống nắng & nước!');
+    tips.push('☀️ Nắng gắt (' + Math.round(maxAppTemp) + '°C, UV ' + Math.round(maxUv) + '), mang áo khoác chống nắng & nước!');
   }
   if (minTemp <= 23) {
-    tips.push('🧥 Trời mát (~' + Math.round(minTemp) + '°C) — nên mang áo khoác nhẹ!');
+    tips.push('🧥 Trời mát (~' + Math.round(minTemp) + '°C), nên mang áo khoác nhẹ!');
   }
 
   // Chỉ bắn Push nếu thật sự có cảnh báo mưa / nắng gắt / lạnh để tránh làm phiền

@@ -273,7 +273,7 @@ export function TranscriptImportModal({
             </p>
             <p className="text-slate-400">
               2. Thả file <code className="text-slate-200">.xlsx</code> vào bên dưới. Hệ thống mặc định{' '}
-              <strong className="text-emerald-300">cập nhật bổ sung an toàn</strong> — không xóa môn kỳ cũ, không ghi đè điểm đã chốt hay ĐRL khác giá trị nếu chưa xác nhận.
+              <strong className="text-emerald-300">cập nhật bổ sung an toàn</strong>: Không xóa môn kỳ cũ, không ghi đè điểm đã chốt hay ĐRL khác giá trị nếu chưa xác nhận.
             </p>
           </div>
 
@@ -363,7 +363,7 @@ export function TranscriptImportModal({
             <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2.5">
               <div className="font-bold text-amber-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                File thiếu dòng tiêu đề học kỳ — cần xác nhận học kỳ trước khi lưu
+                File thiếu dòng tiêu đề học kỳ, cần xác nhận học kỳ trước khi lưu
               </div>
               <p className="text-[11.5px] text-amber-200/90 leading-relaxed">
                 Phát hiện {rawPreview.unresolvedSemesterCount ?? rawPreview.grades.length} môn không xác định được thuộc học kỳ nào. Chọn đúng học kỳ để không ghép nhầm vào kỳ cũ:
@@ -607,7 +607,7 @@ export function TranscriptImportModal({
                 <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2.5">
                   <div className="font-bold text-amber-300 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    {mergePlan.groupChangeConflicts.length} môn cùng kỳ có mã nhóm khác — cần đối chiếu
+                    {mergePlan.groupChangeConflicts.length} môn cùng kỳ có mã nhóm khác (cần đối chiếu)
                   </div>
                   <p className="text-[11px] text-amber-200/90 leading-relaxed">
                     Chọn cách xử lý để không tự tạo bản sao nhầm khi đổi nhóm lớp (hoặc cho phép thêm riêng nếu là học lại / thành phần đi kèm):

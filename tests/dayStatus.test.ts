@@ -141,4 +141,50 @@ describe('dayStatus (End-of-day completion & Weekend greetings)', () => {
     expect(sat.moodCard).toBeNull();
     expect(sat.kpiSubtext).toBe('chưa nhập TKB');
   });
+
+  it('adapts free-day greetings by time of day, upcoming Countdown/holidays, and tomorrow exam without em-dashes', () => {
+    // Normal weekday across 5 time-of-day periods (Wednesday Nov 4, 2026 — non-holiday)
+    const morning = analyzeTodaySchedule([], new Date('2026-11-04T08:00:00+07:00'), 0, true);
+    const noon = analyzeTodaySchedule([], new Date('2026-11-04T12:15:00+07:00'), 0, true);
+    const afternoon = analyzeTodaySchedule([], new Date('2026-11-04T15:30:00+07:00'), 0, true);
+    const evening = analyzeTodaySchedule([], new Date('2026-11-04T19:45:00+07:00'), 0, true);
+    const late = analyzeTodaySchedule([], new Date('2026-11-04T23:10:00+07:00'), 0, true);
+
+    expect(morning.moodCard?.badge).toContain('sáng');
+    expect(noon.moodCard?.badge).toContain('trưa');
+    expect(afternoon.moodCard?.badge).toContain('chiều');
+    expect(evening.moodCard?.badge).toContain('tối');
+    expect(late.moodCard?.badge).toContain('Khuya');
+
+    // Dec 30 evening -> tomorrow is Countdown!
+    const dec30Eve = analyzeTodaySchedule([], new Date('2026-12-30T20:30:00+07:00'), 0, true);
+    expect(dec30Eve.moodCard?.badge).toContain('Countdown');
+    expect(dec30Eve.moodCard?.headline).toContain('Countdown');
+    expect(dec30Eve.moodCard?.headline).toContain('2027');
+
+    // Dec 31 afternoon -> Countdown tonight!
+    const dec31 = analyzeTodaySchedule([], new Date('2026-12-31T15:00:00+07:00'), 0, true);
+    expect(dec31.moodCard?.badge).toContain('Countdown');
+    expect(dec31.moodCard?.headline).toContain('Countdown');
+
+    // Tomorrow final exam takes priority on a free day!
+    const beforeTomorrowExam = analyzeTodaySchedule(
+      [],
+      new Date('2026-12-30T20:30:00+07:00'),
+      0,
+      true,
+      'none',
+      { tomorrowExam: { courseName: 'Hệ thống thông tin quản lý', startTime: '15:20' } },
+    );
+    expect(beforeTomorrowExam.moodCard?.badge).toBe('Chuẩn bị thi ngày mai');
+    expect(beforeTomorrowExam.moodCard?.headline).toContain('Hệ thống thông tin quản lý');
+    expect(beforeTomorrowExam.moodCard?.headline).toContain('15:20');
+
+    // Zero em-dashes in any generated mood card copy!
+    for (const r of [morning, noon, afternoon, evening, late, dec30Eve, dec31, beforeTomorrowExam]) {
+      expect(r.moodCard?.badge).not.toContain('—');
+      expect(r.moodCard?.headline).not.toContain('—');
+      expect(r.moodCard?.subline).not.toContain('—');
+    }
+  });
 });

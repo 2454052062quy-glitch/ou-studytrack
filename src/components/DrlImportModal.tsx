@@ -135,7 +135,7 @@ export function DrlImportModal({
       if (parsed.diagnostics?.isLikelyScannedOrEmpty || parsed.activities.length === 0) {
         setError(
           parsed.diagnostics?.isLikelyScannedOrEmpty
-            ? 'File PDF này không có lớp văn bản (có thể là file ảnh scan hoặc file rỗng) — không thể lưu thành dữ liệu trống hợp lệ. Hãy dùng PDF in trực tiếp từ renluyensv.ou.edu.vn hoặc Copy–Paste.'
+            ? 'File PDF này không có lớp văn bản (có thể là file ảnh scan hoặc file rỗng), không thể lưu thành dữ liệu trống hợp lệ. Hãy dùng PDF in trực tiếp từ renluyensv.ou.edu.vn hoặc Copy–Paste.'
             : 'Không tìm thấy hoạt động ĐRL nào hợp lệ trong file PDF. Hãy kiểm tra đây là file "In Kết Quả Rèn Luyện" xuất từ renluyensv.ou.edu.vn (hoặc thử tab Copy–Paste).',
         );
         setRawParsed(null);
@@ -700,7 +700,7 @@ export function DrlImportModal({
                 <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2.5">
                   <div className="font-bold text-amber-300 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    {mergePlan.nearMatchConflicts.length} hoạt động gần trùng với dữ liệu đã có — cần đối chiếu
+                    {mergePlan.nearMatchConflicts.length} hoạt động gần trùng với dữ liệu đã có (cần đối chiếu)
                   </div>
                   <p className="text-[11px] text-amber-200/90">
                     Mặc định tự ghép vào mục hiện có để không cộng trùng điểm. Bạn có thể chọn cập nhật tên/chi tiết mới hoặc tách thành hoạt động riêng:
@@ -799,7 +799,7 @@ export function DrlImportModal({
                     className="mt-0.5 accent-violet-500 shrink-0"
                   />
                   <span className="leading-relaxed">
-                    Phiếu PDF của trường không in sẵn trường học kỳ — tôi xác nhận lưu vào{' '}
+                    Phiếu PDF của trường không in sẵn trường học kỳ. Tôi xác nhận lưu vào{' '}
                     <strong className="text-white">{formatOuSemesterLabel(validTargetSem)}</strong> (
                     {targetIsNew ? 'Quy chế mới TT 40/2026' : 'Quy chế cũ ≤ 253'}).
                   </span>
@@ -874,7 +874,7 @@ export function DrlImportModal({
               : !mergePlan || !validTargetSem
                 ? 'Chọn file để xem trước'
                 : hasRegulationConflict
-                  ? 'Sai quy chế — chọn lại kỳ đích'
+                  ? 'Sai quy chế, chọn lại kỳ đích'
                   : !hasAnyDbChange
                     ? `Không có thay đổi (${formatOuSemesterShort(validTargetSem)})`
                     : `Lưu vào ${formatOuSemesterShort(validTargetSem)} (+${mergePlan.addedItems.length}${mergePlan.updatedItems.length > 0 ? `, sửa ${mergePlan.updatedItems.length}` : ''}${mergePlan.itemsToSoftDelete.length > 0 ? `, hủy ${mergePlan.itemsToSoftDelete.length}` : ''})`}

@@ -910,7 +910,7 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           examScore: prevEntry.record.examScore ?? record.examScore,
         };
         alternate = record;
-        reason = 'Dòng trùng trong file có 1 dòng đã có điểm tổng kết và 1 dòng để trống — tạm giữ dòng có điểm';
+        reason = 'Dòng trùng trong file có 1 dòng đã có điểm tổng kết và 1 dòng để trống, tạm giữ dòng có điểm';
       } else if (!prevFin && nextFin) {
         kept = {
           ...record,
@@ -918,12 +918,12 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
           examScore: record.examScore ?? prevEntry.record.examScore,
         };
         alternate = prevEntry.record;
-        reason = 'Dòng trùng trong file có 1 dòng trống và 1 dòng đã có điểm tổng kết — tạm giữ dòng có điểm';
+        reason = 'Dòng trùng trong file có 1 dòng trống và 1 dòng đã có điểm tổng kết, tạm giữ dòng có điểm';
       } else {
         kept = prevEntry.record;
         alternate = record;
         requiresManualChoice = true;
-        reason = 'Hai dòng trùng mã/kỳ/nhóm trong cùng file nhưng khác điểm số — cần đối chiếu trước khi lưu';
+        reason = 'Hai dòng trùng mã/kỳ/nhóm trong cùng file nhưng khác điểm số, cần đối chiếu trước khi lưu';
       }
 
       gradeMap.set(id, { record: kept, rowNumber: prevEntry.rowNumber });
@@ -1272,8 +1272,8 @@ function mergeTwoSummariesSafely(
           diffs: conflictDiffs,
           isStaleSnapshot: incomingIsOlderSnapshot,
           reason: incomingIsOlderSnapshot
-            ? 'File mới tải có ít môn đã chốt hơn — giữ nguyên tổng kết đã xác minh'
-            : 'Chỉ số tổng kết / ĐRL trong file khác với bản đang lưu — cần xác nhận trước khi cập nhật',
+            ? 'File mới tải có ít môn đã chốt hơn, giữ nguyên tổng kết đã xác minh'
+            : 'Chỉ số tổng kết / ĐRL trong file khác với bản đang lưu, cần xác nhận trước khi cập nhật',
         }
       : null;
 
@@ -1442,7 +1442,7 @@ export function planTranscriptMerge(
           semesterOrder: prev.semesterOrder,
           existing: prev,
           incoming: inc,
-          reason: `Điểm thay đổi từ ${prev.score4 ?? prev.letterGrade} sang ${inc.score4 ?? inc.letterGrade} — cần xác nhận trước khi ghi đè`,
+          reason: `Điểm thay đổi từ ${prev.score4 ?? prev.letterGrade} sang ${inc.score4 ?? inc.letterGrade}, cần xác nhận trước khi ghi đè`,
         });
         keptGrades.push(prev);
         return;
@@ -1523,7 +1523,7 @@ export function planTranscriptMerge(
         courseName: inc.courseName || peer.courseName,
         existing: peer,
         incoming: inc,
-        reason: `Cùng môn ${inc.courseCode} trong ${formatShortSemesterLabel(inc.semesterOrder, inc.semesterName)} đổi nhóm từ "${peer.groupCode || 'trống'}" sang "${inc.groupCode || 'trống'}" — cần đối chiếu trước khi tạo bản sao`,
+        reason: `Cùng môn ${inc.courseCode} trong ${formatShortSemesterLabel(inc.semesterOrder, inc.semesterName)} đổi nhóm từ "${peer.groupCode || 'trống'}" sang "${inc.groupCode || 'trống'}", cần đối chiếu trước khi tạo bản sao`,
       });
 
       if (choice === 'update_group') {

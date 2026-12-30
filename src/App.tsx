@@ -997,7 +997,7 @@ export function App() {
       const savedTask = await saveTaskLocal({
         id: linkedTaskId ?? existingByExt?.id,
         externalId: extId,
-        title: `[${meta.shortBadge}] ${session.courseName}${note.trim() ? ` — ${note.trim()}` : ''}`,
+        title: `[${meta.shortBadge}] ${session.courseName}${note.trim() ? `: ${note.trim()}` : ''}`,
         description: `Phòng: ${session.isOnline ? 'Online' : session.room} • Tiết ${session.startPeriod}–${session.startPeriod + session.periodCount - 1}${session.lecturer ? ` • GV: ${session.lecturer}` : ''}`,
         courseCode: session.courseCode,
         source: 'manual',
@@ -1124,7 +1124,7 @@ export function App() {
               dirty: true,
             })
             .then(() => {
-              showToast('Đã hoàn tác — khôi phục lại trạng thái trước đó.');
+              showToast('Đã hoàn tác, khôi phục lại trạng thái trước đó.');
               if (navigator.onLine) void syncWithCloud();
             });
         },
@@ -1250,7 +1250,7 @@ export function App() {
     ];
     showToast(
       hasNewerOrCurrentSessions
-        ? `Đã cập nhật TKB ${semLabel} (${summaryParts.join(', ')}) — giữ nguyên kỳ hiện tại ${settings.semesterKey}!`
+        ? `Đã cập nhật TKB ${semLabel} (${summaryParts.join(', ')}), giữ nguyên kỳ hiện tại ${settings.semesterKey}!`
         : `Đã cập nhật TKB ${semLabel} (${summaryParts.join(', ')})!`,
     );
     navigateTab('schedule', 'official');
@@ -1267,7 +1267,7 @@ export function App() {
     });
     setSelectedScheduleSemester(result.semesterKey || '20261');
     showToast(
-      'Đang mở chế độ xem thử TKB mẫu HK 20261 — lịch cá nhân của bạn vẫn được giữ nguyên!',
+      'Đang mở chế độ xem thử TKB mẫu HK 20261, lịch cá nhân của bạn vẫn được giữ nguyên!',
     );
     navigateTab('schedule', 'official');
   };
@@ -1384,7 +1384,7 @@ export function App() {
     const res = await rollbackDrlImportBatchLocal(batchId);
     setDrlBatches(loadDrlImportBatches());
     if (!res.ok) {
-      showToast('Lô nhập này đã được hoàn tác trước đó.');
+      showToast('Lần nhập này đã được hoàn tác trước đó.');
       return;
     }
     const conflictNote =
@@ -1392,7 +1392,7 @@ export function App() {
         ? ` (bỏ qua ${res.skippedConflictIds.length} dòng đã chỉnh sửa sau đó)`
         : '';
     showToast(
-      `Đã hoàn tác lô nhập ${formatOuSemesterShort(res.semesterKey)}: Khôi phục ${res.restoredCount}, gỡ ${res.deletedCount} dòng${conflictNote}.`,
+      `Đã hoàn tác lần nhập ${formatOuSemesterShort(res.semesterKey)}: Khôi phục ${res.restoredCount}, gỡ ${res.deletedCount} dòng${conflictNote}.`,
     );
     if (navigator.onLine) void syncWithCloud();
   };
@@ -1401,7 +1401,7 @@ export function App() {
     const res = await moveDrlImportBatchSemesterLocal(batchId, nextSemesterKey);
     setDrlBatches(loadDrlImportBatches());
     if (!res.ok) {
-      showToast('Không thể chuyển kỳ cho lô nhập này.');
+      showToast('Không thể chuyển kỳ cho lần nhập này.');
       return;
     }
     handleSelectDrlSemester(res.toSemester);
@@ -1548,7 +1548,7 @@ export function App() {
                     onClick={() => {
                       setSamplePreview(null);
                       setSelectedScheduleSemester(null);
-                      showToast('Đã thoát chế độ xem thử — khôi phục lịch học cá nhân.');
+                      showToast('Đã thoát chế độ xem thử, khôi phục lịch học cá nhân.');
                     }}
                     className="px-3 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
                   >

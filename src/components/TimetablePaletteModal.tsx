@@ -222,7 +222,7 @@ export function TimetablePaletteModal({
     setAppliedBulkRaw(bulkInput.trim());
     setBulkMsg({
       ok: true,
-      text: `Đã áp dụng ${parsed.colors.length} mã màu (${parsed.colors.slice(0, 6).join(', ')}${parsed.colors.length > 6 ? '...' : ''}) — bấm "Lưu bảng màu" để lưu!`,
+      text: `Đã áp dụng ${parsed.colors.length} mã màu (${parsed.colors.slice(0, 6).join(', ')}${parsed.colors.length > 6 ? '...' : ''}). Bấm "Lưu bảng màu" để lưu!`,
     });
     return next;
   };

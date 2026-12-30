@@ -37,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const result = await sendPushToUser(userId, {
-      title: body.title || 'OUMate — Cảnh báo Deadline',
+      title: body.title || 'OUMate: Cảnh báo Deadline',
       body: body.body || 'Bạn có deadline mới cần chú ý!',
       url: body.url || '/',
       tag: body.tag || `deadline-${Date.now()}`,

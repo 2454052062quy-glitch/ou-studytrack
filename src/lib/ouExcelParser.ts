@@ -158,13 +158,13 @@ export function inferSemesterKeyFromDateRange(startDateYmd: string, endDateYmd: 
       return {
         semesterKey: `${sy - 1}2`,
         isJanuaryAmbiguous: true,
-        reason: `Bắt đầu tháng 1 và kéo sang tháng ${em} — gợi ý HK2 (có thể đổi nếu là lịch bù HK1)`,
+        reason: `Bắt đầu tháng 1 và kéo sang tháng ${em}, gợi ý HK2 (có thể đổi nếu là lịch bù HK1)`,
       };
     }
     return {
       semesterKey: `${sy - 1}1`,
       isJanuaryAmbiguous: true,
-      reason: 'Bắt đầu trong tháng 1 — có thể là cuối HK1 hoặc đầu HK2, hãy xác nhận lại học kỳ',
+      reason: 'Bắt đầu trong tháng 1 (có thể là cuối HK1 hoặc đầu HK2), hãy xác nhận lại học kỳ',
     };
   }
 

@@ -26,31 +26,31 @@ export interface OuDrlArticleMeta {
 export const OU_DRL_ARTICLES_NEW: OuDrlArticleMeta[] = [
   {
     article: 1,
-    shortTitle: 'Điều 1 — Pháp luật & Nội quy',
+    shortTitle: 'Điều 1: Pháp luật & Nội quy',
     fullTitle: 'Chấp hành pháp luật và nội quy, quy chế của nhà trường',
     maxScore: 25,
   },
   {
     article: 2,
-    shortTitle: 'Điều 2 — Tinh thần & Thái độ học tập',
+    shortTitle: 'Điều 2: Tinh thần & Thái độ học tập',
     fullTitle: 'Tinh thần và thái độ trong học tập (GPA, cuộc thi học thuật, NCKH, học bổng)',
     maxScore: 20,
   },
   {
     article: 3,
-    shortTitle: 'Điều 3 — Chính trị, Văn-Thể-Mỹ & PVCĐ',
+    shortTitle: 'Điều 3: Chính trị, Văn-Thể-Mỹ & PVCĐ',
     fullTitle: 'Các hoạt động chính trị - xã hội, Văn - Thể - Mỹ, phòng chống tệ nạn xã hội, tình nguyện / PVCĐ',
     maxScore: 20,
   },
   {
     article: 4,
-    shortTitle: 'Điều 4 — Công dân & Tuyên truyền PL',
+    shortTitle: 'Điều 4: Công dân & Tuyên truyền PL',
     fullTitle: 'Trách nhiệm công dân trong quan hệ cộng đồng (tuyên truyền, chấp hành pháp luật)',
     maxScore: 15,
   },
   {
     article: 5,
-    shortTitle: 'Điều 5 — Cán bộ lớp, Đoàn-Hội & Giải thưởng',
+    shortTitle: 'Điều 5: Cán bộ lớp, Đoàn-Hội & Giải thưởng',
     fullTitle: 'Ban cán sự lớp, BCH Đoàn-Hội, tổ chức nhà trường hoặc giải thưởng cấp Trường trở lên',
     maxScore: 20,
   },
@@ -63,31 +63,31 @@ export const OU_DRL_ARTICLES_NEW: OuDrlArticleMeta[] = [
 export const OU_DRL_ARTICLES_LEGACY: OuDrlArticleMeta[] = [
   {
     article: 1,
-    shortTitle: 'Điều 1 — Ý thức học tập',
+    shortTitle: 'Điều 1: Ý thức học tập',
     fullTitle: 'Đánh giá về ý thức học tập (GPA, hội thảo, cuộc thi học thuật)',
     maxScore: 20,
   },
   {
     article: 2,
-    shortTitle: 'Điều 2 — Chấp hành nội quy, quy định',
+    shortTitle: 'Điều 2: Chấp hành nội quy, quy định',
     fullTitle: 'Đánh giá về ý thức, kết quả chấp hành nội quy, quy định của nhà trường',
     maxScore: 25,
   },
   {
     article: 3,
-    shortTitle: 'Điều 3 — Chính trị, Văn hóa, Thể thao',
+    shortTitle: 'Điều 3: Chính trị, Văn hóa, Thể thao',
     fullTitle: 'Hoạt động chính trị - xã hội, văn hóa, văn nghệ, thể thao, phòng chống tệ nạn xã hội',
     maxScore: 20,
   },
   {
     article: 4,
-    shortTitle: 'Điều 4 — Phẩm chất công dân & Cộng đồng',
+    shortTitle: 'Điều 4: Phẩm chất công dân & Cộng đồng',
     fullTitle: 'Đánh giá về phẩm chất công dân, tình nguyện, hiến máu và quan hệ với cộng đồng',
     maxScore: 25,
   },
   {
     article: 5,
-    shortTitle: 'Điều 5 — Cán bộ lớp, Đoàn - Hội',
+    shortTitle: 'Điều 5: Cán bộ lớp, Đoàn - Hội',
     fullTitle: 'Tham gia công tác cán bộ lớp, đoàn thể, tổ chức hoặc thành tích đặc biệt',
     maxScore: 10,
   },
@@ -243,7 +243,7 @@ export function getOuDrlArticlesForSemester(
       ...OU_DRL_ARTICLES_LEGACY,
       {
         article: 6,
-        shortTitle: 'Điều 6 — Thành tích đặc biệt (cũ)',
+        shortTitle: 'Điều 6: Thành tích đặc biệt (cũ)',
         fullTitle: 'Khen thưởng / thành tích đặc biệt theo quy chế cũ',
         maxScore: 10,
       },
@@ -702,7 +702,7 @@ export function detectDrlRegulationSignals(
     evidence = newEvidence;
   } else {
     detectedEra = 'insufficient';
-    evidence = ['File chỉ chứa các Điều có điểm trần giống nhau giữa hai quy chế — cần kiểm tra kỹ học kỳ đích'];
+    evidence = ['File chỉ chứa các Điều có điểm trần giống nhau giữa hai quy chế, cần kiểm tra kỹ học kỳ đích'];
   }
 
   const explicitSemesterKey = extractExplicitSemesterFromHeader(rawText);
@@ -776,7 +776,7 @@ export function checkDrlRegulationCompatibility(
     return {
       compatible: false,
       severity: 'conflict',
-      message: `Xung đột quy chế với ${formatOuSemesterShort(semCheck.normalized)}: File mang cấu trúc ${expectedLabel}${capDesc ? ` — lệch trần ${capDesc}` : ''}. Vui lòng chọn đúng học kỳ để tránh trộn nhầm dữ liệu!`,
+      message: `Xung đột quy chế với ${formatOuSemesterShort(semCheck.normalized)}: File mang cấu trúc ${expectedLabel}${capDesc ? ` (lệch trần ${capDesc})` : ''}. Vui lòng chọn đúng học kỳ để tránh trộn nhầm dữ liệu!`,
       mismatchedArticles,
     };
   }
@@ -795,7 +795,7 @@ export function checkDrlRegulationCompatibility(
       compatible: true,
       severity: 'warning',
       message:
-        'File thiếu các Điều phân biệt quy chế (chỉ có Điều dùng chung trần điểm) — hãy kiểm tra kỹ học kỳ đích trước khi lưu.',
+        'File thiếu các Điều phân biệt quy chế (chỉ có Điều dùng chung trần điểm). Hãy kiểm tra kỹ học kỳ đích trước khi lưu.',
       mismatchedArticles: [],
     };
   }
@@ -1803,7 +1803,7 @@ export function planDrlImportMerge(
           incomingScore: inc.score,
           existing: prev,
           incoming: inc,
-          reason: `Điểm trong file (${inc.score}đ) thấp hơn điểm đang lưu (${prev.score}đ) — mặc định giữ nguyên`,
+          reason: `Điểm trong file (${inc.score}đ) thấp hơn điểm đang lưu (${prev.score}đ), mặc định giữ nguyên`,
         });
       }
     } else if (inc.score > prev.score) {

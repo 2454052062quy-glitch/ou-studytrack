@@ -1077,7 +1077,7 @@ export function SettingsPage({
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                       <Link2 className="w-3.5 h-3.5 text-sky-400" />
-                      Link lịch LMS OU (.ics) — tự cập nhật mỗi học kỳ
+                      Link lịch LMS OU (.ics) • Tự cập nhật mỗi học kỳ
                     </label>
                     <button
                       type="button"
@@ -1106,7 +1106,7 @@ export function SettingsPage({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Sang học kỳ mới (VD: <code>/262/</code>) hoặc khi link gần hết hạn (60 ngày hoặc 1 năm tùy loại xuất lịch), bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây — hệ thống sẽ tự nhắc Push trước khi hết hạn.
+                    Sang học kỳ mới (VD: <code>/262/</code>) hoặc khi link gần hết hạn (60 ngày hoặc 1 năm tùy loại xuất lịch), bạn chỉ cần copy link <em>Xuất lịch</em> mới từ LMS OU rồi dán vào đây, hệ thống sẽ tự nhắc Push trước khi hết hạn.
                   </p>
                   {settings.lmsIcsUrl?.trim() && (
                     <div
@@ -1403,7 +1403,7 @@ export function SettingsPage({
                   <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[11px] text-slate-400 leading-snug">
-                        Mỗi lần cài lại App hoặc bật Push trên trình duyệt khác sẽ tạo 1 dòng riêng — xóa bớt thiết bị cũ để khỏi gửi dư.
+                        Mỗi lần cài lại App hoặc bật Push trên trình duyệt khác sẽ tạo 1 dòng riêng. Bạn có thể xóa bớt thiết bị cũ để khỏi gửi dư.
                       </p>
                       <button
                         type="button"

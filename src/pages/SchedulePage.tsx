@@ -889,7 +889,7 @@ export function SchedulePage({
                         Bạn đã hoàn thành tất cả các môn thi!
                       </div>
                       <p className="text-xs text-slate-300 mt-0.5">
-                        Sang học kỳ mới, bạn chỉ cần nhập file Excel Lịch thi mới — các môn cũ bên dưới sẽ tự thu gọn gọn gàng.
+                        Sang học kỳ mới, bạn chỉ cần nhập file Excel Lịch thi mới, các môn cũ bên dưới sẽ tự thu gọn gọn gàng.
                       </p>
                     </div>
                   </div>

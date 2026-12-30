@@ -137,7 +137,7 @@ export function FeedbackSection({
           setAdminNotice(
             (res.notifiedPush ?? 0) > 0
               ? `Đã đánh dấu sửa & gửi thông báo cảm ơn (Push tới ${res.notifiedPush} thiết bị + thông báo trong app) cho người gửi!`
-              : 'Đã đánh dấu sửa — người gửi sẽ nhận được thông báo cảm ơn ngay khi mở lại OUMate!',
+              : 'Đã đánh dấu sửa, người gửi sẽ nhận được thông báo cảm ơn ngay khi mở lại OUMate!',
           );
         }
       }

@@ -325,7 +325,7 @@ export function ExcelImportModal({
             <div className="p-3.5 rounded-xl bg-sky-500/12 border border-sky-500/35 text-xs text-sky-200 flex items-start gap-2">
               <Eye className="w-4 h-4 shrink-0 mt-0.5 text-sky-400" />
               <div>
-                <strong>Chế độ xem thử an toàn:</strong> Dữ liệu mẫu HK 20261 chỉ hiển thị tạm thời để bạn trải nghiệm giao diện &amp; báo cáo — lịch cá nhân đã lưu của bạn sẽ{' '}
+                <strong>Chế độ xem thử an toàn:</strong> Dữ liệu mẫu HK 20261 chỉ hiển thị tạm thời để bạn trải nghiệm giao diện &amp; báo cáo. Lịch cá nhân đã lưu của bạn sẽ{' '}
                 <strong>không bị xóa hay ẩn mất</strong> và có thể thoát xem thử bất kỳ lúc nào.
               </div>
             </div>
@@ -378,9 +378,9 @@ export function ExcelImportModal({
                     )}
                     <span>
                       {hasMultiSemesters
-                        ? `Phát hiện ${semesterGroups.length} khoảng học khác kỳ — đã tự tách riêng từng kỳ`
+                        ? `Phát hiện ${semesterGroups.length} khoảng học khác kỳ, đã tự tách riêng từng kỳ`
                         : hasJanAmbiguity
-                          ? 'Lịch bắt đầu tháng 1 (giao giữa HK1 và HK2) — kiểm tra mã học kỳ'
+                          ? 'Lịch bắt đầu tháng 1 (giao giữa HK1 và HK2), hãy kiểm tra mã học kỳ'
                           : 'Xác nhận mã học kỳ trước khi lưu'}
                     </span>
                   </div>
@@ -544,7 +544,7 @@ export function ExcelImportModal({
                   <ul className="list-disc list-inside space-y-0.5 text-amber-300/90">
                     {preview.skippedRows.map((row) => (
                       <li key={row.rowNumber}>
-                        Dòng {row.rowNumber}: <strong>{row.courseCode}</strong> ({row.courseName}) —{' '}
+                        Dòng {row.rowNumber}: <strong>{row.courseCode}</strong> ({row.courseName}):{' '}
                         {row.reason}
                       </li>
                     ))}

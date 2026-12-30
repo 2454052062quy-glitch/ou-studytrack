@@ -487,14 +487,14 @@ export function DrlPage({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
                   <History className="w-4 h-4 text-violet-400 shrink-0" />
-                  Lịch sử nhập ĐRL gần đây ({activeBatches.length} lô có thể hoàn tác / chuyển kỳ)
+                  Lịch sử nhập ĐRL gần đây ({activeBatches.length} lần nhập có thể hoàn tác / chuyển kỳ)
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowBatchDrawer((v) => !v)}
                   className="text-violet-300 font-semibold hover:underline cursor-pointer shrink-0"
                 >
-                  {showBatchDrawer ? 'Ẩn' : 'Quản lý lô nhập'}
+                  {showBatchDrawer ? 'Ẩn' : 'Xem lịch sử nhập'}
                 </button>
               </div>
               {showBatchDrawer && (
@@ -524,7 +524,7 @@ export function DrlPage({
                           {onMoveBatchSemester && b.createdIds.length > 0 && validMoveOptions.length > 0 && (
                             <>
                               <select
-                                aria-label="Chọn kỳ đích để chuyển lô nhập"
+                                aria-label="Chọn kỳ đích để chuyển lần nhập"
                                 value={moveTarget}
                                 onChange={(e) =>
                                   setMoveTargetByBatch((prev) => ({

@@ -336,7 +336,7 @@ export function extractErrorMessage(err: unknown, fallback: string): string {
 
   const lower = `${code} ${rawMessage} ${details}`.toLowerCase();
   if (lower.includes('jwt expired') || lower.includes('pgrst301') || lower.includes('invalid jwt')) {
-    return 'Phiên đăng nhập Cloud đã hết hạn — vào Cài đặt bấm Đăng xuất rồi Đăng nhập lại nhé.';
+    return 'Phiên đăng nhập Cloud đã hết hạn. Vào Cài đặt bấm Đăng xuất rồi Đăng nhập lại nhé.';
   }
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
     return 'Không kết nối được tới máy chủ Cloud (mạng yếu hoặc bị chặn). Dữ liệu vẫn an toàn trên máy.';
@@ -1066,7 +1066,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
       ok: false,
-      message: 'Đang mất mạng — mọi thay đổi đã lưu an toàn trên máy.',
+      message: 'Đang mất mạng, mọi thay đổi đã lưu an toàn trên máy.',
       pushedTasks: 0,
       pulledTasks: 0,
       pushedSessions: 0,
@@ -2256,7 +2256,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
       pulledSessions,
     };
   } catch (err) {
-    const msg = extractErrorMessage(err, 'Không thể đồng bộ Cloud — vui lòng thử lại.');
+    const msg = extractErrorMessage(err, 'Không thể đồng bộ Cloud, vui lòng thử lại.');
     return {
       ok: false,
       message: msg,
@@ -2300,7 +2300,7 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
   if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return {
       ok: true,
-      message: 'Đã lưu tạm trên máy — sẽ tự đẩy lên Cloud khi có mạng & đăng nhập.',
+      message: 'Đã lưu tạm trên máy, sẽ tự đẩy lên Cloud khi có mạng & đăng nhập.',
     };
   }
 
@@ -2323,12 +2323,12 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
     const user = await withTimeout(
       getCurrentUser(),
       12_000,
-      'Kết nối Supabase quá lâu (mạng chậm hoặc bị chặn). Link đã lưu trên máy — thử bấm lại khi mạng ổn định hơn.',
+      'Kết nối Supabase quá lâu (mạng chậm hoặc bị chặn). Link đã lưu trên máy, thử bấm lại khi mạng ổn định hơn.',
     );
     if (!user) {
       return {
         ok: true,
-        message: 'Đã lưu trên máy — hãy đăng nhập Cloud Sync để đồng bộ sang Apps Script.',
+        message: 'Đã lưu trên máy. Hãy đăng nhập Cloud Sync để đồng bộ sang Apps Script.',
       };
     }
 
@@ -2347,7 +2347,7 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
         ),
       ),
       12_000,
-      'Lưu lên Cloud quá 12 giây (mạng yếu). Link đã được lưu tạm trên máy — thử lại bằng 4G hoặc Wi-Fi khác nhé.',
+      'Lưu lên Cloud quá 12 giây (mạng yếu). Link đã được lưu tạm trên máy, thử lại bằng 4G hoặc Wi-Fi khác nhé.',
     );
 
     if (error) {
@@ -2361,7 +2361,7 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
       ok: false,
       message: extractErrorMessage(
         err,
-        'Không thể kết nối Cloud (timeout). Link đã lưu trên máy — vui lòng thử lại.',
+        'Không thể kết nối Cloud (timeout). Link đã lưu trên máy, vui lòng thử lại.',
       ),
     };
   }
@@ -2372,7 +2372,7 @@ export async function saveLmsIcsUrl(rawUrl: string): Promise<{
   return {
     ok: true,
     message: trimmed
-      ? 'Đã lưu link LMS lên Cloud (chưa xác minh nội dung lịch — hãy bấm "Quét LMS OU" để kiểm tra kết nối thực tế).'
+      ? 'Đã lưu link LMS lên Cloud (chưa xác minh nội dung lịch, hãy bấm "Quét LMS OU" để kiểm tra kết nối thực tế).'
       : 'Đã xóa link LMS trong Cài đặt Cloud (sẽ quay lại dùng biến dự phòng nếu có).',
   };
 }

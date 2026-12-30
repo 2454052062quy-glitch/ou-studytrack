@@ -74,8 +74,8 @@ export function buildEveningReportEmailHtml(params: {
   html += `<div style="padding:12px 14px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#0f172a;margin-bottom:6px;">📅 Lịch học ${escapeHtml(tomorrowWeekdayLabel)} (${escapeHtml(tomorrowShortDate)})</div>`;
   if (tomorrowClasses.length === 0) {
     html += hasImportedSchedule
-      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học — nghỉ ngơi hoặc ôn bài nhé!</p>'
-      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này — vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
+      ? '<p style="margin:0;font-size:13px;color:#64748b;">Ngày mai trống lịch học, nghỉ ngơi hoặc ôn bài nhé!</p>'
+      : '<p style="margin:0;font-size:13px;color:#64748b;">Bạn chưa nhập thời khóa biểu học kỳ này. Vào OUMate → Import TKB để nhận báo lịch học tự động mỗi tối nhé!</p>';
   } else {
     html += '<ul style="margin:0;padding-left:18px;font-size:13px;color:#1e293b;">';
     for (const c of tomorrowClasses) {
@@ -91,7 +91,7 @@ export function buildEveningReportEmailHtml(params: {
   if (tomorrowDeadlines.length > 0) {
     html += `<div style="padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin-bottom:12px;"><div style="font-size:13px;font-weight:700;color:#92400e;margin-bottom:6px;">⏰ Deadline cần lưu ý ngày mai (${tomorrowDeadlines.length})</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#78350f;">`;
     for (const d of tomorrowDeadlines) {
-      html += `<li><strong>${formatTimeHHMM(d.dueAt)}</strong> — ${escapeHtml(d.title)}</li>`;
+      html += `<li><strong>${formatTimeHHMM(d.dueAt)}</strong> • ${escapeHtml(d.title)}</li>`;
     }
     html += '</ul></div>';
   }
@@ -272,18 +272,18 @@ export function buildEveningReport(
 
   if (tomorrowFinalExams.length > 0) {
     bodyLines.push(
-      '💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức — chúc bạn mai thi thật tốt nhé!',
+      '💪 Tối nay ôn nhẹ lại ý trọng tâm, chuẩn bị thẻ SV và ngủ sớm giữ sức. Chúc bạn mai thi thật tốt nhé!',
     );
   } else if (tomorrowMajorEvents.length > 0) {
     bodyLines.push(
-      '💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé — chúc bạn ngày mai thật tự tin!',
+      '💪 Chuẩn bị sẵn sàng rồi ngủ sớm giữ sức nhé. Chúc bạn ngày mai thật tự tin!',
     );
   } else if (isFridayNightFree) {
-    bodyLines.push('✨ Cuối tuần rồi — nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
+    bodyLines.push('✨ Cuối tuần rồi, nghỉ ngơi, thư giãn và nạp lại năng lượng thật thoải mái nhé!');
   } else if (isSaturdayNightFree) {
     bodyLines.push('✨ Chúc bạn ngày Chủ Nhật thật bình yên và vui vẻ nhé!');
   } else if (isSundayNight) {
-    bodyLines.push('✨ Ngủ sớm nhé — chúc bạn tuần mới học tập thật hiệu quả!');
+    bodyLines.push('✨ Ngủ sớm nhé, chúc bạn tuần mới học tập thật hiệu quả!');
   }
 
   const appOrigin =

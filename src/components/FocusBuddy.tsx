@@ -14,7 +14,7 @@ function getBuddyCaption(
   progressPct: number,
 ): string {
   if (finished) {
-    if (kind === 'sprout') return 'Nở hoa rực rỡ rồi — giỏi quá đi!';
+    if (kind === 'sprout') return 'Nở hoa rực rỡ rồi, giỏi quá đi!';
     if (kind === 'mochi') return 'Yay! Bé Mochi vỗ tay khen bạn nè!';
     return 'Chín mọng rồi! Hoàn thành xuất sắc!';
   }
@@ -25,7 +25,7 @@ function getBuddyCaption(
   }
   if (kind === 'sprout') {
     if (progressPct < 30) return 'Hạt mầm đang vươn chồi cùng bạn...';
-    if (progressPct < 65) return 'Mọc lá xanh rồi — giữ nhịp nhé!';
+    if (progressPct < 65) return 'Mọc lá xanh rồi, giữ nhịp nhé!';
     return 'Sắp nở hoa rồi, cố thêm chút nữa!';
   }
   if (kind === 'mochi') {

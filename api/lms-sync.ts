@@ -211,7 +211,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(502).json({
         ok: false,
         error: looksHtml
-          ? 'Link LMS trả về trang đăng nhập/HTML (có thể token đã hết hạn). Các deadline cũ vẫn được bảo toàn — hãy lấy lại link Xuất lịch (.ics) mới.'
+          ? 'Link LMS trả về trang đăng nhập/HTML (có thể token đã hết hạn). Các deadline cũ vẫn được bảo toàn, hãy lấy lại link Xuất lịch (.ics) mới.'
           : 'Nội dung trả về từ URL không phải định dạng lịch iCalendar (thiếu BEGIN:VCALENDAR).',
       });
     }

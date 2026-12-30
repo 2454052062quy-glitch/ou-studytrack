@@ -185,7 +185,7 @@ export function PersonalizationSection({
         updateCfg({ bgEnabled: true, bgVersion: Date.now() });
         setBgStatus({
           ok: true,
-          text: `Đã cập nhật hình nền mới (${info.sizeKb} KB — chỉ lưu riêng trên máy này).`,
+          text: `Đã cập nhật hình nền mới (${info.sizeKb} KB, chỉ lưu riêng trên máy này).`,
         });
       } else {
         // Save uncropped original so user can re-crop later, and open interactive crop modal right away!
@@ -314,7 +314,7 @@ export function PersonalizationSection({
     try {
       const name = cfg.companionName || 'OUMate';
       const res = await sendTestPushNotification({
-        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OUMate — Thử nghiệm Thông báo',
+        title: cfg.companionName ? `💌 ${name} nhắc nè` : 'OUMate: Thử nghiệm Thông báo',
         body: cfg.remindQuote,
         url: '/',
         tag,

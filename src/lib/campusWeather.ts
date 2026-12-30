@@ -616,8 +616,8 @@ export function analyzeCampusWeatherAndCommute(params: {
       severity: isStorm || peakRain.precipMm >= 2.5 ? 'alert' : 'warn',
       badge: `Mưa ${peakRain.rainProb}%`,
       title: isStorm
-        ? `Mưa giông ${timeLabel} — mang áo mưa`
-        : `Có thể mưa ${peakRain.rainProb}% ${timeLabel} — mang áo mưa`,
+        ? `Mưa giông ${timeLabel}, nhớ mang áo mưa`
+        : `Có thể mưa ${peakRain.rainProb}% ${timeLabel}, nhớ mang áo mưa`,
       detail:
         todayInPerson.length > 0
           ? `Khung giờ đi/về tại ${campus.shortName} (~${peakRain.precipMm}mm). Nhớ bọc chống nước laptop.`
@@ -636,7 +636,7 @@ export function analyzeCampusWeatherAndCommute(params: {
       kind: 'heat',
       severity: 'warn',
       badge: peakHeat.uvIndex >= 9 ? `UV ${Math.round(peakHeat.uvIndex)}` : `${Math.round(peakHeat.apparentTemp)}°C`,
-      title: `Nắng gắt lúc ${formatHourLabel(peakHeat.hour)} — mang áo khoác chống nắng`,
+      title: `Nắng gắt lúc ${formatHourLabel(peakHeat.hour)}, nhớ mang áo khoác chống nắng`,
       detail: `Cảm giác ~${Math.round(peakHeat.apparentTemp)}°C${peakHeat.uvIndex >= 8 ? `, UV ${Math.round(peakHeat.uvIndex)}` : ''} tại ${campus.shortName}.`,
     });
   }
@@ -650,7 +650,7 @@ export function analyzeCampusWeatherAndCommute(params: {
       kind: 'cold',
       severity: 'info',
       badge: `${Math.round(coolest.temp)}°C`,
-      title: `Trời mát / gió lớn lúc ${formatHourLabel(coolest.hour)} — mang áo khoác`,
+      title: `Trời mát / gió lớn lúc ${formatHourLabel(coolest.hour)}, nhớ mang áo khoác`,
       detail: `~${Math.round(coolest.temp)}°C${coolest.windKmh >= 25 ? `, gió ${coolest.windKmh} km/h` : ''} tại ${campus.shortName}.`,
     });
   }
@@ -666,11 +666,11 @@ export function analyzeCampusWeatherAndCommute(params: {
       badge: rainPlusRush ? 'Dễ kẹt nặng' : isGoingHome ? 'Giờ tan tầm' : 'Giờ cao điểm',
       title: isGoingHome
         ? rainPlusRush
-          ? `Mưa trùng giờ tan tầm (${campus.shortName}) — xem đường về`
-          : `Giờ tan tầm từ ${campus.shortName} — xem đường né kẹt`
+          ? `Mưa trùng giờ tan tầm (${campus.shortName}), xem đường về`
+          : `Giờ tan tầm từ ${campus.shortName}, xem đường né kẹt`
         : rainPlusRush
-          ? `Mưa trùng giờ cao điểm — đi sớm 20p tới ${campus.shortName}`
-          : `Giờ cao điểm tới ${campus.shortName} — đi sớm 10–15p`,
+          ? `Mưa trùng giờ cao điểm, đi sớm 20p tới ${campus.shortName}`
+          : `Giờ cao điểm tới ${campus.shortName}, đi sớm 10–15p`,
       detail: campus.rushNote,
     });
   }
@@ -691,11 +691,11 @@ export function analyzeCampusWeatherAndCommute(params: {
 
     let tip = 'Thời tiết dễ chịu.';
     if (peakTomRain) {
-      tip = `Có khả năng mưa ${peakTomRain.rainProb}% lúc ${formatHourLabel(peakTomRain.hour)} — nhớ để sẵn áo mưa${tomorrowInPerson.length > 0 ? ' trong balo' : ''}!`;
+      tip = `Có khả năng mưa ${peakTomRain.rainProb}% lúc ${formatHourLabel(peakTomRain.hour)}, nhớ để sẵn áo mưa${tomorrowInPerson.length > 0 ? ' trong balo' : ''}!`;
     } else if (peakTomUv >= 9 || maxT >= 36) {
-      tip = 'Nắng khá gắt — nhớ mang áo khoác chống nắng & nước uống.';
+      tip = 'Nắng khá gắt, nhớ mang áo khoác chống nắng & nước uống.';
     } else if (minT <= 23) {
-      tip = 'Sáng sớm hơi mát — nên mang thêm áo khoác nhẹ.';
+      tip = 'Sáng sớm hơi mát, nên mang thêm áo khoác nhẹ.';
     }
     tomorrowSummary = `${campus.shortName} (${minT}–${maxT}°C): ${tip}`;
   }
