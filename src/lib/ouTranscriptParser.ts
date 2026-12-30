@@ -1730,6 +1730,35 @@ export function formatShortSemesterLabel(semesterOrder: number, fallback: string
 }
 
 /**
+ * Pick the most authoritative cumulative ĐRL summary row across semesters.
+ * Prevents an ungraded future semester (e.g., HK2 26-27 with drlScore = null)
+ * that merely echoes a previous/stale cumDrlScore from overriding or mislabeling
+ * the latest semester with actual finalized term ĐRL (e.g., HK1 26-27).
+ */
+export function pickLatestCumDrlSummary(
+  summaries: SemesterSummary[],
+): SemesterSummary | null {
+  const drlWithScores = [...summaries]
+    .filter((s) => s.cumDrlScore !== null && s.semesterOrder > 0)
+    .sort((a, b) => b.semesterOrder - a.semesterOrder);
+  if (drlWithScores.length === 0) return null;
+
+  const latestGradedDrlOrder = summaries.reduce(
+    (max, s) => (s.drlScore !== null && s.semesterOrder > max ? s.semesterOrder : max),
+    0,
+  );
+  return (
+    drlWithScores.find(
+      (s) => s.drlScore !== null && s.semesterOrder >= latestGradedDrlOrder,
+    ) ??
+    drlWithScores.find((s) => s.semesterOrder >= latestGradedDrlOrder) ??
+    drlWithScores.find((s) => s.drlScore !== null) ??
+    drlWithScores[0] ??
+    null
+  );
+}
+
+/**
  * Deduplicates retaken courses by keeping the highest GPA score per courseCode
  * (matches OU credit system regulation).
  */
@@ -1924,10 +1953,7 @@ export function computeGpaAnalytics(
     });
   }
 
-  const drlWithScores = [...summaries]
-    .filter((s) => s.cumDrlScore !== null && s.semesterOrder > 0)
-    .sort((a, b) => b.semesterOrder - a.semesterOrder);
-  const latestCumDrlEntry = drlWithScores[0] ?? null;
+  const latestCumDrlEntry = pickLatestCumDrlSummary(summaries);
   const latestCumDrl = latestCumDrlEntry?.cumDrlScore ?? null;
   const latestCumDrlSemesterOrder = latestCumDrlEntry?.semesterOrder ?? null;
   const latestCumDrlSemesterName = latestCumDrlEntry?.semesterName ?? '';

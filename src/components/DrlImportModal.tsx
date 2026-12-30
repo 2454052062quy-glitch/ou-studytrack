@@ -591,7 +591,7 @@ export function DrlImportModal({
                   )}
                   {effectivePreview.diagnostics.articleMismatches.map((m) => (
                     <p key={m.article} className="text-[11.5px]">
-                      • Điều {m.article}: phiếu ghi <strong>{m.printedEarned}đ</strong>, tổng các dòng đọc được là{' '}
+                      • Điều {m.article}: Phiếu ghi <strong>{m.printedEarned}đ</strong>, tổng các dòng đọc được là{' '}
                       <strong>{m.summedActivities}đ</strong>.
                     </p>
                   ))}

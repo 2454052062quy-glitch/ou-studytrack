@@ -1392,7 +1392,7 @@ export function App() {
         ? ` (bỏ qua ${res.skippedConflictIds.length} dòng đã chỉnh sửa sau đó)`
         : '';
     showToast(
-      `Đã hoàn tác lô nhập ${formatOuSemesterShort(res.semesterKey)}: khôi phục ${res.restoredCount}, gỡ ${res.deletedCount} dòng${conflictNote}.`,
+      `Đã hoàn tác lô nhập ${formatOuSemesterShort(res.semesterKey)}: Khôi phục ${res.restoredCount}, gỡ ${res.deletedCount} dòng${conflictNote}.`,
     );
     if (navigator.onLine) void syncWithCloud();
   };

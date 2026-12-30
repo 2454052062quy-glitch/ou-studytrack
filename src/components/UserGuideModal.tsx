@@ -223,12 +223,20 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           {section === 'gpa' && (
             <div className="space-y-3">
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-white text-sm">Phân tích Bảng điểm &amp; Giả lập điểm cuối kỳ chuẩn OU</div>
+                <div className="font-bold text-white text-sm">1. Phân tích Bảng điểm, Cập nhật bổ sung &amp; Liên kết ĐRL</div>
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Vào <code>tienichsv.ou.edu.vn</code> → <strong>Xem điểm</strong> → bấm <strong>Xuất Excel</strong> để tải file <code>Diem.xlsx</code>.</li>
-                  <li>Mở tab <strong>Bảng điểm &amp; GPA</strong> → bấm <strong>Import Bảng điểm .xlsx</strong>. App tự lọc môn điều kiện/miễn học (GDTC, GDQP, BHYT...) đúng quy chế OU và vẽ biểu đồ xu hướng GPA từng học kỳ.</li>
-                  <li>Chuyển sang tab con <strong>Giả lập điểm</strong>: Chọn tỷ lệ điểm quá trình – cuối kỳ (<code>50-50</code>, <code>40-60</code>, <code>30-70</code>, <code>20-80</code> hoặc tự nhập), nhập điểm quá trình → hệ thống tính ngay điểm thi cuối kỳ cần đạt cho từng mức <code>B / B+ / A / A+</code> và cập nhật GPA tích lũy dự kiến.</li>
+                  <li>Mở tab <strong>Bảng điểm &amp; GPA</strong> → bấm <strong>Import Bảng điểm .xlsx</strong>. Hệ thống mặc định <strong>cập nhật bổ sung an toàn</strong>: Tự lọc môn điều kiện/miễn học (GDTC, GDQP, Tiếng Anh căn bản, Bảo lưu), không xóa môn kỳ cũ và không ghi đè điểm đã chốt hay tổng kết khi bạn tải nhầm file cũ.</li>
+                  <li><strong>Tự động liên kết sang tab Điểm rèn luyện:</strong> Điểm ĐRL học kỳ, xếp loại và ĐRL tích lũy trong file bảng điểm tự động cập nhật sang tab <strong>Điểm rèn luyện</strong> (có đối chiếu <em>Trùng khớp / Chênh lệch</em> với minh chứng PDF). Nếu file mới có điểm ĐRL hoặc mã nhóm khác với bản đang lưu, app hiện bảng đối chiếu để bạn xác nhận trước khi lưu.</li>
                 </ol>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div className="font-bold text-white text-sm">2. Giả lập điểm cuối kỳ &amp; Lộ trình tốt nghiệp</div>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li>Chuyển sang tab con <strong>Giả lập điểm</strong>: Chọn tỷ lệ điểm quá trình – cuối kỳ (<code>50-50</code>, <code>40-60</code>, <code>30-70</code>, <code>20-80</code> hoặc tự nhập), nhập điểm quá trình → hệ thống tính ngay điểm thi cuối kỳ cần đạt cho từng mức <code>B / B+ / A / A+</code> và cập nhật GPA tích lũy dự kiến.</li>
+                  <li>Mở <strong>Mục tiêu GPA &amp; Lộ trình tốt nghiệp</strong> để đặt GPA mục tiêu, tổng tín chỉ ngành và xem gợi ý các môn học cải thiện hiệu quả nhất.</li>
+                </ul>
               </div>
             </div>
           )}
@@ -236,13 +244,22 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           {section === 'drl' && (
             <div className="space-y-3">
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-white text-sm">Theo dõi Điểm rèn luyện (Hỗ trợ cả Quy chế cũ &amp; TT 40/2026)</div>
+                <div className="font-bold text-white text-sm">1. Nhập PDF / Paste ĐRL chuẩn 2 quy chế &amp; Chống nhầm kỳ</div>
                 <ol className="list-decimal pl-5 space-y-1">
                   <li>Đăng nhập <code>renluyensv.ou.edu.vn</code> → chọn học kỳ muốn xem → vào <strong>Xem kết quả rèn luyện</strong> → bấm <strong>In</strong> → chọn <strong>Lưu dưới dạng PDF</strong>.</li>
-                  <li>Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> → chọn đúng học kỳ (ví dụ <code>HK3 25–26</code> hay <code>HK1 26–27</code>) rồi thả file PDF vào.</li>
-                  <li>Hệ thống tự áp đúng quy chế: Kỳ <code>≤ 253</code> áp khung cũ (<code>20/25/20/25/10</code>, Khá từ 65đ); từ <code>HK1 26–27 (261+)</code> áp khung mới <strong>Thông tư 40/2026</strong> (<code>25/20/20/15/20</code>, Khá từ 70đ).</li>
-                  <li>Bấm <strong>+ Thêm sự kiện</strong> để lưu các hoạt động ĐRL sắp mở đăng ký từ Facebook Đoàn–Hội và tạo Task nhắc săn slot trước giờ mở.</li>
+                  <li>Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> → chọn đúng <strong>Kỳ đích</strong> (tách biệt hoàn toàn với kỳ Thời khóa biểu) rồi thả file PDF vào và tick xác nhận kỳ đích trước khi lưu.</li>
+                  <li><strong>Tự phát hiện sai quy chế:</strong> Kỳ <code>≤ 253</code> áp khung cũ (<code>20/25/20/25/10</code>, Khá từ 65đ); từ <code>HK1 26–27 (261+)</code> áp khung mới <strong>Thông tư 40/2026</strong> (<code>25/20/20/15/20</code>, Khá từ 70đ). Nếu nạp file kỳ cũ vào kỳ mới (hoặc ngược lại), app tự chặn và gợi ý chuyển đúng học kỳ.</li>
                 </ol>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div className="font-bold text-white text-sm">2. Đối chiếu Bảng điểm ↔ PDF, Chống trùng &amp; Hoàn tác lô nhập</div>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li><strong>Tự ghép &amp; Đối chiếu thông minh:</strong> Tự sửa lỗi PDF ngắt giữa âm tiết, phát hiện hoạt động gần trùng, giảm điểm hoặc vắng mặt trong file mới (mặc định giữ an toàn, chỉ thay đổi khi bạn xác nhận). Chạm biểu tượng bút chì để sửa tên hiển thị — bản sửa tay được giữ nguyên qua các lần nạp PDF sau.</li>
+                  <li><strong>Đối chiếu hai nguồn:</strong> Khi kỳ đó có cả <em>Bảng điểm .xlsx</em> và <em>PDF minh chứng</em>, app tách bạch điểm minh chứng, dự báo từng Điều và điểm chính thức, đồng thời báo rõ <strong>Trùng khớp 100%</strong> hoặc <strong>Chênh lệch bao nhiêu điểm</strong>.</li>
+                  <li><strong>Quản lý lô nhập:</strong> Bấm <strong>Quản lý lô nhập</strong> ngay trên trang ĐRL để <strong>Hoàn tác</strong> lô vừa nhập hoặc <strong>Chuyển kỳ</strong> nhanh nếu trước đó lưu nhầm học kỳ.</li>
+                  <li>Bấm <strong>+ Thêm sự kiện</strong> để lưu hoạt động ĐRL sắp mở đăng ký và tạo Task nhắc săn slot trước giờ mở.</li>
+                </ul>
               </div>
             </div>
           )}

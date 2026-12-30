@@ -541,12 +541,23 @@ export async function rollbackDrlImportBatchLocal(batchId: string): Promise<{
   const skippedConflictIds: string[] = [];
 
   await db.transaction('rw', db.drlActivities, async () => {
+    const allCurrent = await db.drlActivities.toArray();
+    const byId = new Map<string, DrlActivity>(allCurrent.map((a) => [a.id, a]));
+    const byBizKey = new Map<string, DrlActivity>();
+    for (const a of allCurrent) {
+      const bk = buildDrlActivityBusinessKey(a);
+      const prev = byBizKey.get(bk);
+      if (!prev || (prev.deletedAt && !a.deletedAt)) byBizKey.set(bk, a);
+    }
+
     const toPut: DrlActivity[] = [];
     for (const [id, afterSnap] of Object.entries(batch.afterSnapshots)) {
-      const current = await db.drlActivities.get(id);
-      // Detect post-batch modification conflict
-      if (current && current.updatedAt > afterSnap.updatedAt) {
-        skippedConflictIds.push(id);
+      const current = byId.get(id) ?? byBizKey.get(buildDrlActivityBusinessKey(afterSnap));
+      // Detect post-batch modification conflict numerically (safe across JS "Z" vs Postgres "+00:00"!)
+      const curMs = current ? Date.parse(current.updatedAt) : NaN;
+      const afterMs = Date.parse(afterSnap.updatedAt);
+      if (current && Number.isFinite(curMs) && Number.isFinite(afterMs) && curMs > afterMs) {
+        skippedConflictIds.push(current.id);
         continue;
       }
 
@@ -563,9 +574,10 @@ export async function rollbackDrlImportBatchLocal(batchId: string): Promise<{
           deletedCount += 1;
         }
       } else {
-        // Row existed before this batch -> restore exact pre-batch state
+        // Row existed before this batch -> restore exact pre-batch state under current authoritative ID
         toPut.push({
           ...beforeSnap,
+          id: current?.id ?? beforeSnap.id,
           updatedAt: now,
           dirty: true,
         });

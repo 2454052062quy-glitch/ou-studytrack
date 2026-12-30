@@ -13,6 +13,7 @@ import {
   saveExams,
   type ExamRecord,
 } from './ouExamParser';
+import { migrateDrlImportBatchIds } from './drlImportBatches';
 import {
   normalizeDrlComparisonText,
   validateOuSemesterKey,
@@ -2047,19 +2048,23 @@ export async function syncWithCloud(): Promise<SyncResult> {
 
       const dirtyDrl = await db.drlActivities.filter((d) => Boolean(d.dirty)).toArray();
       if (!dPullErr && dirtyDrl.length > 0) {
-        const { itemsToPush: reconciledDrl, rekeyedOldIds: rekeyedDrlOldIds } =
-          reconcileUserScopedRecords(
-            dirtyDrl,
-            remoteDrlIds,
-            user.id,
-            (d) => `drl|${d.semesterKey}|${d.status}|${d.article}|${d.eventName}|${d.evidenceDetail}`,
-            { remoteIdByNaturalKey: remoteDrlIdByNaturalKey },
-          );
+        const {
+          itemsToPush: reconciledDrl,
+          rekeyedOldIds: rekeyedDrlOldIds,
+          rekeyMap: drlRekeyMap,
+        } = reconcileUserScopedRecords(
+          dirtyDrl,
+          remoteDrlIds,
+          user.id,
+          (d) => `drl|${d.semesterKey}|${d.status}|${d.article}|${d.eventName}|${d.evidenceDetail}`,
+          { remoteIdByNaturalKey: remoteDrlIdByNaturalKey },
+        );
 
         // Preserve existing remote ID by canonical business key & never revive a newer deleted remote row with an older local row
         const drlToPush: DrlActivity[] = [];
         const healedLocalDrl: DrlActivity[] = [];
         const extraRekeyDeletes: string[] = [...rekeyedDrlOldIds];
+        const fullDrlRekeyMap: Record<string, string> = { ...drlRekeyMap };
         for (const candidate of reconciledDrl) {
           const bk = buildDrlSyncBusinessKey(candidate);
           const remotePeer = remoteDrlById.get(candidate.id) ?? remoteDrlByBizKey.get(bk);
@@ -2070,11 +2075,17 @@ export async function syncWithCloud(): Promise<SyncResult> {
             remotePeer.updatedAt > candidate.updatedAt
           ) {
             healedLocalDrl.push({ ...remotePeer, dirty: false });
-            if (candidate.id !== remotePeer.id) extraRekeyDeletes.push(candidate.id);
+            if (candidate.id !== remotePeer.id) {
+              extraRekeyDeletes.push(candidate.id);
+              fullDrlRekeyMap[candidate.id] = remotePeer.id;
+            }
             continue;
           }
           const targetId = remotePeer ? remotePeer.id : candidate.id;
-          if (targetId !== candidate.id) extraRekeyDeletes.push(candidate.id);
+          if (targetId !== candidate.id) {
+            extraRekeyDeletes.push(candidate.id);
+            fullDrlRekeyMap[candidate.id] = targetId;
+          }
           drlToPush.push({ ...candidate, id: targetId });
         }
 
@@ -2115,12 +2126,14 @@ export async function syncWithCloud(): Promise<SyncResult> {
               ...drlToPush.map((d) => ({ ...d, dirty: false })),
               ...healedLocalDrl,
             ]);
+            migrateDrlImportBatchIds(fullDrlRekeyMap);
           } else if (!extraTableWarning) {
             extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
           }
         } else if (healedLocalDrl.length > 0 || finalDrlDeletes.length > 0) {
           if (finalDrlDeletes.length > 0) await db.drlActivities.bulkDelete(finalDrlDeletes);
           if (healedLocalDrl.length > 0) await db.drlActivities.bulkPut(healedLocalDrl);
+          migrateDrlImportBatchIds(fullDrlRekeyMap);
         }
       }
       if (!dPullErr && parsedRemoteDrl.length > 0) {

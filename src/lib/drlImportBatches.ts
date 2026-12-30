@@ -63,6 +63,58 @@ export function updateDrlImportBatch(
 }
 
 /**
+ * Migrates stored DRL batch ledger IDs whenever Cloud Sync re-keys local parser UUIDs
+ * (`P_id`) to user-scoped Cloud UUIDs (`S_id`), so Undo & Move-Semester work seamlessly
+ * even AFTER syncing to Supabase!
+ */
+export function migrateDrlImportBatchIds(rekeyMap: Record<string, string>): void {
+  const keys = Object.keys(rekeyMap);
+  if (keys.length === 0) return;
+  const batches = loadDrlImportBatches();
+  if (batches.length === 0) return;
+
+  let changed = false;
+  const next = batches.map((b) => {
+    let batchChanged = false;
+    const nextCreatedIds = b.createdIds.map((id) => {
+      const mapped = rekeyMap[id];
+      if (mapped && mapped !== id) {
+        batchChanged = true;
+        return mapped;
+      }
+      return id;
+    });
+
+    const nextBefore: Record<string, DrlActivity | null> = {};
+    for (const [id, snap] of Object.entries(b.beforeSnapshots)) {
+      const mapped = rekeyMap[id] ?? id;
+      if (mapped !== id) batchChanged = true;
+      nextBefore[mapped] = snap ? { ...snap, id: mapped } : null;
+    }
+
+    const nextAfter: Record<string, DrlActivity> = {};
+    for (const [id, snap] of Object.entries(b.afterSnapshots)) {
+      const mapped = rekeyMap[id] ?? id;
+      if (mapped !== id) batchChanged = true;
+      nextAfter[mapped] = { ...snap, id: mapped };
+    }
+
+    if (!batchChanged) return b;
+    changed = true;
+    return {
+      ...b,
+      createdIds: nextCreatedIds,
+      beforeSnapshots: nextBefore,
+      afterSnapshots: nextAfter,
+    };
+  });
+
+  if (changed) {
+    persistDrlImportBatches(next);
+  }
+}
+
+/**
  * Persists the user's independently viewed DRL semester so importing a new TKB semester
  * (e.g. tkb2.xlsx -> 20262) NEVER hijacks the DRL tab or import modal target semester (DR08)!
  */

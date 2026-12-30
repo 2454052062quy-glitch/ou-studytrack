@@ -662,24 +662,24 @@ export function detectDrlRegulationSignals(
     if (art.article === 1) {
       if (art.maxScore === 20) legacyEvidence.push('Điều 1 trần 20đ (quy chế cũ ≤ HK3 25-26)');
       else if (art.maxScore === 25) newEvidence.push('Điều 1 trần 25đ (quy chế mới TT 40/2026 ≥ HK1 26-27)');
-      if (titleLow.includes('ý thức học tập')) legacyEvidence.push('Điều 1: “ý thức học tập” (quy chế cũ)');
+      if (titleLow.includes('ý thức học tập')) legacyEvidence.push('Điều 1: “Ý thức học tập” (quy chế cũ)');
       else if (titleLow.includes('pháp luật') || titleLow.includes('nội quy')) {
-        newEvidence.push('Điều 1: “pháp luật / nội quy” (quy chế mới)');
+        newEvidence.push('Điều 1: “Pháp luật / Nội quy” (quy chế mới)');
       }
     } else if (art.article === 2) {
       if (art.maxScore === 25) legacyEvidence.push('Điều 2 trần 25đ (quy chế cũ ≤ HK3 25-26)');
       else if (art.maxScore === 20) newEvidence.push('Điều 2 trần 20đ (quy chế mới TT 40/2026 ≥ HK1 26-27)');
       if (titleLow.includes('chấp hành nội quy') || titleLow.includes('quy định của nhà trường')) {
-        legacyEvidence.push('Điều 2: “chấp hành nội quy” (quy chế cũ)');
+        legacyEvidence.push('Điều 2: “Chấp hành nội quy” (quy chế cũ)');
       } else if (titleLow.includes('tinh thần') || titleLow.includes('thái độ trong học tập')) {
-        newEvidence.push('Điều 2: “tinh thần và thái độ trong học tập” (quy chế mới)');
+        newEvidence.push('Điều 2: “Tinh thần và thái độ trong học tập” (quy chế mới)');
       }
     } else if (art.article === 4) {
       if (art.maxScore === 25) legacyEvidence.push('Điều 4 trần 25đ (quy chế cũ ≤ HK3 25-26)');
       else if (art.maxScore === 15) newEvidence.push('Điều 4 trần 15đ (quy chế mới TT 40/2026 ≥ HK1 26-27)');
-      if (titleLow.includes('phẩm chất công dân')) legacyEvidence.push('Điều 4: “phẩm chất công dân” (quy chế cũ)');
+      if (titleLow.includes('phẩm chất công dân')) legacyEvidence.push('Điều 4: “Phẩm chất công dân” (quy chế cũ)');
       else if (titleLow.includes('trách nhiệm công dân')) {
-        newEvidence.push('Điều 4: “trách nhiệm công dân” (quy chế mới)');
+        newEvidence.push('Điều 4: “Trách nhiệm công dân” (quy chế mới)');
       }
     } else if (art.article === 5) {
       if (art.maxScore === 10) legacyEvidence.push('Điều 5 trần 10đ (quy chế cũ ≤ HK3 25-26)');
@@ -776,7 +776,7 @@ export function checkDrlRegulationCompatibility(
     return {
       compatible: false,
       severity: 'conflict',
-      message: `Xung đột quy chế với ${formatOuSemesterShort(semCheck.normalized)}: file mang cấu trúc ${expectedLabel}${capDesc ? ` — lệch trần ${capDesc}` : ''}. Vui lòng chọn đúng học kỳ để tránh trộn nhầm dữ liệu!`,
+      message: `Xung đột quy chế với ${formatOuSemesterShort(semCheck.normalized)}: File mang cấu trúc ${expectedLabel}${capDesc ? ` — lệch trần ${capDesc}` : ''}. Vui lòng chọn đúng học kỳ để tránh trộn nhầm dữ liệu!`,
       mismatchedArticles,
     };
   }

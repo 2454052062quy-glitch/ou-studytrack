@@ -627,8 +627,8 @@ export function TranscriptImportModal({
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-400">
-                            Đang lưu: nhóm <strong className="text-slate-200">{gc.existing.groupCode || 'trống'}</strong>{' '}
-                            → File mới: nhóm <strong className="text-amber-300">{gc.incoming.groupCode || 'trống'}</strong>
+                            Đang lưu: Nhóm <strong className="text-slate-200">{gc.existing.groupCode || 'trống'}</strong>{' '}
+                            → File mới: Nhóm <strong className="text-amber-300">{gc.incoming.groupCode || 'trống'}</strong>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                             {(
@@ -670,7 +670,7 @@ export function TranscriptImportModal({
                 <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2">
                   <div className="font-bold text-amber-300 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    {mergePlan.scoreConflicts.length} môn có điểm khác với điểm đã chốt (VD: phúc khảo)
+                    {mergePlan.scoreConflicts.length} môn có điểm khác với điểm đã chốt (VD: Phúc khảo)
                   </div>
                   <p className="text-[11px] text-amber-200/90">
                     Mặc định giữ nguyên điểm cũ để an toàn. Đánh dấu môn bên dưới nếu bạn xác nhận cập nhật sang điểm mới:

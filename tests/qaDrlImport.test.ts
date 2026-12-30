@@ -673,7 +673,9 @@ describe.skipIf(!HAS_DRL_FIXTURES)('OUMate QA DRL Full Regression Suite (DR01–
     await importDrlMergePlanLocal(r00, '20253');
     const sums = await db.semesterSummaries.toArray();
     expect(sums.find((s) => s.semesterOrder === 20261)?.drlScore).toBe(90);
-    expect(computeGpaAnalytics(await db.gradeRecords.toArray(), sums).latestCumDrl).toBe(84);
+    const analyticsA = computeGpaAnalytics(await db.gradeRecords.toArray(), sums);
+    expect(analyticsA.latestCumDrl).toBe(84);
+    expect(analyticsA.latestCumDrlSemesterOrder).toBe(20261);
 
     // Simulate transient network drop on drl_activities push -> retry succeeds cleanly with 45 active rows!
     mockRemote.failTableOnce = 'drl_activities';
@@ -695,6 +697,16 @@ describe.skipIf(!HAS_DRL_FIXTURES)('OUMate QA DRL Full Regression Suite (DR01–
     const itemToDelete = activeAfterSyncA.find((a) => a.semesterKey === '20261')!;
     await softDeleteDrlActivityLocal(itemToDelete.id);
     setOnline(true);
+    expect((await syncWithCloud()).ok).toBe(true);
+
+    // Post-sync batch rollback test: import R02 again after deleting or add a manual/batch item, sync (rekeys P_id -> S_id!), then rollback MUST succeed!
+    const r08 = await parsePdfFixture('R08_261.pdf', '20261');
+    const batchPostSync = await importDrlMergePlanLocal(r08, '20261', { sourceName: 'R08_261.pdf' });
+    expect(batchPostSync.addedCount).toBe(1);
+    expect((await syncWithCloud()).ok).toBe(true);
+    const rbAfterSync = await rollbackDrlImportBatchLocal(batchPostSync.batchId!);
+    expect(rbAfterSync.ok).toBe(true);
+    expect(rbAfterSync.deletedCount).toBe(1);
     expect((await syncWithCloud()).ok).toBe(true);
 
     // Device B fresh login & pull

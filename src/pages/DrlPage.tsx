@@ -40,6 +40,7 @@ import {
   OU_DRL_EVENT_TYPES,
 } from '../lib/ouDrlParser';
 import type { DrlImportBatchRecord } from '../lib/drlImportBatches';
+import { pickLatestCumDrlSummary } from '../lib/ouTranscriptParser';
 import { formatDateTimeVN } from '../lib/dateUtils';
 
 interface DrlPageProps {
@@ -229,12 +230,10 @@ export function DrlPage({
       .sort((a, b) => a.order - b.order);
   }, [summaries, activeItems]);
 
-  const latestCumDrlEntry = useMemo(() => {
-    const withCum = [...summaries]
-      .filter((s) => s.cumDrlScore !== null && s.semesterOrder > 0)
-      .sort((a, b) => b.semesterOrder - a.semesterOrder);
-    return withCum[0] ?? null;
-  }, [summaries]);
+  const latestCumDrlEntry = useMemo(
+    () => pickLatestCumDrlSummary(summaries),
+    [summaries],
+  );
   const latestCumDrl = latestCumDrlEntry?.cumDrlScore ?? null;
 
   const filteredUpcoming = useMemo(() => {
@@ -360,7 +359,9 @@ export function DrlPage({
             {officialSummaryForSelected !== null
               ? officialDiffersFromPdf
                 ? `Bảng điểm OU • PDF hiện ${earnedActivityTotal}đ`
-                : 'Đã chốt trên bảng điểm OU'
+                : earnedItems.length > 0
+                  ? 'Khớp 100% với minh chứng PDF'
+                  : 'Đã chốt trên bảng điểm OU'
               : isCompletePdfSemester
                 ? isNewReg
                   ? 'Đã đủ điểm nền (TT 40/2026)'
@@ -451,18 +452,33 @@ export function DrlPage({
             </div>
           )}
 
-          {/* DR16: Official Transcript vs PDF Evidence Divergence Banner */}
-          {officialDiffersFromPdf && officialSummaryForSelected && (
-            <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
-              <div className="leading-relaxed">
-                <strong>Đối chiếu hai nguồn ({formatOuSemesterShort(activeSemester)}):</strong> Bảng điểm OU chốt{' '}
-                <strong className="text-white">{officialSummaryForSelected.drlScore}đ</strong> (
-                {officialSummaryForSelected.drlRank || classifyDrlScore(officialSummaryForSelected.drlScore!, activeSemester).label}
-                ), trong khi tổng minh chứng PDF hiện tại là{' '}
-                <strong className="text-white">{earnedActivityTotal}đ</strong> ({earnedItems.length} minh chứng). Điểm chính thức từ bảng điểm luôn được ưu tiên giữ nguyên.
+          {/* DR16: Official Transcript <-> PDF Evidence Cross-Check Banner (Match & Divergence!) */}
+          {officialSummaryForSelected !== null && earnedItems.length > 0 && (
+            officialDiffersFromPdf ? (
+              <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
+                <div className="leading-relaxed">
+                  <strong>Đối chiếu hai nguồn ({formatOuSemesterShort(activeSemester)}):</strong> Bảng điểm OU chốt{' '}
+                  <strong className="text-white">{officialSummaryForSelected.drlScore}đ</strong> (
+                  {officialSummaryForSelected.drlRank || classifyDrlScore(officialSummaryForSelected.drlScore!, activeSemester).label}
+                  ), trong khi tổng minh chứng PDF hiện tại là{' '}
+                  <strong className="text-white">{earnedActivityTotal}đ</strong> ({earnedItems.length} minh chứng • chênh lệch{' '}
+                  <strong className="text-amber-300">
+                    {Math.round(Math.abs(officialSummaryForSelected.drlScore! - earnedActivityTotal) * 10) / 10}đ
+                  </strong>
+                  ). Điểm chính thức từ bảng điểm luôn được ưu tiên giữ nguyên.
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+                <div className="leading-relaxed">
+                  <strong>Đối chiếu hai nguồn ({formatOuSemesterShort(activeSemester)}):</strong> Trùng khớp 100% giữa Bảng điểm OU (
+                  <strong className="text-white">{officialSummaryForSelected.drlScore}đ</strong>) và tổng minh chứng PDF (
+                  <strong className="text-white">{earnedActivityTotal}đ</strong> • {earnedItems.length} minh chứng).
+                </div>
+              </div>
+            )
           )}
 
           {/* Section 4: Recent Import Batches Undo / Move-Semester Drawer */}
@@ -809,11 +825,22 @@ export function DrlPage({
                             ? `${cls.label} (PDF)`
                             : cls.label}
                       </div>
-                      {h.pdfCount > 0 && isFullScore && (
+                      {h.pdfCount > 0 && hasOfficial ? (
+                        Math.abs(h.officialScore! - h.pdfCappedScore) <= 0.05 ? (
+                          <div className="text-[10px] text-emerald-300 font-medium">
+                            Khớp PDF ({h.pdfCount} MC)
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-amber-300 font-medium">
+                            PDF {h.pdfCappedScore}đ • Lệch{' '}
+                            {Math.round(Math.abs(h.officialScore! - h.pdfCappedScore) * 10) / 10}đ
+                          </div>
+                        )
+                      ) : h.pdfCount > 0 && isFullScore ? (
                         <div className="text-[10px] text-violet-300">
                           {h.pdfCount} minh chứng
                         </div>
-                      )}
+                      ) : null}
                     </button>
                   );
                 })}
