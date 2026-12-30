@@ -205,12 +205,13 @@ export function DrlPage({
       .sort((a, b) => a.order - b.order);
   }, [summaries, activeItems]);
 
-  const latestCumDrl = useMemo(() => {
+  const latestCumDrlEntry = useMemo(() => {
     const withCum = [...summaries]
-      .filter((s) => s.cumDrlScore !== null)
+      .filter((s) => s.cumDrlScore !== null && s.semesterOrder > 0)
       .sort((a, b) => b.semesterOrder - a.semesterOrder);
-    return withCum[0]?.cumDrlScore ?? null;
+    return withCum[0] ?? null;
   }, [summaries]);
+  const latestCumDrl = latestCumDrlEntry?.cumDrlScore ?? null;
 
   const filteredUpcoming = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -353,8 +354,8 @@ export function DrlPage({
             {latestCumDrl ?? '—'}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-            {drlHistory.length > 0
-              ? `Trung bình ${drlHistory.length} kỳ trước`
+            {latestCumDrlEntry
+              ? `Theo bảng điểm OU (${formatOuSemesterShort(String(latestCumDrlEntry.semesterOrder))})`
               : 'Import bảng điểm .xlsx để hiện'}
           </div>
         </div>

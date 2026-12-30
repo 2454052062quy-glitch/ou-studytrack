@@ -13,7 +13,8 @@ import {
   saveExams,
   type ExamRecord,
 } from './ouExamParser';
-import { isGradeFinalized } from './ouTranscriptParser';
+import { buildSessionBusinessKey } from './ouExcelParser';
+import { buildGradeBusinessKey, isGradeFinalized } from './ouTranscriptParser';
 import {
   loadAttendanceMap,
   loadCourseNotes,
@@ -147,6 +148,10 @@ export function reconcileUserScopedRecords<
   remoteIds: Set<string>,
   userId: string,
   buildNaturalKey: (item: T) => string,
+  options?: {
+    remoteIdByNaturalKey?: Map<string, string>;
+    preferCandidate?: (existing: T, candidate: T) => boolean;
+  },
 ): {
   itemsToPush: T[];
   rekeyedOldIds: string[];
@@ -155,12 +160,17 @@ export function reconcileUserScopedRecords<
   const byTargetId = new Map<string, T>();
   const rekeyedOldIds: string[] = [];
   const rekeyMap: Record<string, string> = {};
+  const remoteIdByKey = options?.remoteIdByNaturalKey;
+  const preferCandidate = options?.preferCandidate;
 
   for (const item of dirtyItems) {
-    const scopedId = deterministicUserUuid(userId, buildNaturalKey(item));
+    const naturalKey = buildNaturalKey(item);
+    const scopedId = deterministicUserUuid(userId, naturalKey);
     let targetId: string;
     if (remoteIds.has(item.id)) {
       targetId = item.id;
+    } else if (remoteIdByKey?.has(naturalKey)) {
+      targetId = remoteIdByKey.get(naturalKey)!;
     } else if (remoteIds.has(scopedId)) {
       targetId = scopedId;
     } else {
@@ -176,6 +186,10 @@ export function reconcileUserScopedRecords<
     const existing = byTargetId.get(targetId);
     if (!existing) {
       byTargetId.set(targetId, candidate);
+    } else if (preferCandidate) {
+      if (preferCandidate(existing, candidate)) {
+        byTargetId.set(targetId, candidate);
+      }
     } else {
       // If one is active and the other was soft-deleted during re-import, keep the active one!
       const existingDeleted = Boolean(existing.deletedAt);
@@ -196,6 +210,86 @@ export function reconcileUserScopedRecords<
     rekeyedOldIds: Array.from(new Set(rekeyedOldIds)).filter((id) => !byTargetId.has(id)),
     rekeyMap,
   };
+}
+
+function buildDrlSyncBusinessKey(
+  d: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail'>,
+): string {
+  const rawSem = (d.semesterKey || '').trim();
+  const sem = /^\d{3}$/.test(rawSem) ? `20${rawSem}` : rawSem;
+  return `${sem}|${d.status}|${d.article}|${d.eventName.trim().toLowerCase()}|${(d.evidenceDetail || '').trim().toLowerCase()}`;
+}
+
+function mergeSummaryNonRegressively(
+  base: SemesterSummary,
+  incoming: SemesterSummary,
+  preferIncomingOnConflict: boolean,
+): { merged: SemesterSummary; changedFromBase: boolean } {
+  const baseHasTerm = base.termGpa4 !== null || base.termCredits !== null;
+  const incHasTerm = incoming.termGpa4 !== null || incoming.termCredits !== null;
+  // Never let a blank-term summary downgrade a finalized-term summary's academic metrics
+  const incomingIsBlankOverFinal = baseHasTerm && !incHasTerm;
+
+  const pickAcademic = <K extends 'termGpa4' | 'termCredits' | 'cumGpa4' | 'cumCredits'>(
+    key: K,
+  ): SemesterSummary[K] => {
+    const bVal = base[key];
+    const iVal = incoming[key];
+    if (iVal === null) return bVal;
+    if (bVal === null) return incomingIsBlankOverFinal ? bVal : iVal;
+    if (incomingIsBlankOverFinal) return bVal;
+    return preferIncomingOnConflict ? iVal : bVal;
+  };
+
+  const pickDrlNum = <K extends 'drlScore' | 'cumDrlScore'>(key: K): SemesterSummary[K] => {
+    const bVal = base[key];
+    const iVal = incoming[key];
+    if (iVal === null) return bVal;
+    if (bVal === null) return iVal;
+    return preferIncomingOnConflict ? iVal : bVal;
+  };
+
+  const pickStr = <K extends 'drlRank' | 'academicRank'>(
+    key: K,
+    isAcademic: boolean,
+  ): string => {
+    const bVal = (base[key] || '').trim();
+    const iVal = (incoming[key] || '').trim();
+    if (!iVal) return bVal;
+    if (!bVal) return isAcademic && incomingIsBlankOverFinal ? bVal : iVal;
+    if (isAcademic && incomingIsBlankOverFinal) return bVal;
+    return preferIncomingOnConflict ? iVal : bVal;
+  };
+
+  const merged: SemesterSummary = {
+    ...base,
+    semesterName: base.semesterName || incoming.semesterName,
+    semesterOrder: base.semesterOrder || incoming.semesterOrder,
+    termGpa4: pickAcademic('termGpa4'),
+    termCredits: pickAcademic('termCredits'),
+    cumGpa4: pickAcademic('cumGpa4'),
+    cumCredits: pickAcademic('cumCredits'),
+    academicRank: pickStr('academicRank', true),
+    drlScore: pickDrlNum('drlScore'),
+    drlRank: pickStr('drlRank', false),
+    cumDrlScore: pickDrlNum('cumDrlScore'),
+    updatedAt:
+      preferIncomingOnConflict && incoming.updatedAt > base.updatedAt
+        ? incoming.updatedAt
+        : base.updatedAt,
+  };
+
+  const changedFromBase =
+    merged.termGpa4 !== base.termGpa4 ||
+    merged.termCredits !== base.termCredits ||
+    merged.cumGpa4 !== base.cumGpa4 ||
+    merged.cumCredits !== base.cumCredits ||
+    merged.academicRank !== base.academicRank ||
+    merged.drlScore !== base.drlScore ||
+    merged.drlRank !== base.drlRank ||
+    merged.cumDrlScore !== base.cumDrlScore;
+
+  return { merged, changedFromBase };
 }
 
 /**
@@ -1176,10 +1270,22 @@ export async function syncWithCloud(): Promise<SyncResult> {
     if (sessErr) throw sessErr;
 
     if (remoteSessions) {
+      const localSessAll = await db.classSessions.toArray();
+      const localSessById = new Map(localSessAll.map((s) => [s.id, s]));
+      const localSessByBizKey = new Map<string, ClassSession>();
+      for (const s of localSessAll) {
+        const bk = buildSessionBusinessKey(s);
+        const cur = localSessByBizKey.get(bk);
+        if (!cur || (cur.deletedAt && !s.deletedAt) || (cur.dirty && !s.dirty)) {
+          localSessByBizKey.set(bk, s);
+        }
+      }
       const mergedSessions: ClassSession[] = [];
+      const obsoleteLocalSessIds: string[] = [];
       for (const row of remoteSessions as RemoteSessionRow[]) {
-        const local = await db.classSessions.get(row.id);
         const remote = fromRemoteSession(row);
+        const local =
+          localSessById.get(row.id) ?? localSessByBizKey.get(buildSessionBusinessKey(remote));
         if (
           !local ||
           (!local.dirty &&
@@ -1187,7 +1293,13 @@ export async function syncWithCloud(): Promise<SyncResult> {
               (local.gcalSyncStatus === 'pending' && remote.gcalSyncStatus === 'synced')))
         ) {
           mergedSessions.push(remote);
+          if (local && local.id !== remote.id && !local.dirty) {
+            obsoleteLocalSessIds.push(local.id);
+          }
         }
+      }
+      if (obsoleteLocalSessIds.length > 0) {
+        await db.classSessions.bulkDelete(Array.from(new Set(obsoleteLocalSessIds)));
       }
       if (mergedSessions.length > 0) {
         await db.classSessions.bulkPut(mergedSessions);
@@ -1450,7 +1562,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
       }
     }
 
-    // 6. Sync grade_records, semester_summaries & drl_activities (user-scoped UUIDs prevent multi-user RLS collisions)
+    // 6. Sync grade_records, semester_summaries & drl_activities (user-scoped UUIDs + FP-A/B/C business-key guards)
     try {
       const { data: remoteGrades, error: gPullErr } = await supabase
         .from('grade_records')
@@ -1459,11 +1571,62 @@ export async function syncWithCloud(): Promise<SyncResult> {
       if (gPullErr && !extraTableWarning) {
         extraTableWarning = `GPA chưa sync (${gPullErr.message})`;
       }
-      const remoteGradeIds = new Set(
-        ((remoteGrades ?? []) as { id: string }[]).map((r) => r.id),
+
+      const parsedRemoteGrades: GradeRecord[] = ((remoteGrades ?? []) as Record<string, unknown>[]).map(
+        (r) => ({
+          id: r.id as string,
+          semesterName: r.semester_name as string,
+          semesterOrder: Number(r.semester_order),
+          courseCode: r.course_code as string,
+          groupCode: (r.group_code as string) ?? '',
+          courseName: r.course_name as string,
+          credits: Number(r.credits),
+          processScore: r.process_score !== null ? Number(r.process_score) : null,
+          examScore: r.exam_score !== null ? Number(r.exam_score) : null,
+          score10: r.score_10 !== null ? Number(r.score_10) : null,
+          score4: r.score_4 !== null ? Number(r.score_4) : null,
+          letterGrade: (r.letter_grade as GradeRecord['letterGrade']) ?? '',
+          isExempt: Boolean(r.is_exempt),
+          isExcludedFromGpa: Boolean(r.is_excluded_from_gpa),
+          inProgress: Boolean(r.in_progress),
+          updatedAt: r.updated_at as string,
+          deletedAt: (r.deleted_at as string | null) ?? null,
+          dirty: false,
+        }),
       );
 
+      const remoteGradeIds = new Set<string>(parsedRemoteGrades.map((r) => r.id));
+      const remoteGradeById = new Map<string, GradeRecord>(parsedRemoteGrades.map((r) => [r.id, r]));
+      const remoteGradeByBizKey = new Map<string, GradeRecord>();
+      const remoteGradeIdByNaturalKey = new Map<string, string>();
+      for (const rg of parsedRemoteGrades) {
+        const bk = buildGradeBusinessKey(rg);
+        const cur = remoteGradeByBizKey.get(bk);
+        if (
+          !cur ||
+          (cur.deletedAt && !rg.deletedAt) ||
+          (!cur.deletedAt && !rg.deletedAt && !isGradeFinalized(cur) && isGradeFinalized(rg))
+        ) {
+          remoteGradeByBizKey.set(bk, rg);
+        }
+        const natKey = `grade|${rg.semesterOrder}|${rg.courseCode}|${rg.groupCode}`;
+        if (!remoteGradeIdByNaturalKey.has(natKey) || !rg.deletedAt) {
+          remoteGradeIdByNaturalKey.set(natKey, rg.id);
+        }
+      }
+
       const allLocalGrades = await db.gradeRecords.toArray();
+      // Index non-dirty active local grades by business key (FP-A defense if a stale dirty twin exists locally)
+      const localCleanByBizKey = new Map<string, GradeRecord>();
+      for (const lg of allLocalGrades) {
+        if (lg.dirty || lg.deletedAt) continue;
+        const bk = buildGradeBusinessKey(lg);
+        const cur = localCleanByBizKey.get(bk);
+        if (!cur || (!isGradeFinalized(cur) && isGradeFinalized(lg))) {
+          localCleanByBizKey.set(bk, lg);
+        }
+      }
+
       const rawDirtyGrades = allLocalGrades.filter((g) => Boolean(g.dirty));
       const { safeToPush: dirtyGrades, quarantinedDeletes } = partitionSafeGradeDeletes(
         rawDirtyGrades,
@@ -1473,84 +1636,188 @@ export async function syncWithCloud(): Promise<SyncResult> {
         extraTableWarning = `Đã chặn đẩy ${quarantinedDeletes.length} cờ xóa bảng điểm bất thường lên Cloud để bảo toàn lịch sử`;
       }
       if (!gPullErr && dirtyGrades.length > 0) {
-        const { itemsToPush: gradesToPush, rekeyedOldIds: rekeyedGradeOldIds } =
+        const { itemsToPush: reconciledGrades, rekeyedOldIds: rekeyedGradeOldIds } =
           reconcileUserScopedRecords(
             dirtyGrades,
             remoteGradeIds,
             user.id,
             (g) => `grade|${g.semesterOrder}|${g.courseCode}|${g.groupCode}`,
+            {
+              remoteIdByNaturalKey: remoteGradeIdByNaturalKey,
+              preferCandidate: (existing, candidate) => {
+                const exDel = Boolean(existing.deletedAt);
+                const caDel = Boolean(candidate.deletedAt);
+                if (exDel && !caDel) return true;
+                if (!exDel && caDel) return false;
+                // FP-A guard: finalized grade ALWAYS beats blank/in-progress row regardless of timestamp!
+                const exFin = isGradeFinalized(existing);
+                const caFin = isGradeFinalized(candidate);
+                if (!exFin && caFin) return true;
+                if (exFin && !caFin) return false;
+                return candidate.updatedAt >= existing.updatedAt;
+              },
+            },
           );
-        const { error: gPushErr } = await supabase.from('grade_records').upsert(
-          gradesToPush.map((g) => ({
-            id: g.id,
-            user_id: user.id,
-            semester_name: g.semesterName,
-            semester_order: g.semesterOrder,
-            course_code: g.courseCode,
-            group_code: g.groupCode,
-            course_name: g.courseName,
-            credits: g.credits,
-            process_score: g.processScore,
-            exam_score: g.examScore,
-            score_10: g.score10,
-            score_4: g.score4,
-            letter_grade: g.letterGrade,
-            is_exempt: g.isExempt,
-            is_excluded_from_gpa: g.isExcludedFromGpa,
-            in_progress: g.inProgress,
-            updated_at: g.updatedAt,
-            deleted_at: g.deletedAt ?? null,
-          })),
-          { onConflict: 'id' },
-        );
-        if (!gPushErr) {
-          pushedGrades = gradesToPush.length;
-          if (rekeyedGradeOldIds.length > 0) {
-            await db.gradeRecords.bulkDelete(rekeyedGradeOldIds);
+
+        // FP-A CRITICAL PUSH GUARD: Never push a blank/in-progress row over an already-finalized
+        // Cloud or clean local record for the same business key!
+        const safeGradesToPush: GradeRecord[] = [];
+        const healedLocalGrades: GradeRecord[] = [];
+        const blockedLocalIdsToDelete: string[] = [...rekeyedGradeOldIds];
+
+        for (const candidate of reconciledGrades) {
+          const bk = buildGradeBusinessKey(candidate);
+          const remotePeer = remoteGradeById.get(candidate.id) ?? remoteGradeByBizKey.get(bk);
+          const cleanLocalPeer = localCleanByBizKey.get(bk);
+          const finalizedPeer =
+            remotePeer && !remotePeer.deletedAt && isGradeFinalized(remotePeer)
+              ? remotePeer
+              : cleanLocalPeer && !cleanLocalPeer.deletedAt && isGradeFinalized(cleanLocalPeer)
+                ? cleanLocalPeer
+                : null;
+
+          if (finalizedPeer && !candidate.deletedAt && !isGradeFinalized(candidate)) {
+            // Preserve finalized scores; only push if candidate genuinely enriches missing QT/Exam
+            const enrichedProcess = finalizedPeer.processScore ?? candidate.processScore;
+            const enrichedExam = finalizedPeer.examScore ?? candidate.examScore;
+            const enrichesAux =
+              enrichedProcess !== finalizedPeer.processScore ||
+              enrichedExam !== finalizedPeer.examScore;
+            if (enrichesAux) {
+              safeGradesToPush.push({
+                ...finalizedPeer,
+                processScore: enrichedProcess,
+                examScore: enrichedExam,
+                updatedAt: candidate.updatedAt,
+              });
+            } else {
+              healedLocalGrades.push({ ...finalizedPeer, dirty: false });
+              if (candidate.id !== finalizedPeer.id) {
+                blockedLocalIdsToDelete.push(candidate.id);
+              }
+            }
+            continue;
           }
-          await db.gradeRecords.bulkPut(gradesToPush.map((g) => ({ ...g, dirty: false })));
-        } else if (!extraTableWarning) {
-          extraTableWarning = `GPA chưa sync (${gPushErr.message})`;
+
+          // Preserve existing remote ID if business key already lives on Cloud under another UUID
+          const targetId = remotePeer ? remotePeer.id : candidate.id;
+          if (targetId !== candidate.id) {
+            blockedLocalIdsToDelete.push(candidate.id);
+          }
+          safeGradesToPush.push({ ...candidate, id: targetId });
+        }
+
+        const safePushIdSet = new Set(safeGradesToPush.map((g) => g.id));
+        const healedIdSet = new Set(healedLocalGrades.map((g) => g.id));
+        const finalIdsToDelete = Array.from(new Set(blockedLocalIdsToDelete)).filter(
+          (id) => !safePushIdSet.has(id) && !healedIdSet.has(id),
+        );
+
+        if (safeGradesToPush.length > 0) {
+          const { error: gPushErr } = await supabase.from('grade_records').upsert(
+            safeGradesToPush.map((g) => ({
+              id: g.id,
+              user_id: user.id,
+              semester_name: g.semesterName,
+              semester_order: g.semesterOrder,
+              course_code: g.courseCode,
+              group_code: g.groupCode,
+              course_name: g.courseName,
+              credits: g.credits,
+              process_score: g.processScore,
+              exam_score: g.examScore,
+              score_10: g.score10,
+              score_4: g.score4,
+              letter_grade: g.letterGrade,
+              is_exempt: g.isExempt,
+              is_excluded_from_gpa: g.isExcludedFromGpa,
+              in_progress: g.inProgress,
+              updated_at: g.updatedAt,
+              deleted_at: g.deletedAt ?? null,
+            })),
+            { onConflict: 'id' },
+          );
+          if (!gPushErr) {
+            pushedGrades = safeGradesToPush.length;
+            if (finalIdsToDelete.length > 0) {
+              await db.gradeRecords.bulkDelete(finalIdsToDelete);
+            }
+            const cleanToWrite = [
+              ...safeGradesToPush.map((g) => ({ ...g, dirty: false })),
+              ...healedLocalGrades,
+            ];
+            if (cleanToWrite.length > 0) {
+              await db.gradeRecords.bulkPut(cleanToWrite);
+            }
+          } else if (!extraTableWarning) {
+            extraTableWarning = `GPA chưa sync (${gPushErr.message})`;
+          }
+        } else if (healedLocalGrades.length > 0 || finalIdsToDelete.length > 0) {
+          // Blocked all stale blank pushes cleanly without touching Cloud -> heal local IndexedDB!
+          if (finalIdsToDelete.length > 0) {
+            await db.gradeRecords.bulkDelete(finalIdsToDelete);
+          }
+          if (healedLocalGrades.length > 0) {
+            await db.gradeRecords.bulkPut(healedLocalGrades);
+          }
         }
       }
 
-      if (!gPullErr && remoteGrades) {
+      if (!gPullErr && parsedRemoteGrades.length > 0) {
+        const localAfterPush = await db.gradeRecords.toArray();
+        const localById = new Map<string, GradeRecord>(localAfterPush.map((g) => [g.id, g]));
+        const localByBizKey = new Map<string, GradeRecord>();
+        for (const lg of localAfterPush) {
+          const bk = buildGradeBusinessKey(lg);
+          const cur = localByBizKey.get(bk);
+          if (
+            !cur ||
+            (cur.deletedAt && !lg.deletedAt) ||
+            (!isGradeFinalized(cur) && isGradeFinalized(lg)) ||
+            (cur.dirty && !lg.dirty)
+          ) {
+            localByBizKey.set(bk, lg);
+          }
+        }
+
         const merged: GradeRecord[] = [];
-        for (const r of remoteGrades) {
-          const local = await db.gradeRecords.get(r.id as string);
-          const remote: GradeRecord = {
-            id: r.id as string,
-            semesterName: r.semester_name as string,
-            semesterOrder: Number(r.semester_order),
-            courseCode: r.course_code as string,
-            groupCode: (r.group_code as string) ?? '',
-            courseName: r.course_name as string,
-            credits: Number(r.credits),
-            processScore: r.process_score !== null ? Number(r.process_score) : null,
-            examScore: r.exam_score !== null ? Number(r.exam_score) : null,
-            score10: r.score_10 !== null ? Number(r.score_10) : null,
-            score4: r.score_4 !== null ? Number(r.score_4) : null,
-            letterGrade: (r.letter_grade as GradeRecord['letterGrade']) ?? '',
-            isExempt: Boolean(r.is_exempt),
-            isExcludedFromGpa: Boolean(r.is_excluded_from_gpa),
-            inProgress: Boolean(r.in_progress),
-            updatedAt: r.updated_at as string,
-            deletedAt: (r.deleted_at as string | null) ?? null,
-            dirty: false,
-          };
-          // G02 bidirectional guard: never let a blank remote row overwrite a finalized local grade!
+        const obsoleteLocalIds: string[] = [];
+        for (const remote of parsedRemoteGrades) {
+          const bk = buildGradeBusinessKey(remote);
+          const local = localById.get(remote.id) ?? localByBizKey.get(bk);
+          // G02 & FP-A bidirectional guard: never let a blank remote row overwrite a finalized local grade!
           const remoteIsBlankOverLocalFinal =
             Boolean(local) &&
             !local!.deletedAt &&
             isGradeFinalized(local!) &&
             !isGradeFinalized(remote) &&
             !remote.deletedAt;
+
+          const remoteFinalBeatsLocalBlank =
+            Boolean(local) &&
+            !local!.deletedAt &&
+            !isGradeFinalized(local!) &&
+            isGradeFinalized(remote) &&
+            !remote.deletedAt;
+
           if (
             !remoteIsBlankOverLocalFinal &&
-            (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt)))
+            (!local ||
+              remoteFinalBeatsLocalBlank ||
+              (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt)))
           ) {
             merged.push(remote);
+            if (local && local.id !== remote.id) {
+              obsoleteLocalIds.push(local.id);
+            }
           }
+        }
+        const mergedIdSet = new Set(merged.map((g) => g.id));
+        const safeObsoleteIds = Array.from(new Set(obsoleteLocalIds)).filter(
+          (id) => !mergedIdSet.has(id),
+        );
+        if (safeObsoleteIds.length > 0) {
+          await db.gradeRecords.bulkDelete(safeObsoleteIds);
         }
         if (merged.length > 0) {
           await db.gradeRecords.bulkPut(merged);
@@ -1565,69 +1832,164 @@ export async function syncWithCloud(): Promise<SyncResult> {
         .from('semester_summaries')
         .select('*')
         .eq('user_id', user.id);
-      const remoteSummaryIds = new Set(
-        ((remoteSummaries ?? []) as { id: string }[]).map((r) => r.id),
+
+      const parsedRemoteSummaries: SemesterSummary[] = (
+        (remoteSummaries ?? []) as Record<string, unknown>[]
+      ).map((r) => ({
+        id: r.id as string,
+        semesterName: r.semester_name as string,
+        semesterOrder: Number(r.semester_order),
+        termGpa4: r.term_gpa_4 !== null ? Number(r.term_gpa_4) : null,
+        termCredits: r.term_credits !== null ? Number(r.term_credits) : null,
+        cumGpa4: r.cum_gpa_4 !== null ? Number(r.cum_gpa_4) : null,
+        cumCredits: r.cum_credits !== null ? Number(r.cum_credits) : null,
+        drlScore: r.drl_score !== null ? Number(r.drl_score) : null,
+        drlRank: (r.drl_rank as string) ?? '',
+        cumDrlScore: r.cum_drl_score !== null ? Number(r.cum_drl_score) : null,
+        academicRank: (r.academic_rank as string) ?? '',
+        updatedAt: r.updated_at as string,
+        dirty: false,
+      }));
+
+      const remoteSummaryIds = new Set<string>(parsedRemoteSummaries.map((s) => s.id));
+      const remoteSummaryById = new Map<string, SemesterSummary>(
+        parsedRemoteSummaries.map((s) => [s.id, s]),
       );
+      const remoteSummaryByOrder = new Map<number, SemesterSummary>();
+      const remoteSummaryIdByOrderKey = new Map<string, string>();
+      for (const rs of parsedRemoteSummaries) {
+        const cur = remoteSummaryByOrder.get(rs.semesterOrder);
+        if (!cur || rs.updatedAt >= cur.updatedAt) {
+          remoteSummaryByOrder.set(rs.semesterOrder, rs);
+          if (rs.semesterOrder > 0) {
+            remoteSummaryIdByOrderKey.set(`sem|${rs.semesterOrder}`, rs.id);
+          }
+        }
+      }
 
       const dirtySummaries = await db.semesterSummaries.filter((s) => Boolean(s.dirty)).toArray();
       if (!sPullErr && dirtySummaries.length > 0) {
-        const { itemsToPush: summariesToPush, rekeyedOldIds: rekeyedSumOldIds } =
+        const { itemsToPush: reconciledSums, rekeyedOldIds: rekeyedSumOldIds } =
           reconcileUserScopedRecords(
             dirtySummaries,
             remoteSummaryIds,
             user.id,
-            (s) => `sem|${s.semesterOrder}|${s.semesterName}`,
+            (s) => (s.semesterOrder > 0 ? `sem|${s.semesterOrder}` : `sem|${s.semesterOrder}|${s.semesterName}`),
+            {
+              remoteIdByNaturalKey: remoteSummaryIdByOrderKey,
+            },
           );
-        const { error: sPushErr } = await supabase.from('semester_summaries').upsert(
-          summariesToPush.map((s) => ({
-            id: s.id,
-            user_id: user.id,
-            semester_name: s.semesterName,
-            semester_order: s.semesterOrder,
-            term_gpa_4: s.termGpa4,
-            term_credits: s.termCredits,
-            cum_gpa_4: s.cumGpa4,
-            cum_credits: s.cumCredits,
-            drl_score: s.drlScore,
-            drl_rank: s.drlRank,
-            cum_drl_score: s.cumDrlScore,
-            academic_rank: s.academicRank,
-            updated_at: s.updatedAt,
-          })),
-          { onConflict: 'id' },
-        );
-        if (!sPushErr) {
-          if (rekeyedSumOldIds.length > 0) {
-            await db.semesterSummaries.bulkDelete(rekeyedSumOldIds);
+
+        // FP-B & FP-C Cloud push guard: merge non-regressively against remote peer so blank/older summaries never downgrade Cloud
+        const safeSumsToPush: SemesterSummary[] = [];
+        const healedLocalSums: SemesterSummary[] = [];
+        const sumIdsToDelete: string[] = [...rekeyedSumOldIds];
+
+        for (const candidate of reconciledSums) {
+          const remotePeer =
+            remoteSummaryById.get(candidate.id) ??
+            remoteSummaryByOrder.get(candidate.semesterOrder);
+          if (!remotePeer) {
+            safeSumsToPush.push(candidate);
+            continue;
           }
-          await db.semesterSummaries.bulkPut(
-            summariesToPush.map((s) => ({ ...s, dirty: false })),
+          const { merged, changedFromBase } = mergeSummaryNonRegressively(
+            remotePeer,
+            candidate,
+            candidate.updatedAt >= remotePeer.updatedAt,
           );
+          if (candidate.id !== remotePeer.id) {
+            sumIdsToDelete.push(candidate.id);
+          }
+          if (changedFromBase) {
+            safeSumsToPush.push({ ...merged, id: remotePeer.id });
+          } else {
+            healedLocalSums.push({ ...remotePeer, dirty: false });
+          }
+        }
+
+        const safeSumIds = new Set(safeSumsToPush.map((s) => s.id));
+        const healedSumIds = new Set(healedLocalSums.map((s) => s.id));
+        const finalSumDeleteIds = Array.from(new Set(sumIdsToDelete)).filter(
+          (id) => !safeSumIds.has(id) && !healedSumIds.has(id),
+        );
+
+        if (safeSumsToPush.length > 0) {
+          const { error: sPushErr } = await supabase.from('semester_summaries').upsert(
+            safeSumsToPush.map((s) => ({
+              id: s.id,
+              user_id: user.id,
+              semester_name: s.semesterName,
+              semester_order: s.semesterOrder,
+              term_gpa_4: s.termGpa4,
+              term_credits: s.termCredits,
+              cum_gpa_4: s.cumGpa4,
+              cum_credits: s.cumCredits,
+              drl_score: s.drlScore,
+              drl_rank: s.drlRank,
+              cum_drl_score: s.cumDrlScore,
+              academic_rank: s.academicRank,
+              updated_at: s.updatedAt,
+            })),
+            { onConflict: 'id' },
+          );
+          if (!sPushErr) {
+            if (finalSumDeleteIds.length > 0) {
+              await db.semesterSummaries.bulkDelete(finalSumDeleteIds);
+            }
+            await db.semesterSummaries.bulkPut([
+              ...safeSumsToPush.map((s) => ({ ...s, dirty: false })),
+              ...healedLocalSums,
+            ]);
+          }
+        } else if (healedLocalSums.length > 0 || finalSumDeleteIds.length > 0) {
+          if (finalSumDeleteIds.length > 0) {
+            await db.semesterSummaries.bulkDelete(finalSumDeleteIds);
+          }
+          if (healedLocalSums.length > 0) {
+            await db.semesterSummaries.bulkPut(healedLocalSums);
+          }
         }
       }
 
-      if (!sPullErr && remoteSummaries) {
-        const merged: SemesterSummary[] = [];
-        for (const r of remoteSummaries) {
-          const local = await db.semesterSummaries.get(r.id as string);
-          const remote: SemesterSummary = {
-            id: r.id as string,
-            semesterName: r.semester_name as string,
-            semesterOrder: Number(r.semester_order),
-            termGpa4: r.term_gpa_4 !== null ? Number(r.term_gpa_4) : null,
-            termCredits: r.term_credits !== null ? Number(r.term_credits) : null,
-            cumGpa4: r.cum_gpa_4 !== null ? Number(r.cum_gpa_4) : null,
-            cumCredits: r.cum_credits !== null ? Number(r.cum_credits) : null,
-            drlScore: r.drl_score !== null ? Number(r.drl_score) : null,
-            drlRank: (r.drl_rank as string) ?? '',
-            cumDrlScore: r.cum_drl_score !== null ? Number(r.cum_drl_score) : null,
-            academicRank: (r.academic_rank as string) ?? '',
-            updatedAt: r.updated_at as string,
-            dirty: false,
-          };
-          if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
-            merged.push(remote);
+      if (!sPullErr && parsedRemoteSummaries.length > 0) {
+        const localSumsAfterPush = await db.semesterSummaries.toArray();
+        const localSumById = new Map<string, SemesterSummary>(
+          localSumsAfterPush.map((s) => [s.id, s]),
+        );
+        const localSumByOrder = new Map<number, SemesterSummary>();
+        for (const ls of localSumsAfterPush) {
+          const cur = localSumByOrder.get(ls.semesterOrder);
+          if (!cur || (cur.dirty && !ls.dirty)) {
+            localSumByOrder.set(ls.semesterOrder, ls);
           }
+        }
+
+        const merged: SemesterSummary[] = [];
+        const obsoleteSumIds: string[] = [];
+        for (const remote of parsedRemoteSummaries) {
+          const local =
+            localSumById.get(remote.id) ?? localSumByOrder.get(remote.semesterOrder);
+          if (!local) {
+            merged.push(remote);
+          } else if (!local.dirty) {
+            const { merged: safeSum } = mergeSummaryNonRegressively(
+              local,
+              remote,
+              isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt),
+            );
+            merged.push({ ...safeSum, id: remote.id, dirty: false });
+            if (local.id !== remote.id) {
+              obsoleteSumIds.push(local.id);
+            }
+          }
+        }
+        const mergedSumIdSet = new Set(merged.map((s) => s.id));
+        const safeObsoleteSumIds = Array.from(new Set(obsoleteSumIds)).filter(
+          (id) => !mergedSumIdSet.has(id),
+        );
+        if (safeObsoleteSumIds.length > 0) {
+          await db.semesterSummaries.bulkDelete(safeObsoleteSumIds);
         }
         if (merged.length > 0) await db.semesterSummaries.bulkPut(merged);
       }
@@ -1639,9 +2001,34 @@ export async function syncWithCloud(): Promise<SyncResult> {
       if (dPullErr && !extraTableWarning) {
         extraTableWarning = `ĐRL chưa sync (${dPullErr.message})`;
       }
-      const remoteDrlIds = new Set(
-        ((remoteDrl ?? []) as { id: string }[]).map((r) => r.id),
+      const parsedRemoteDrl: DrlActivity[] = ((remoteDrl ?? []) as Record<string, unknown>[]).map(
+        (r) => ({
+          id: r.id as string,
+          semesterKey: r.semester_key as string,
+          article: Number(r.article),
+          eventName: r.event_name as string,
+          evidenceDetail: (r.evidence_detail as string) ?? '',
+          score: Number(r.score),
+          maxScore: Number(r.max_score),
+          status: r.status as DrlActivity['status'],
+          eventType: (r.event_type as DrlActivity['eventType']) ?? 'Khác',
+          format: (r.format as DrlActivity['format']) ?? 'online',
+          campus: (r.campus as string) ?? 'Online',
+          registerDeadline: (r.register_deadline as string | null) ?? null,
+          sourceUrl: (r.source_url as string | null) ?? undefined,
+          updatedAt: r.updated_at as string,
+          deletedAt: (r.deleted_at as string | null) ?? null,
+          dirty: false,
+        }),
       );
+      const remoteDrlIds = new Set<string>(parsedRemoteDrl.map((d) => d.id));
+      const remoteDrlIdByNaturalKey = new Map<string, string>();
+      for (const rd of parsedRemoteDrl) {
+        const natKey = `drl|${rd.semesterKey}|${rd.status}|${rd.article}|${rd.eventName}|${rd.evidenceDetail}`;
+        if (!remoteDrlIdByNaturalKey.has(natKey) || !rd.deletedAt) {
+          remoteDrlIdByNaturalKey.set(natKey, rd.id);
+        }
+      }
 
       const dirtyDrl = await db.drlActivities.filter((d) => Boolean(d.dirty)).toArray();
       if (!dPullErr && dirtyDrl.length > 0) {
@@ -1651,6 +2038,7 @@ export async function syncWithCloud(): Promise<SyncResult> {
             remoteDrlIds,
             user.id,
             (d) => `drl|${d.semesterKey}|${d.status}|${d.article}|${d.eventName}|${d.evidenceDetail}`,
+            { remoteIdByNaturalKey: remoteDrlIdByNaturalKey },
           );
         const { error: dPushErr } = await supabase.from('drl_activities').upsert(
           drlToPush.map((d) => ({
@@ -1683,31 +2071,38 @@ export async function syncWithCloud(): Promise<SyncResult> {
           extraTableWarning = `ĐRL chưa sync (${dPushErr.message})`;
         }
       }
-      if (!dPullErr && remoteDrl) {
+      if (!dPullErr && parsedRemoteDrl.length > 0) {
+        const localDrlAfterPush = await db.drlActivities.toArray();
+        const localDrlById = new Map<string, DrlActivity>(
+          localDrlAfterPush.map((d) => [d.id, d]),
+        );
+        const localDrlByBizKey = new Map<string, DrlActivity>();
+        for (const ld of localDrlAfterPush) {
+          const bk = buildDrlSyncBusinessKey(ld);
+          const cur = localDrlByBizKey.get(bk);
+          if (!cur || (cur.deletedAt && !ld.deletedAt) || (cur.dirty && !ld.dirty)) {
+            localDrlByBizKey.set(bk, ld);
+          }
+        }
+
         const merged: DrlActivity[] = [];
-        for (const r of remoteDrl) {
-          const local = await db.drlActivities.get(r.id as string);
-          const remote: DrlActivity = {
-            id: r.id as string,
-            semesterKey: r.semester_key as string,
-            article: Number(r.article),
-            eventName: r.event_name as string,
-            evidenceDetail: (r.evidence_detail as string) ?? '',
-            score: Number(r.score),
-            maxScore: Number(r.max_score),
-            status: r.status as DrlActivity['status'],
-            eventType: (r.event_type as DrlActivity['eventType']) ?? 'Khác',
-            format: (r.format as DrlActivity['format']) ?? 'online',
-            campus: (r.campus as string) ?? 'Online',
-            registerDeadline: (r.register_deadline as string | null) ?? null,
-            sourceUrl: (r.source_url as string | null) ?? undefined,
-            updatedAt: r.updated_at as string,
-            deletedAt: (r.deleted_at as string | null) ?? null,
-            dirty: false,
-          };
+        const obsoleteDrlIds: string[] = [];
+        for (const remote of parsedRemoteDrl) {
+          const local =
+            localDrlById.get(remote.id) ?? localDrlByBizKey.get(buildDrlSyncBusinessKey(remote));
           if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
             merged.push(remote);
+            if (local && local.id !== remote.id && !local.dirty) {
+              obsoleteDrlIds.push(local.id);
+            }
           }
+        }
+        const mergedDrlIdSet = new Set(merged.map((d) => d.id));
+        const safeObsoleteDrlIds = Array.from(new Set(obsoleteDrlIds)).filter(
+          (id) => !mergedDrlIdSet.has(id),
+        );
+        if (safeObsoleteDrlIds.length > 0) {
+          await db.drlActivities.bulkDelete(safeObsoleteDrlIds);
         }
         if (merged.length > 0) {
           await db.drlActivities.bulkPut(merged);

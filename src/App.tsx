@@ -1256,8 +1256,19 @@ export function App() {
     result: ParsedTranscriptResult,
     options?: TranscriptMergeOptions,
   ) => {
-    if (!result.grades || result.grades.length === 0) {
-      showToast('Không có dòng điểm hợp lệ nào để lưu.');
+    const hasActionableSummary = (result.semesters ?? []).some(
+      (s) =>
+        s.termGpa4 !== null ||
+        s.termCredits !== null ||
+        s.cumGpa4 !== null ||
+        s.cumCredits !== null ||
+        s.drlScore !== null ||
+        s.cumDrlScore !== null ||
+        Boolean(s.drlRank) ||
+        Boolean(s.academicRank),
+    );
+    if ((!result.grades || result.grades.length === 0) && !hasActionableSummary) {
+      showToast('Không có dòng điểm hoặc tổng kết hợp lệ nào để lưu.');
       return;
     }
     const {
@@ -1267,6 +1278,8 @@ export function App() {
       updatedCount,
       keptCount,
       protectedFinalCount,
+      summaryUpdatedCount,
+      protectedSummaryCount,
     } = await importTranscriptLocal(result.grades, result.semesters, options);
 
     // G06 & G07: Immediately reconcile persisted simulator state so no duplicate/stale predictions survive
@@ -1276,8 +1289,10 @@ export function App() {
     const detailBits = [
       `+${addedCount} mới`,
       ...(updatedCount > 0 ? [`${updatedCount} cập nhật`] : []),
+      ...(summaryUpdatedCount > 0 ? [`ĐRL/tổng kết ${summaryUpdatedCount} kỳ`] : []),
       ...(keptCount > 0 ? [`${keptCount} giữ`] : []),
       ...(protectedFinalCount > 0 ? [`bảo toàn ${protectedFinalCount} điểm chốt`] : []),
+      ...(protectedSummaryCount > 0 ? [`giữ tổng kết ${protectedSummaryCount} kỳ`] : []),
     ];
     showToast(
       `Đã lưu bảng điểm (${gradeCount} môn • ${semesterCount} kỳ: ${detailBits.join(', ')})!`,

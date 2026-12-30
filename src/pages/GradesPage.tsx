@@ -433,18 +433,27 @@ export function GradesPage({
       string,
       { name: string; order: number; courses: GradeRecord[]; summary?: SemesterSummary }
     >();
-    const summaryMap = new Map(summaries.map((s) => [s.semesterName, s]));
+    const summaryByOrder = new Map<number, SemesterSummary>();
+    const summaryByName = new Map<string, SemesterSummary>();
+    for (const s of summaries) {
+      if (s.semesterOrder > 0) summaryByOrder.set(s.semesterOrder, s);
+      if (s.semesterName) summaryByName.set(s.semesterName, s);
+    }
 
     for (const g of activeGrades) {
-      let group = map.get(g.semesterName);
+      const groupKey = g.semesterOrder > 0 ? `ord:${g.semesterOrder}` : `name:${g.semesterName}`;
+      let group = map.get(groupKey);
       if (!group) {
+        const matchedSum =
+          (g.semesterOrder > 0 ? summaryByOrder.get(g.semesterOrder) : undefined) ??
+          summaryByName.get(g.semesterName);
         group = {
-          name: g.semesterName,
+          name: matchedSum?.semesterName || g.semesterName,
           order: g.semesterOrder,
           courses: [],
-          summary: summaryMap.get(g.semesterName),
+          summary: matchedSum,
         };
-        map.set(g.semesterName, group);
+        map.set(groupKey, group);
       }
       group.courses.push(g);
     }
@@ -635,7 +644,11 @@ export function GradesPage({
                         className="text-[10.5px] text-amber-300/95 mt-1 leading-snug"
                         title="Nếu lệch do môn vắng/cấm thi (VT/CT) ở bản cũ hoặc môn điều kiện riêng của ngành, hãy bấm Import lại file bảng điểm mới nhất từ tienichsv.ou.edu.vn."
                       >
-                        Cổng OU: <strong>{analytics.officialCumGpa4.toFixed(2)}</strong> · Import lại nếu thiếu môn VT/CT
+                        Cổng OU
+                        {analytics.officialSummarySemesterOrder
+                          ? ` (${formatShortSemesterLabel(analytics.officialSummarySemesterOrder, analytics.officialSummarySemesterName)})`
+                          : ''}
+                        : <strong>{analytics.officialCumGpa4.toFixed(2)}</strong> · Import lại nếu thiếu môn VT/CT
                       </div>
                     )}
                 </>
@@ -674,7 +687,11 @@ export function GradesPage({
               {analytics.officialCumCredits !== null &&
                 analytics.officialCreditsDiff !== 0 && (
                   <div className="text-[10.5px] text-amber-300/95 mt-0.5">
-                    Cổng OU ghi nhận: <strong>{analytics.officialCumCredits} TC</strong>
+                    Cổng OU
+                    {analytics.officialSummarySemesterOrder
+                      ? ` (${formatShortSemesterLabel(analytics.officialSummarySemesterOrder, analytics.officialSummarySemesterName)})`
+                      : ''}
+                    : <strong>{analytics.officialCumCredits} TC</strong>
                   </div>
                 )}
             </div>
@@ -707,8 +724,10 @@ export function GradesPage({
               <div className="text-2xl font-bold text-amber-300 mt-1.5">
                 {analytics.latestCumDrl ?? '—'}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Miễn học: {analytics.exemptCredits} TC • ĐK: {analytics.conditionCredits} TC
+              <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                {analytics.latestCumDrl !== null && analytics.latestCumDrlSemesterOrder
+                  ? `Bảng điểm ${formatShortSemesterLabel(analytics.latestCumDrlSemesterOrder, analytics.latestCumDrlSemesterName)} • Miễn: ${analytics.exemptCredits} TC`
+                  : `Miễn học: ${analytics.exemptCredits} TC • ĐK: ${analytics.conditionCredits} TC`}
               </div>
             </div>
           </div>

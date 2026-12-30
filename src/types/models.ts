@@ -244,9 +244,16 @@ export interface TranscriptRowConflict {
   reason: string;
 }
 
+export interface EmptyTranscriptSemester {
+  semesterOrder: number;
+  semesterName: string;
+  status: 'planned_empty';
+}
+
 export interface ParsedTranscriptResult {
   grades: GradeRecord[];
   semesters: SemesterSummary[];
+  emptySemesters?: EmptyTranscriptSemester[];
   skippedRows: SkippedExcelRow[];
   invalidRows?: InvalidTranscriptRow[];
   duplicateCount?: number;

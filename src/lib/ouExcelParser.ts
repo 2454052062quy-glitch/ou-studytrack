@@ -607,9 +607,16 @@ function isSameScheduleContent(a: ClassSession, b: ClassSession): boolean {
   );
 }
 
+export function buildSessionBusinessKey(
+  s: Pick<ClassSession, 'semesterKey' | 'courseCode' | 'groupCode' | 'date' | 'startPeriod'>,
+): string {
+  return `${(s.semesterKey || '').trim()}|${(s.courseCode || '').trim().toUpperCase()}|${(s.groupCode || '').trim().toUpperCase()}|${s.date}|${s.startPeriod}`;
+}
+
 /**
  * Computes an exact merge plan between existing class sessions and incoming parsed sessions.
  * - Default `'merge'`: NEVER soft-deletes existing sessions absent from the incoming file (fixes T01!).
+ * - Matches existing sessions by `id` OR canonical business key (preserving user-scoped Cloud UUIDs after sync!).
  * - Zero dirty writes when re-importing identical sessions (`tkb2` -> `tkb2lap`).
  * - `'replace_semester'`: strictly scoped to semesters present in `incomingSessions`.
  */
@@ -625,21 +632,31 @@ export function planScheduleMerge(
   const targetSemSet = new Set(targetSemesters);
 
   const existingById = new Map<string, ClassSession>();
-  for (const s of existingSessions) existingById.set(s.id, s);
+  const existingByBizKey = new Map<string, ClassSession>();
+  for (const s of existingSessions) {
+    existingById.set(s.id, s);
+    const bk = buildSessionBusinessKey(s);
+    const cur = existingByBizKey.get(bk);
+    if (!cur || (cur.deletedAt && !s.deletedAt) || (cur.dirty && !s.dirty)) {
+      existingByBizKey.set(bk, s);
+    }
+  }
 
-  const incomingIds = new Set<string>();
+  const matchedExistingIds = new Set<string>();
   const addedSessions: ClassSession[] = [];
   const updatedSessions: ClassSession[] = [];
   const unchangedSessions: ClassSession[] = [];
   const sessionsToWrite: ClassSession[] = [];
 
   for (const inc of incomingSessions) {
-    incomingIds.add(inc.id);
-    const prev = existingById.get(inc.id);
+    const prev = existingById.get(inc.id) ?? existingByBizKey.get(buildSessionBusinessKey(inc));
 
     if (!prev || prev.deletedAt) {
+      const targetId = prev?.id ?? inc.id;
+      matchedExistingIds.add(targetId);
       const nextRec: ClassSession = {
         ...inc,
+        id: targetId,
         googleEventId: prev?.googleEventId ?? null,
         gcalSyncStatus: 'pending',
         updatedAt: nowIso,
@@ -651,6 +668,7 @@ export function planScheduleMerge(
       continue;
     }
 
+    matchedExistingIds.add(prev.id);
     if (isSameScheduleContent(prev, inc)) {
       unchangedSessions.push(prev);
       continue;
@@ -663,6 +681,7 @@ export function planScheduleMerge(
 
     const nextRec: ClassSession = {
       ...inc,
+      id: prev.id,
       googleEventId: prev.googleEventId ?? null,
       gcalSyncStatus: timeOrRoomChanged ? 'pending' : prev.gcalSyncStatus,
       updatedAt: nowIso,
@@ -677,7 +696,7 @@ export function planScheduleMerge(
   const removedSessions: ClassSession[] = [];
 
   for (const prev of existingSessions) {
-    if (prev.deletedAt || incomingIds.has(prev.id)) continue;
+    if (prev.deletedAt || matchedExistingIds.has(prev.id)) continue;
     if (mode === 'replace_semester' && targetSemSet.has(prev.semesterKey)) {
       removedSessions.push(prev);
     } else {

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   FileSpreadsheet,
+  Info,
   ShieldCheck,
   Upload,
   X,
@@ -17,6 +18,7 @@ import {
   formatShortSemesterLabel,
   parseOuTranscriptExcelFile,
   planTranscriptMerge,
+  type GroupChangeResolution,
   type TranscriptMergeOptions,
 } from '../lib/ouTranscriptParser';
 
@@ -39,6 +41,12 @@ const SEMESTER_PRESET_OPTIONS = [
   { order: 20251, label: 'Học kỳ 1 - Năm học 2025–2026 (20251)' },
   { order: 20271, label: 'Học kỳ 1 - Năm học 2027–2028 (20271)' },
 ];
+
+function formatSummaryMetricValue(v: number | string | null | undefined): string {
+  if (v === null || v === undefined) return 'Trống';
+  if (typeof v === 'string') return v.trim() || 'Trống';
+  return String(v);
+}
 
 export function TranscriptImportModal({
   existingGrades,
@@ -63,6 +71,14 @@ export function TranscriptImportModal({
   const [acceptedScoreConflictIds, setAcceptedScoreConflictIds] = useState<Set<string>>(
     () => new Set(),
   );
+  // FP-B & FP-C: Confirmed overrides for differing ĐRL / semester summary values
+  const [acceptedSummaryConflictOrders, setAcceptedSummaryConflictOrders] = useState<Set<number>>(
+    () => new Set(),
+  );
+  // FP-D: Resolution choices for same-semester group-code changes
+  const [groupChangeChoices, setGroupChangeChoices] = useState<
+    Record<string, GroupChangeResolution>
+  >({});
   // Optional change details drawer
   const [showChangesDetail, setShowChangesDetail] = useState(false);
 
@@ -81,6 +97,8 @@ export function TranscriptImportModal({
     setConfirmPartialValid(false);
     setIntraFileChoices({});
     setAcceptedScoreConflictIds(new Set());
+    setAcceptedSummaryConflictOrders(new Set());
+    setGroupChangeChoices({});
     setShowChangesDetail(false);
 
     try {
@@ -88,8 +106,20 @@ export function TranscriptImportModal({
       if (reqId !== parseReqRef.current) return; // Ignore stale async parse!
 
       const invalidCount = parsed.invalidRows?.length ?? 0;
-      if (parsed.grades.length === 0 && invalidCount === 0) {
-        setError('Không tìm thấy môn học nào hợp lệ trong file Excel này.');
+      const hasActionableSummary = parsed.semesters.some(
+        (s) =>
+          s.termGpa4 !== null ||
+          s.termCredits !== null ||
+          s.cumGpa4 !== null ||
+          s.cumCredits !== null ||
+          s.drlScore !== null ||
+          s.cumDrlScore !== null ||
+          Boolean(s.drlRank) ||
+          Boolean(s.academicRank),
+      );
+      const hasEmptyPlanned = (parsed.emptySemesters?.length ?? 0) > 0;
+      if (parsed.grades.length === 0 && !hasActionableSummary && !hasEmptyPlanned && invalidCount === 0) {
+        setError('Không tìm thấy môn học hoặc chỉ số tổng kết hợp lệ trong file Excel này.');
         setRawPreview(null);
         return;
       }
@@ -121,11 +151,18 @@ export function TranscriptImportModal({
       mode: 'merge',
       acceptedScoreConflictIds,
       intraFileChoices,
+      groupChangeChoices,
+      acceptedSummaryConflictOrders,
     }),
-    [acceptedScoreConflictIds, intraFileChoices],
+    [
+      acceptedScoreConflictIds,
+      intraFileChoices,
+      groupChangeChoices,
+      acceptedSummaryConflictOrders,
+    ],
   );
 
-  // Unified single-source-of-truth merge plan for Preview, Save & Toast (G01, G02, G03, Section 4)
+  // Unified single-source-of-truth merge plan for Preview, Save & Toast (G01, G02, G03, FP-A..D)
   const mergePlan = useMemo(() => {
     if (!effectivePreview) return null;
     return planTranscriptMerge(
@@ -138,14 +175,30 @@ export function TranscriptImportModal({
 
   const invalidRows = effectivePreview?.invalidRows ?? [];
   const intraConflicts = effectivePreview?.conflicts ?? [];
+  const emptySemesters = effectivePreview?.emptySemesters ?? [];
   const unresolvedSemester = Boolean(effectivePreview?.hasUnresolvedSemester);
-  const hasValidGrades = Boolean(effectivePreview && effectivePreview.grades.length > 0);
-  const needsPartialConfirm = hasValidGrades && invalidRows.length > 0;
+  const hasActionableSummary = Boolean(
+    effectivePreview?.semesters.some(
+      (s) =>
+        s.termGpa4 !== null ||
+        s.termCredits !== null ||
+        s.cumGpa4 !== null ||
+        s.cumCredits !== null ||
+        s.drlScore !== null ||
+        s.cumDrlScore !== null ||
+        Boolean(s.drlRank) ||
+        Boolean(s.academicRank),
+    ),
+  );
+  const hasValidPayload = Boolean(
+    effectivePreview && (effectivePreview.grades.length > 0 || hasActionableSummary),
+  );
+  const needsPartialConfirm = hasValidPayload && invalidRows.length > 0;
 
   const canConfirm =
     Boolean(effectivePreview) &&
     Boolean(mergePlan) &&
-    hasValidGrades &&
+    hasValidPayload &&
     !unresolvedSemester &&
     (!needsPartialConfirm || confirmPartialValid) &&
     !saving;
@@ -155,6 +208,15 @@ export function TranscriptImportModal({
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSummaryConflict = (semesterOrder: number) => {
+    setAcceptedSummaryConflictOrders((prev) => {
+      const next = new Set(prev);
+      if (next.has(semesterOrder)) next.delete(semesterOrder);
+      else next.add(semesterOrder);
       return next;
     });
   };
@@ -175,7 +237,10 @@ export function TranscriptImportModal({
   const afterStats = mergePlan?.afterStats ?? null;
   const beforeStats = mergePlan?.beforeStats ?? null;
   const totalConflictsCount =
-    intraConflicts.length + (mergePlan?.scoreConflicts.length ?? 0);
+    intraConflicts.length +
+    (mergePlan?.scoreConflicts.length ?? 0) +
+    (mergePlan?.groupChangeConflicts.length ?? 0) +
+    (mergePlan?.summaryConflicts.length ?? 0);
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4">
@@ -208,7 +273,7 @@ export function TranscriptImportModal({
             </p>
             <p className="text-slate-400">
               2. Thả file <code className="text-slate-200">.xlsx</code> vào bên dưới. Hệ thống mặc định{' '}
-              <strong className="text-emerald-300">cập nhật bổ sung an toàn</strong> — không xóa môn kỳ cũ và không ghi đè điểm đã chốt bằng ô trống.
+              <strong className="text-emerald-300">cập nhật bổ sung an toàn</strong> — không xóa môn kỳ cũ, không ghi đè điểm đã chốt hay ĐRL khác giá trị nếu chưa xác nhận.
             </p>
           </div>
 
@@ -235,12 +300,30 @@ export function TranscriptImportModal({
             </div>
           )}
 
-          {/* G09: Invalid out-of-range rows warning & blocker */}
+          {/* FP-D: Empty-course semester banners shown strictly as planned/pending status */}
+          {emptySemesters.length > 0 && (
+            <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-sky-200 flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-sky-300">
+                  Kỳ dự kiến chưa có môn học (không tính thành kỳ đã có kết quả):
+                </div>
+                <p className="text-[11.5px] text-sky-200/90">
+                  {emptySemesters
+                    .map((s) => formatShortSemesterLabel(s.semesterOrder, s.semesterName))
+                    .join(', ')}{' '}
+                  hiện mới có tiêu đề học kỳ trên cổng OU, chưa có môn đăng ký hoặc điểm tổng kết.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* G09 & FP-C: Invalid out-of-range course or summary/ĐRL rows warning & blocker */}
           {invalidRows.length > 0 && (
             <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 space-y-2">
               <div className="font-bold text-rose-300 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                Phát hiện {invalidRows.length} dòng có dữ liệu điểm/tín chỉ không hợp lệ (đã chặn lưu)
+                Phát hiện {invalidRows.length} dòng có dữ liệu điểm/ĐRL/tín chỉ không hợp lệ (đã chặn lưu)
               </div>
               <ul className="space-y-1 text-[11.5px] text-rose-200/95 max-h-36 overflow-y-auto pr-1">
                 {invalidRows.map((inv, idx) => (
@@ -254,7 +337,7 @@ export function TranscriptImportModal({
                   </li>
                 ))}
               </ul>
-              {!hasValidGrades ? (
+              {!hasValidPayload ? (
                 <p className="text-[11px] text-rose-200 font-medium">
                   Không có dòng điểm hợp lệ nào để lưu. Vui lòng kiểm tra lại file Excel gốc từ cổng OU.
                 </p>
@@ -267,8 +350,7 @@ export function TranscriptImportModal({
                     className="mt-0.5 accent-sky-500"
                   />
                   <span>
-                    Tôi đã kiểm tra và chỉ nhập{' '}
-                    <strong>{effectivePreview?.grades.length ?? 0} dòng hợp lệ</strong> (bỏ qua{' '}
+                    Tôi đã kiểm tra và chỉ nhập phần dữ liệu hợp lệ (bỏ qua{' '}
                     {invalidRows.length} dòng lỗi ở trên, không xóa dữ liệu cũ).
                   </span>
                 </label>
@@ -368,7 +450,7 @@ export function TranscriptImportModal({
           )}
 
           {/* Merge Preview (computed on actual post-merge result!) */}
-          {effectivePreview && mergePlan && afterStats && beforeStats && hasValidGrades && (
+          {effectivePreview && mergePlan && afterStats && beforeStats && hasValidPayload && (
             <div className="space-y-3 pt-2 border-t border-slate-800">
               {/* Concise Section 4 #6 change summary strip */}
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 space-y-1.5">
@@ -388,9 +470,15 @@ export function TranscriptImportModal({
                 <p className="text-[11.5px] leading-relaxed text-emerald-200/95">
                   Thêm <strong>{mergePlan.addedGrades.length}</strong> môn · Cập nhật{' '}
                   <strong>{mergePlan.updatedGrades.length}</strong> môn · Giữ{' '}
-                  <strong>{mergePlan.keptGrades.length}</strong> môn ·{' '}
-                  <strong>{afterStats.inProgressCredits} TC</strong> chờ điểm
-                  {totalConflictsCount > 0 ? ` · ${totalConflictsCount} xung đột` : ''} ·{' '}
+                  <strong>{mergePlan.keptGrades.length}</strong> môn
+                  {mergePlan.summaryUpdates.length > 0 && (
+                    <>
+                      {' '}
+                      · Cập nhật ĐRL/tổng kết <strong>{mergePlan.summaryUpdates.length}</strong> kỳ
+                    </>
+                  )}{' '}
+                  · <strong>{afterStats.inProgressCredits} TC</strong> chờ điểm
+                  {totalConflictsCount > 0 ? ` · ${totalConflictsCount} mục cần đối chiếu` : ''} ·{' '}
                   <strong className="text-emerald-300">0 dòng bị xóa</strong>
                 </p>
                 {mergePlan.protectedFinalGrades.length > 0 && (
@@ -398,6 +486,12 @@ export function TranscriptImportModal({
                     Đã tự động bảo toàn{' '}
                     <strong>{mergePlan.protectedFinalGrades.length} môn đã có điểm chốt</strong>{' '}
                     (không bị ghi đè trống bởi file cũ).
+                  </p>
+                )}
+                {mergePlan.protectedSummaryOrders.length > 0 && (
+                  <p className="text-[11px] text-sky-300">
+                    Đã giữ nguyên tổng kết GPA/tín chỉ đã xác minh cho{' '}
+                    <strong>{mergePlan.protectedSummaryOrders.length} học kỳ</strong>.
                   </p>
                 )}
                 {(effectivePreview.duplicateCount ?? 0) > 0 && (
@@ -409,7 +503,7 @@ export function TranscriptImportModal({
 
               {/* Optional expandable change details */}
               {showChangesDetail && (
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 space-y-2 max-h-40 overflow-y-auto">
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 space-y-2 max-h-44 overflow-y-auto">
                   {mergePlan.addedGrades.length > 0 && (
                     <div>
                       <span className="font-semibold text-emerald-300">Thêm mới: </span>
@@ -420,10 +514,26 @@ export function TranscriptImportModal({
                   )}
                   {mergePlan.updatedGrades.length > 0 && (
                     <div>
-                      <span className="font-semibold text-sky-300">Cập nhật: </span>
+                      <span className="font-semibold text-sky-300">Cập nhật môn: </span>
                       {mergePlan.updatedGrades
                         .map((g) => `${g.courseCode} → ${g.score4 !== null ? g.score4.toFixed(1) : 'chờ điểm'}`)
                         .join(', ')}
+                    </div>
+                  )}
+                  {mergePlan.summaryUpdates.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="font-semibold text-violet-300">Cập nhật ĐRL / Tổng kết:</span>
+                      {mergePlan.summaryUpdates.map((su) => (
+                        <div key={su.semesterOrder} className="pl-2 text-slate-300">
+                          • <strong>{formatShortSemesterLabel(su.semesterOrder, su.semesterName)}</strong>:{' '}
+                          {su.diffs
+                            .map(
+                              (d) =>
+                                `${d.label} (${formatSummaryMetricValue(d.existingValue)} → ${formatSummaryMetricValue(d.incomingValue)})`,
+                            )
+                            .join(', ')}
+                        </div>
+                      ))}
                     </div>
                   )}
                   {mergePlan.protectedFinalGrades.length > 0 && (
@@ -434,6 +544,124 @@ export function TranscriptImportModal({
                         .join(', ')}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* FP-B & FP-C: Semester Summary & ĐRL diff conflict confirmation */}
+              {mergePlan.summaryConflicts.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2.5">
+                  <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    Phát hiện chênh lệch ĐRL / Tổng kết ở {mergePlan.summaryConflicts.length} học kỳ
+                  </div>
+                  <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                    Mặc định <strong>giữ nguyên số đang lưu</strong> để tránh bản cũ ghi đè. Chỉ đánh dấu nếu bạn xác nhận cập nhật (tăng hoặc giảm) theo file mới tải:
+                  </p>
+                  <div className="space-y-2">
+                    {mergePlan.summaryConflicts.map((sc) => {
+                      const accepted = acceptedSummaryConflictOrders.has(sc.semesterOrder);
+                      return (
+                        <label
+                          key={sc.semesterOrder}
+                          className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={accepted}
+                            onChange={() => toggleSummaryConflict(sc.semesterOrder)}
+                            className="mt-0.5 accent-amber-500"
+                          />
+                          <div className="space-y-1 min-w-0">
+                            <div className="font-semibold text-white flex flex-wrap items-center gap-1.5">
+                              <span>{formatShortSemesterLabel(sc.semesterOrder, sc.semesterName)}</span>
+                              {sc.isStaleSnapshot && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-semibold">
+                                  File cũ hơn • Đang bảo toàn
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-300">
+                              {sc.diffs.map((d) => (
+                                <span key={d.field}>
+                                  {d.label}:{' '}
+                                  <span className="text-slate-400">
+                                    {formatSummaryMetricValue(d.existingValue)}
+                                  </span>{' '}
+                                  →{' '}
+                                  <strong className="text-amber-300">
+                                    {formatSummaryMetricValue(d.incomingValue)}
+                                  </strong>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* FP-D: Same-semester group-code change reconciliation */}
+              {mergePlan.groupChangeConflicts.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-xs text-amber-200 space-y-2.5">
+                  <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    {mergePlan.groupChangeConflicts.length} môn cùng kỳ có mã nhóm khác — cần đối chiếu
+                  </div>
+                  <p className="text-[11px] text-amber-200/90 leading-relaxed">
+                    Chọn cách xử lý để không tự tạo bản sao nhầm khi đổi nhóm lớp (hoặc cho phép thêm riêng nếu là học lại / thành phần đi kèm):
+                  </p>
+                  <div className="space-y-2">
+                    {mergePlan.groupChangeConflicts.map((gc) => {
+                      const chosen = groupChangeChoices[gc.key] ?? 'keep_existing';
+                      return (
+                        <div
+                          key={gc.key}
+                          className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2"
+                        >
+                          <div className="font-semibold text-white">
+                            {gc.courseCode} • {gc.courseName}{' '}
+                            <span className="text-slate-400 font-normal">
+                              ({formatShortSemesterLabel(gc.semesterOrder, gc.semesterName)})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Đang lưu: nhóm <strong className="text-slate-200">{gc.existing.groupCode || 'trống'}</strong>{' '}
+                            → File mới: nhóm <strong className="text-amber-300">{gc.incoming.groupCode || 'trống'}</strong>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                ['keep_existing', `Giữ nhóm ${gc.existing.groupCode || 'cũ'}`],
+                                ['update_group', `Đổi sang ${gc.incoming.groupCode || 'mới'}`],
+                                ['add_separate', 'Thêm bản ghi riêng'],
+                              ] as const
+                            ).map(([val, label]) => (
+                              <label
+                                key={val}
+                                className="flex items-center gap-1.5 p-2 rounded-lg border border-slate-800 bg-slate-900/70 cursor-pointer text-[11px] text-slate-200"
+                              >
+                                <input
+                                  type="radio"
+                                  name={`grp-${gc.key}`}
+                                  checked={chosen === val}
+                                  onChange={() =>
+                                    setGroupChangeChoices((prev) => ({
+                                      ...prev,
+                                      [gc.key]: val,
+                                    }))
+                                  }
+                                  className="accent-sky-500"
+                                />
+                                <span>{label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

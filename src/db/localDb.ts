@@ -242,9 +242,10 @@ export async function importSemesterSessionsLocal(
 }
 
 /**
- * Imports transcript grades & semester summaries inside a single atomic IndexedDB transaction (G01, G02, G03):
+ * Imports transcript grades & semester summaries inside a single atomic IndexedDB transaction (G01, G02, G03, FP-A..D):
  * - mode = 'merge' (default): NEVER soft-deletes existing grades absent from the file, NEVER overwrites
- *   finalized grades with blank rows, and avoids redundant dirty flags on identical re-imports!
+ *   finalized grades with blank rows, matches existing synced rows by business key (preserving Cloud UUIDs),
+ *   and avoids redundant dirty flags on identical re-imports!
  */
 export async function importTranscriptLocal(
   grades: GradeRecord[],
@@ -258,8 +259,22 @@ export async function importTranscriptLocal(
   keptCount: number;
   protectedFinalCount: number;
   removedCount: number;
+  summaryUpdatedCount: number;
+  protectedSummaryCount: number;
 }> {
-  if (grades.length === 0) {
+  const hasActionableSummary = semesters.some(
+    (s) =>
+      s.termGpa4 !== null ||
+      s.termCredits !== null ||
+      s.cumGpa4 !== null ||
+      s.cumCredits !== null ||
+      s.drlScore !== null ||
+      s.cumDrlScore !== null ||
+      Boolean(s.drlRank) ||
+      Boolean(s.academicRank),
+  );
+
+  if (grades.length === 0 && !hasActionableSummary) {
     return {
       gradeCount: 0,
       semesterCount: 0,
@@ -268,6 +283,8 @@ export async function importTranscriptLocal(
       keptCount: 0,
       protectedFinalCount: 0,
       removedCount: 0,
+      summaryUpdatedCount: 0,
+      protectedSummaryCount: 0,
     };
   }
 
@@ -279,6 +296,8 @@ export async function importTranscriptLocal(
   let keptCount = 0;
   let protectedFinalCount = 0;
   let removedCount = 0;
+  let summaryUpdatedCount = 0;
+  let protectedSummaryCount = 0;
   let totalActiveGrades = 0;
   let totalSummaries = 0;
 
@@ -300,8 +319,15 @@ export async function importTranscriptLocal(
     keptCount = plan.keptGrades.length;
     protectedFinalCount = plan.protectedFinalGrades.length;
     removedCount = plan.removedGrades.length;
+    summaryUpdatedCount = plan.summaryUpdates.length;
+    protectedSummaryCount = plan.protectedSummaryOrders.length;
     totalActiveGrades = plan.mergedActiveGrades.length;
     totalSummaries = plan.mergedSummaries.length;
+
+    // FP-A self-heal: remove any stale local-only un-synced duplicate collapsed into its synced canonical row
+    if (plan.duplicateLocalIdsToDelete.length > 0) {
+      await db.gradeRecords.bulkDelete(plan.duplicateLocalIdsToDelete);
+    }
 
     if (mode === 'replace' && plan.removedGrades.length > 0) {
       for (const old of plan.removedGrades) {
@@ -329,6 +355,8 @@ export async function importTranscriptLocal(
     keptCount,
     protectedFinalCount,
     removedCount,
+    summaryUpdatedCount,
+    protectedSummaryCount,
   };
 }
 
@@ -345,6 +373,14 @@ export async function saveGradeRecordLocal(
   return item;
 }
 
+function buildDrlActivityBusinessKey(
+  a: Pick<DrlActivity, 'semesterKey' | 'status' | 'article' | 'eventName' | 'evidenceDetail'>,
+): string {
+  const rawSem = (a.semesterKey || '').trim();
+  const sem = /^\d{3}$/.test(rawSem) ? `20${rawSem}` : rawSem;
+  return `${sem}|${a.status}|${a.article}|${a.eventName.trim().toLowerCase()}|${(a.evidenceDetail || '').trim().toLowerCase()}`;
+}
+
 export async function importDrlActivitiesLocal(
   semesterKey: string,
   activities: DrlActivity[],
@@ -356,7 +392,6 @@ export async function importDrlActivitiesLocal(
   const normalizedSem =
     /^\d{3}$/.test(semesterKey.trim()) ? `20${semesterKey.trim()}` : semesterKey.trim();
   const shortAlias = normalizedSem.length === 5 ? normalizedSem.slice(2) : normalizedSem;
-  const newIds = new Set(activities.map((a) => a.id));
 
   await db.transaction('rw', db.drlActivities, async () => {
     const all = await db.drlActivities.toArray();
@@ -364,10 +399,55 @@ export async function importDrlActivitiesLocal(
       (a) => a.semesterKey === normalizedSem || a.semesterKey === shortAlias,
     );
 
+    const existingById = new Map<string, DrlActivity>();
+    const existingByBizKey = new Map<string, DrlActivity>();
+    for (const item of existing) {
+      existingById.set(item.id, item);
+      const bk = buildDrlActivityBusinessKey(item);
+      const cur = existingByBizKey.get(bk);
+      if (!cur || (cur.deletedAt && !item.deletedAt) || (cur.dirty && !item.dirty)) {
+        existingByBizKey.set(bk, item);
+      }
+    }
+
+    const matchedIds = new Set<string>();
+    const toWrite: DrlActivity[] = [];
+    for (const inc of activities) {
+      const normalizedInc: DrlActivity = { ...inc, semesterKey: normalizedSem };
+      const prev =
+        existingById.get(normalizedInc.id) ??
+        existingByBizKey.get(buildDrlActivityBusinessKey(normalizedInc));
+      const targetId = prev?.id ?? normalizedInc.id;
+      matchedIds.add(targetId);
+
+      // Avoid rewriting identical synced rows when nothing changed
+      if (
+        prev &&
+        !prev.deletedAt &&
+        prev.semesterKey === normalizedSem &&
+        prev.article === normalizedInc.article &&
+        prev.eventName === normalizedInc.eventName &&
+        prev.evidenceDetail === normalizedInc.evidenceDetail &&
+        prev.score === normalizedInc.score &&
+        prev.maxScore === normalizedInc.maxScore &&
+        prev.status === normalizedInc.status
+      ) {
+        continue;
+      }
+
+      toWrite.push({
+        ...normalizedInc,
+        id: targetId,
+        updatedAt: now,
+        deletedAt: null,
+        dirty: true,
+      });
+    }
+
     // X11 / Section 2 #1: Default 'merge' preserves previously earned DRL records absent from partial imports.
     if (mode === 'replace_semester') {
       for (const old of existing) {
-        if (old.status === 'earned' && !newIds.has(old.id) && !old.deletedAt) {
+        if (old.status === 'earned' && !matchedIds.has(old.id) && !old.deletedAt) {
           await db.drlActivities.update(old.id, {
             deletedAt: now,
             updatedAt: now,
@@ -377,15 +457,9 @@ export async function importDrlActivitiesLocal(
       }
     }
 
-    await db.drlActivities.bulkPut(
-      activities.map((a) => ({
-        ...a,
-        semesterKey: normalizedSem,
-        updatedAt: now,
-        deletedAt: null,
-        dirty: true,
-      })),
-    );
+    if (toWrite.length > 0) {
+      await db.drlActivities.bulkPut(toWrite);
+    }
   });
 
   return { imported: activities.length };

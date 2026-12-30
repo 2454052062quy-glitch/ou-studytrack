@@ -1,4 +1,5 @@
 import type {
+  EmptyTranscriptSemester,
   GradeRecord,
   InvalidTranscriptRow,
   LetterGrade,
@@ -310,6 +311,29 @@ export function isGradeFinalized(g: Pick<GradeRecord, 'inProgress' | 'score10' |
   return !g.inProgress && (g.score4 !== null || g.score10 !== null || Boolean(g.letterGrade));
 }
 
+/**
+ * Stable canonical business identity for a transcript grade record within a student profile.
+ * Independent of local deterministic UUID vs user-scoped Cloud UUID (fixes FP-A!).
+ */
+export function buildGradeBusinessKey(
+  g: Pick<GradeRecord, 'semesterOrder' | 'courseCode' | 'groupCode'>,
+): string {
+  const code = (g.courseCode || '').trim().toUpperCase();
+  const group = (g.groupCode || '').trim().toUpperCase();
+  return `${g.semesterOrder}|${code}|${group}`;
+}
+
+/**
+ * Same-semester + same-course key used to detect group-code changes within the SAME semester
+ * without ever merging two different semesters (fixes FP-D!).
+ */
+export function buildGradeCourseSemesterKey(
+  g: Pick<GradeRecord, 'semesterOrder' | 'courseCode'>,
+): string {
+  const code = (g.courseCode || '').trim().toUpperCase();
+  return `${g.semesterOrder}|${code}`;
+}
+
 function gradesHaveIdenticalAcademicValues(a: GradeRecord, b: GradeRecord): boolean {
   return (
     a.semesterOrder === b.semesterOrder &&
@@ -529,52 +553,116 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
     }
 
     // 2. Semester summary rows (individual key-value or merged line starting with "-")
+    // Strictly distinguishes 0 (valid numeric), blank/dash (null), and malformed/out-of-range (invalidRows — FP-C!)
     if (firstCell.startsWith('-')) {
       const summary = ensureSummary(currentSemester, currentOrder);
       const normFirst = normalizeText(firstCell);
+      const rowNumber = i + 1;
+
+      const recordSummaryInvalid = (column: string, value: string, reason: string) => {
+        const already = invalidRows.some(
+          (r) =>
+            r.courseCode === `HK-${currentOrder}` &&
+            r.column === column &&
+            r.value === value,
+        );
+        if (!already) {
+          invalidRows.push({
+            rowNumber,
+            courseCode: `HK-${currentOrder}`,
+            courseName: currentSemester,
+            column,
+            value,
+            reason,
+          });
+        }
+      };
+
+      const parseStrictSummaryMetric = (
+        rawToken: string,
+        column: string,
+        min: number,
+        max: number | null,
+      ): number | null => {
+        const trimmed = rawToken.trim();
+        if (isEmptyOrDash(trimmed)) return null;
+        const parsed = cellNum(trimmed);
+        if (parsed === null || parsed < min || (max !== null && parsed > max)) {
+          recordSummaryInvalid(
+            column,
+            trimmed,
+            max !== null
+              ? `${column} phải là số trong khoảng ${min}–${max}`
+              : `${column} phải là số không âm`,
+          );
+          return null;
+        }
+        return parsed;
+      };
 
       const segmentMatches = normFirst.match(/-\s*(diem|so tin chi|xep loai|phan loai)/g);
       if ((segmentMatches?.length ?? 0) >= 2) {
-        const grabNum = (pattern: RegExp) => {
-          const m = firstCell.match(pattern);
-          return m ? cellNum(m[1]) : null;
+        const grabRaw = (labelPattern: RegExp): string => {
+          const m = firstCell.match(labelPattern);
+          return m ? (m[1] ?? '').trim() : '';
         };
-        const tGpa = grabNum(/Điểm trung bình học kỳ hệ 4\s*:\s*([0-9.,]+)/i);
-        if (tGpa !== null && tGpa >= 0 && tGpa <= 4) summary.termGpa4 = tGpa;
-        const tCr = grabNum(/Số tín chỉ đạt học kỳ\s*:\s*([0-9.,]+)/i);
-        if (tCr !== null && tCr >= 0) summary.termCredits = tCr;
-        const drl = grabNum(/Điểm rèn luyện học kỳ\s*:\s*([0-9.,]+)/i);
-        if (drl !== null && drl >= 0 && drl <= 100) summary.drlScore = drl;
-        const cGpa = grabNum(/Điểm trung bình tích lũy hệ 4\s*:\s*([0-9.,]+)/i);
-        if (cGpa !== null && cGpa >= 0 && cGpa <= 4) summary.cumGpa4 = cGpa;
-        const cCr = grabNum(/Số tín chỉ tích lũy\s*:\s*([0-9.,]+)/i);
-        if (cCr !== null && cCr >= 0) summary.cumCredits = cCr;
-        const cDrl = grabNum(/Điểm rèn luyện tích lũy\s*:\s*([0-9.,]+)/i);
-        if (cDrl !== null && cDrl >= 0 && cDrl <= 100) summary.cumDrlScore = cDrl;
+        const NEXT_LABEL = '(?=-\\s*(?:Điểm|Số tín chỉ|Xếp loại|Phân loại)|$)';
+        const tGpaRaw = grabRaw(new RegExp(`Điểm trung bình học kỳ hệ 4\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const tGpa = parseStrictSummaryMetric(tGpaRaw, 'GPA học kỳ (hệ 4)', 0, 4);
+        if (tGpa !== null) summary.termGpa4 = tGpa;
 
-        const drlRankM = firstCell.match(/Xếp loại điểm rèn luyện\s*:\s*([^-]+)/i);
-        if (drlRankM && drlRankM[1].trim()) summary.drlRank = drlRankM[1].normalize('NFC').trim();
-        const acadRankM = firstCell.match(/Phân loại điểm trung bình HK\s*:\s*([^-]+)/i);
-        if (acadRankM && acadRankM[1].trim()) summary.academicRank = acadRankM[1].normalize('NFC').trim();
+        const tCrRaw = grabRaw(new RegExp(`Số tín chỉ đạt học kỳ\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const tCr = parseStrictSummaryMetric(tCrRaw, 'Tín chỉ đạt học kỳ', 0, null);
+        if (tCr !== null) summary.termCredits = tCr;
+
+        const drlRaw = grabRaw(new RegExp(`Điểm rèn luyện học kỳ\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const drl = parseStrictSummaryMetric(drlRaw, 'Điểm rèn luyện học kỳ', 0, 100);
+        if (drl !== null) summary.drlScore = drl;
+
+        const cGpaRaw = grabRaw(new RegExp(`Điểm trung bình tích lũy hệ 4\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const cGpa = parseStrictSummaryMetric(cGpaRaw, 'GPA tích lũy (hệ 4)', 0, 4);
+        if (cGpa !== null) summary.cumGpa4 = cGpa;
+
+        const cCrRaw = grabRaw(new RegExp(`Số tín chỉ tích lũy\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const cCr = parseStrictSummaryMetric(cCrRaw, 'Tín chỉ tích lũy', 0, null);
+        if (cCr !== null) summary.cumCredits = cCr;
+
+        const cDrlRaw = grabRaw(new RegExp(`Điểm rèn luyện tích lũy\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        const cDrl = parseStrictSummaryMetric(cDrlRaw, 'Điểm rèn luyện tích lũy', 0, 100);
+        if (cDrl !== null) summary.cumDrlScore = cDrl;
+
+        const drlRankRaw = grabRaw(new RegExp(`Xếp loại điểm rèn luyện\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        if (drlRankRaw && !isEmptyOrDash(drlRankRaw)) {
+          summary.drlRank = drlRankRaw.normalize('NFC').trim();
+        }
+        const acadRankRaw = grabRaw(new RegExp(`Phân loại điểm trung bình HK\\s*:\\s*(.*?)${NEXT_LABEL}`, 'i'));
+        if (acadRankRaw && !isEmptyOrDash(acadRankRaw)) {
+          summary.academicRank = acadRankRaw.normalize('NFC').trim();
+        }
         continue;
       }
 
-      const valNum = cellNum(row[1]);
-      if (normFirst.includes('diem trung binh hoc ky he 4') && valNum !== null && valNum >= 0 && valNum <= 4) {
-        summary.termGpa4 = valNum;
-      } else if (normFirst.includes('so tin chi dat hoc ky') && valNum !== null && valNum >= 0) {
-        summary.termCredits = valNum;
-      } else if (normFirst.includes('diem ren luyen hoc ky') && valNum !== null && valNum >= 0 && valNum <= 100) {
-        summary.drlScore = valNum;
-      } else if (normFirst.includes('xep loai diem ren luyen') && secondCell) {
+      if (normFirst.includes('diem trung binh hoc ky he 4')) {
+        const v = parseStrictSummaryMetric(secondCell, 'GPA học kỳ (hệ 4)', 0, 4);
+        if (v !== null) summary.termGpa4 = v;
+      } else if (normFirst.includes('so tin chi dat hoc ky')) {
+        const v = parseStrictSummaryMetric(secondCell, 'Tín chỉ đạt học kỳ', 0, null);
+        if (v !== null) summary.termCredits = v;
+      } else if (normFirst.includes('diem ren luyen hoc ky')) {
+        const v = parseStrictSummaryMetric(secondCell, 'Điểm rèn luyện học kỳ', 0, 100);
+        if (v !== null) summary.drlScore = v;
+      } else if (normFirst.includes('xep loai diem ren luyen') && secondCell && !isEmptyOrDash(secondCell)) {
         summary.drlRank = secondCell;
-      } else if (normFirst.includes('diem trung binh tich luy he 4') && valNum !== null && valNum >= 0 && valNum <= 4) {
-        summary.cumGpa4 = valNum;
-      } else if (normFirst.includes('so tin chi tich luy') && valNum !== null && valNum >= 0) {
-        summary.cumCredits = valNum;
-      } else if (normFirst.includes('diem ren luyen tich luy') && valNum !== null && valNum >= 0 && valNum <= 100) {
-        summary.cumDrlScore = valNum;
-      } else if (normFirst.includes('phan loai diem trung binh') && secondCell) {
+      } else if (normFirst.includes('diem trung binh tich luy he 4')) {
+        const v = parseStrictSummaryMetric(secondCell, 'GPA tích lũy (hệ 4)', 0, 4);
+        if (v !== null) summary.cumGpa4 = v;
+      } else if (normFirst.includes('so tin chi tich luy')) {
+        const v = parseStrictSummaryMetric(secondCell, 'Tín chỉ tích lũy', 0, null);
+        if (v !== null) summary.cumCredits = v;
+      } else if (normFirst.includes('diem ren luyen tich luy')) {
+        const v = parseStrictSummaryMetric(secondCell, 'Điểm rèn luyện tích lũy', 0, 100);
+        if (v !== null) summary.cumDrlScore = v;
+      } else if (normFirst.includes('phan loai diem trung binh') && secondCell && !isEmptyOrDash(secondCell)) {
         summary.academicRank = secondCell;
       }
       continue;
@@ -859,13 +947,45 @@ export function parseOuTranscriptRows(rows: unknown[][]): ParsedTranscriptResult
     (g) => g.semesterOrder === UNRESOLVED_SEMESTER_ORDER,
   ).length;
 
-  const semesters = Array.from(summaryMap.values())
-    .filter((s) => s.semesterOrder > 0)
-    .sort((a, b) => a.semesterOrder - b.semesterOrder);
+  const courseCountByOrder = new Map<number, number>();
+  for (const g of grades) {
+    if (g.semesterOrder > 0) {
+      courseCountByOrder.set(g.semesterOrder, (courseCountByOrder.get(g.semesterOrder) ?? 0) + 1);
+    }
+  }
+
+  // FP-D: Separate empty-course semester banners (no courses AND no term metrics/ĐRL)
+  // from real semesters so an empty future banner never counts as a completed semester!
+  const semesters: SemesterSummary[] = [];
+  const emptySemesters: EmptyTranscriptSemester[] = [];
+  for (const s of summaryMap.values()) {
+    if (s.semesterOrder <= 0) continue;
+    const courseCount = courseCountByOrder.get(s.semesterOrder) ?? 0;
+    const hasDirectTermEvidence =
+      s.termGpa4 !== null ||
+      s.termCredits !== null ||
+      s.drlScore !== null ||
+      s.cumDrlScore !== null ||
+      Boolean(s.drlRank) ||
+      Boolean(s.academicRank);
+
+    if (courseCount === 0 && !hasDirectTermEvidence) {
+      emptySemesters.push({
+        semesterOrder: s.semesterOrder,
+        semesterName: s.semesterName,
+        status: 'planned_empty',
+      });
+    } else {
+      semesters.push(s);
+    }
+  }
+  semesters.sort((a, b) => a.semesterOrder - b.semesterOrder);
+  emptySemesters.sort((a, b) => a.semesterOrder - b.semesterOrder);
 
   return {
     grades,
     semesters,
+    emptySemesters,
     skippedRows,
     invalidRows,
     duplicateCount,
@@ -884,7 +1004,7 @@ export async function parseOuTranscriptExcelFile(
 }
 
 // ============================================================================
-// Transcript Safe Merge Planner (G01, G02, G03 — Single Source of Truth!)
+// Transcript Safe Merge Planner (G01, G02, G03, FP-A, FP-B, FP-C, FP-D)
 // ============================================================================
 
 export interface TranscriptScoreConflict {
@@ -898,6 +1018,54 @@ export interface TranscriptScoreConflict {
   reason: string;
 }
 
+export type GroupChangeResolution = 'keep_existing' | 'update_group' | 'add_separate';
+
+export interface TranscriptGroupChangeConflict {
+  /** Stable conflict key: `${semesterOrder}|${courseCode}|${incomingGroupCode}` */
+  key: string;
+  semesterOrder: number;
+  semesterName: string;
+  courseCode: string;
+  courseName: string;
+  existing: GradeRecord;
+  incoming: GradeRecord;
+  reason: string;
+}
+
+export type SummaryMetricField =
+  | 'termGpa4'
+  | 'termCredits'
+  | 'cumGpa4'
+  | 'cumCredits'
+  | 'drlScore'
+  | 'drlRank'
+  | 'cumDrlScore'
+  | 'academicRank';
+
+export interface TranscriptSummaryFieldDiff {
+  field: SummaryMetricField;
+  label: string;
+  existingValue: number | string | null;
+  incomingValue: number | string | null;
+}
+
+export interface TranscriptSummaryConflict {
+  semesterOrder: number;
+  semesterName: string;
+  existing: SemesterSummary;
+  incoming: SemesterSummary;
+  diffs: TranscriptSummaryFieldDiff[];
+  /** True when incoming came from a less-complete/older snapshot (e.g., FP05 -> FP01) */
+  isStaleSnapshot: boolean;
+  reason: string;
+}
+
+export interface TranscriptSummaryUpdate {
+  semesterOrder: number;
+  semesterName: string;
+  diffs: TranscriptSummaryFieldDiff[];
+}
+
 export interface TranscriptMergePlan {
   mode: 'merge' | 'replace';
   addedGrades: GradeRecord[];
@@ -905,6 +1073,12 @@ export interface TranscriptMergePlan {
   keptGrades: GradeRecord[];
   protectedFinalGrades: GradeRecord[];
   scoreConflicts: TranscriptScoreConflict[];
+  groupChangeConflicts: TranscriptGroupChangeConflict[];
+  summaryConflicts: TranscriptSummaryConflict[];
+  summaryUpdates: TranscriptSummaryUpdate[];
+  protectedSummaryOrders: number[];
+  /** Local-only un-synced duplicate IDs collapsed into their canonical synced record (FP-A self-heal) */
+  duplicateLocalIdsToDelete: string[];
   removedGrades: GradeRecord[];
   /** Only the grades that actually changed vs existing DB (avoids redundant dirty sync!) */
   gradesToWrite: GradeRecord[];
@@ -924,53 +1098,212 @@ export interface TranscriptMergeOptions {
   acceptedScoreConflictIds?: Set<string>;
   /** Intra-file conflict resolutions: key -> 'kept' | 'alternate' */
   intraFileChoices?: Record<string, 'kept' | 'alternate'>;
+  /** FP-D: Same-semester group-code change resolutions keyed by conflict.key */
+  groupChangeChoices?: Record<string, GroupChangeResolution>;
+  /** FP-B & FP-C: Semester orders whose summary/ĐRL diffs the user explicitly confirmed applying */
+  acceptedSummaryConflictOrders?: Set<number>;
   nowIso?: string;
 }
 
-function mergeTwoSummaries(
+function summaryFieldHasValue(v: number | string | null | undefined): boolean {
+  if (v === null || v === undefined) return false;
+  if (typeof v === 'string') return v.trim().length > 0;
+  return Number.isFinite(v);
+}
+
+function summaryValuesEqual(
+  a: number | string | null | undefined,
+  b: number | string | null | undefined,
+): boolean {
+  const aNorm = typeof a === 'string' ? a.trim() : (a ?? null);
+  const bNorm = typeof b === 'string' ? b.trim() : (b ?? null);
+  if (typeof aNorm === 'number' && typeof bNorm === 'number') {
+    return Math.abs(aNorm - bNorm) < 1e-6;
+  }
+  return aNorm === bNorm;
+}
+
+const SUMMARY_FIELD_META: { field: SummaryMetricField; label: string; isCumulative: boolean; isDrl: boolean }[] = [
+  { field: 'termGpa4', label: 'GPA học kỳ', isCumulative: false, isDrl: false },
+  { field: 'termCredits', label: 'Tín chỉ đạt HK', isCumulative: false, isDrl: false },
+  { field: 'cumGpa4', label: 'GPA tích lũy', isCumulative: true, isDrl: false },
+  { field: 'cumCredits', label: 'Tín chỉ tích lũy', isCumulative: true, isDrl: false },
+  { field: 'academicRank', label: 'Xếp loại học lực HK', isCumulative: false, isDrl: false },
+  { field: 'drlScore', label: 'ĐRL học kỳ', isCumulative: false, isDrl: true },
+  { field: 'drlRank', label: 'Xếp loại ĐRL', isCumulative: false, isDrl: true },
+  { field: 'cumDrlScore', label: 'ĐRL tích lũy', isCumulative: true, isDrl: true },
+];
+
+interface SummaryMergeContext {
+  existingFinCount: number;
+  incomingFinCount: number;
+  acceptedConflict: boolean;
+}
+
+function mergeTwoSummariesSafely(
   existing: SemesterSummary | undefined,
   incoming: SemesterSummary,
   nowIso: string,
-): { merged: SemesterSummary; changed: boolean } {
+  ctx: SummaryMergeContext,
+): {
+  merged: SemesterSummary;
+  changed: boolean;
+  conflict: TranscriptSummaryConflict | null;
+  updateDiffs: TranscriptSummaryFieldDiff[];
+  protectedStale: boolean;
+} {
   if (!existing) {
-    return { merged: { ...incoming, updatedAt: nowIso, dirty: true }, changed: true };
+    const diffs: TranscriptSummaryFieldDiff[] = [];
+    for (const meta of SUMMARY_FIELD_META) {
+      const incVal = incoming[meta.field];
+      if (summaryFieldHasValue(incVal)) {
+        diffs.push({
+          field: meta.field,
+          label: meta.label,
+          existingValue: null,
+          incomingValue: incVal,
+        });
+      }
+    }
+    return {
+      merged: { ...incoming, updatedAt: nowIso, dirty: true },
+      changed: true,
+      conflict: null,
+      updateDiffs: diffs,
+      protectedStale: false,
+    };
   }
-  const merged: SemesterSummary = {
+
+  const existingHasTermSummary =
+    existing.termGpa4 !== null || existing.termCredits !== null;
+  const incomingHasTermSummary =
+    incoming.termGpa4 !== null || incoming.termCredits !== null;
+
+  // FP-B: Determine relative semester completeness (NEVER compare GPA magnitude — legitimate grades can lower GPA!)
+  const incomingIsOlderSnapshot =
+    ctx.incomingFinCount < ctx.existingFinCount ||
+    (existingHasTermSummary && !incomingHasTermSummary && ctx.incomingFinCount <= ctx.existingFinCount);
+  const incomingAdvancesSemester =
+    ctx.incomingFinCount > ctx.existingFinCount ||
+    (!existingHasTermSummary && incomingHasTermSummary && ctx.incomingFinCount >= ctx.existingFinCount);
+
+  const next: SemesterSummary = {
     ...existing,
     semesterName: existing.semesterName || incoming.semesterName,
     semesterOrder: existing.semesterOrder || incoming.semesterOrder,
-    termGpa4: incoming.termGpa4 ?? existing.termGpa4,
-    termCredits: incoming.termCredits ?? existing.termCredits,
-    cumGpa4: incoming.cumGpa4 ?? existing.cumGpa4,
-    cumCredits: incoming.cumCredits ?? existing.cumCredits,
-    drlScore: incoming.drlScore ?? existing.drlScore,
-    drlRank: incoming.drlRank || existing.drlRank,
-    cumDrlScore: incoming.cumDrlScore ?? existing.cumDrlScore,
-    academicRank: incoming.academicRank || existing.academicRank,
   };
-  const changed =
-    merged.termGpa4 !== existing.termGpa4 ||
-    merged.termCredits !== existing.termCredits ||
-    merged.cumGpa4 !== existing.cumGpa4 ||
-    merged.cumCredits !== existing.cumCredits ||
-    merged.drlScore !== existing.drlScore ||
-    merged.drlRank !== existing.drlRank ||
-    merged.cumDrlScore !== existing.cumDrlScore ||
-    merged.academicRank !== existing.academicRank;
+
+  const conflictDiffs: TranscriptSummaryFieldDiff[] = [];
+  const appliedDiffs: TranscriptSummaryFieldDiff[] = [];
+
+  for (const meta of SUMMARY_FIELD_META) {
+    const field = meta.field;
+    const prevVal = existing[field];
+    const incVal = incoming[field];
+
+    // Incoming omitted/blank -> always keep existing (never wipe with blank!)
+    if (!summaryFieldHasValue(incVal)) continue;
+
+    // Identical value -> no change
+    if (summaryValuesEqual(prevVal, incVal)) continue;
+
+    // Filling a previously empty field (e.g., FP03 -> FP04 ĐRL kỳ, FP04 -> FP05 ĐRL tích lũy, FP01 -> FP03 termGpa4)
+    if (!summaryFieldHasValue(prevVal)) {
+      // Even when filling blank, don't fill stale cumGpa/cumCredits from an older snapshot over a finalized term
+      if (incomingIsOlderSnapshot && !meta.isDrl) {
+        conflictDiffs.push({
+          field,
+          label: meta.label,
+          existingValue: prevVal,
+          incomingValue: incVal,
+        });
+        continue;
+      }
+      (next as unknown as Record<string, unknown>)[field] = incVal;
+      appliedDiffs.push({
+        field,
+        label: meta.label,
+        existingValue: prevVal,
+        incomingValue: incVal,
+      });
+      continue;
+    }
+
+    // Both existing and incoming have DIFFERENT non-null values!
+    // Case 1: Academic GPA/credit summary legitimately advancing as new grades publish (e.g., FP01 -> FP02 -> FP03)
+    if (incomingAdvancesSemester && !meta.isDrl) {
+      (next as unknown as Record<string, unknown>)[field] = incVal;
+      appliedDiffs.push({
+        field,
+        label: meta.label,
+        existingValue: prevVal,
+        incomingValue: incVal,
+      });
+      continue;
+    }
+
+    // Case 2: Differing ĐRL (FP05 -> FP08) OR stale snapshot (FP05 -> FP01) OR contradicting same-stage GPA summary!
+    // NEVER overwrite silently — keep existing unless user explicitly confirmed this semester conflict!
+    conflictDiffs.push({
+      field,
+      label: meta.label,
+      existingValue: prevVal,
+      incomingValue: incVal,
+    });
+    if (ctx.acceptedConflict) {
+      (next as unknown as Record<string, unknown>)[field] = incVal;
+      appliedDiffs.push({
+        field,
+        label: meta.label,
+        existingValue: prevVal,
+        incomingValue: incVal,
+      });
+    }
+  }
+
+  const changed = appliedDiffs.length > 0;
+  const conflict: TranscriptSummaryConflict | null =
+    conflictDiffs.length > 0
+      ? {
+          semesterOrder: existing.semesterOrder,
+          semesterName: existing.semesterName || incoming.semesterName,
+          existing,
+          incoming,
+          diffs: conflictDiffs,
+          isStaleSnapshot: incomingIsOlderSnapshot,
+          reason: incomingIsOlderSnapshot
+            ? 'File mới tải có ít môn đã chốt hơn — giữ nguyên tổng kết đã xác minh'
+            : 'Chỉ số tổng kết / ĐRL trong file khác với bản đang lưu — cần xác nhận trước khi cập nhật',
+        }
+      : null;
 
   return {
-    merged: changed ? { ...merged, updatedAt: nowIso, dirty: true } : existing,
+    merged: changed ? { ...next, updatedAt: nowIso, dirty: true } : existing,
     changed,
+    conflict,
+    updateDiffs: appliedDiffs,
+    protectedStale: incomingIsOlderSnapshot && conflictDiffs.length > 0 && !ctx.acceptedConflict,
   };
+}
+
+function scoreExistingRecordAuthority(g: GradeRecord): number {
+  let score = 0;
+  if (!g.deletedAt) score += 1000;
+  if (isGradeFinalized(g)) score += 100;
+  if (!g.dirty) score += 20; // Prefer already-synced Cloud UUID as canonical ID!
+  if (g.processScore !== null) score += 2;
+  if (g.examScore !== null) score += 2;
+  return score;
 }
 
 /**
  * Computes an exact, deterministic merge plan between existing local transcript records
  * and incoming parsed Excel rows.
- * - Default `'merge'` NEVER deletes courses absent from the file (fixes G01 & K35).
- * - Never overwrites a finalized official grade with blank/missing values (fixes G02).
- * - Surfaces score changes on already-finalized courses as explicit conflicts (fúc khảo).
- * - Never resurrects intentionally soft-deleted records unless explicitly opted in.
+ * - FP-A: Matches existing records by `id` OR canonical business key `(semesterOrder, courseCode, groupCode)`
+ *   and ALWAYS preserves `prev.id` (including user-scoped Cloud UUIDs) so re-imports never duplicate or wipe grades!
+ * - FP-B & FP-C: Protects verified official semester summaries & ĐRL from stale snapshots or silent overwrites.
+ * - FP-D: Surfaces same-semester group-code changes for explicit reconciliation; never merges different semesters.
+ * - G01/G02/G03: Default `'merge'` NEVER deletes courses absent from the file and NEVER wipes finalized grades.
  */
 export function planTranscriptMerge(
   existingGrades: GradeRecord[],
@@ -981,6 +1314,8 @@ export function planTranscriptMerge(
   const mode = options.mode ?? 'merge';
   const acceptedConflicts = options.acceptedScoreConflictIds ?? new Set<string>();
   const intraFileChoices = options.intraFileChoices ?? {};
+  const groupChangeChoices = options.groupChangeChoices ?? {};
+  const acceptedSummaryOrders = options.acceptedSummaryConflictOrders ?? new Set<number>();
   const nowIso = options.nowIso ?? new Date().toISOString();
 
   // Apply any manual intra-file conflict overrides cleanly
@@ -993,42 +1328,74 @@ export function planTranscriptMerge(
     return g;
   });
 
+  // FP-A: Index existing grades by BOTH id AND canonical business key, selecting the authoritative record
+  // if any pre-existing local un-synced duplicate exists from an older client version.
   const existingById = new Map<string, GradeRecord>();
-  for (const g of existingGrades) existingById.set(g.id, g);
+  const existingGroupsByBizKey = new Map<string, GradeRecord[]>();
+  for (const g of existingGrades) {
+    existingById.set(g.id, g);
+    const bk = buildGradeBusinessKey(g);
+    const list = existingGroupsByBizKey.get(bk) ?? [];
+    list.push(g);
+    existingGroupsByBizKey.set(bk, list);
+  }
 
-  const incomingIds = new Set<string>();
+  const existingByBizKey = new Map<string, GradeRecord>();
+  const duplicateLocalIdsToDelete: string[] = [];
+  const collapsedDuplicateIdSet = new Set<string>();
+
+  for (const [bk, group] of existingGroupsByBizKey.entries()) {
+    const sorted = [...group].sort((a, b) => {
+      const diff = scoreExistingRecordAuthority(b) - scoreExistingRecordAuthority(a);
+      if (diff !== 0) return diff;
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+    const canonical = sorted[0];
+    existingByBizKey.set(bk, canonical);
+    for (let i = 1; i < sorted.length; i++) {
+      const dup = sorted[i];
+      // Safely clean up only un-synced local duplicates (never emit Cloud deletes!)
+      if (dup.dirty && !dup.deletedAt) {
+        duplicateLocalIdsToDelete.push(dup.id);
+        collapsedDuplicateIdSet.add(dup.id);
+      }
+    }
+  }
+
+  // Index active existing grades by SAME (semesterOrder, courseCode) for FP-D group-code change detection
+  const existingActiveByCourseSem = new Map<string, GradeRecord[]>();
+  for (const g of existingByBizKey.values()) {
+    if (g.deletedAt) continue;
+    const csKey = buildGradeCourseSemesterKey(g);
+    const list = existingActiveByCourseSem.get(csKey) ?? [];
+    list.push(g);
+    existingActiveByCourseSem.set(csKey, list);
+  }
+
+  const matchedExistingIds = new Set<string>();
   const addedGrades: GradeRecord[] = [];
   const updatedGrades: GradeRecord[] = [];
   const keptGrades: GradeRecord[] = [];
   const protectedFinalGrades: GradeRecord[] = [];
   const scoreConflicts: TranscriptScoreConflict[] = [];
+  const groupChangeConflicts: TranscriptGroupChangeConflict[] = [];
   const gradesToWrite: GradeRecord[] = [];
   const resultMap = new Map<string, GradeRecord>();
 
-  // Seed active existing records first
+  // Seed active canonical existing records first
   for (const g of existingGrades) {
-    if (!g.deletedAt) {
+    if (!g.deletedAt && !collapsedDuplicateIdSet.has(g.id)) {
       resultMap.set(g.id, g);
     }
   }
 
-  for (const inc of incomingGrades) {
-    incomingIds.add(inc.id);
-    const prev = existingById.get(inc.id);
-
-    // Preserve intentionally soft-deleted record (don't silently resurrect!)
-    if (prev && prev.deletedAt) {
-      continue;
-    }
-
-    if (!prev) {
-      const nextRec: GradeRecord = { ...inc, updatedAt: nowIso, deletedAt: null, dirty: true };
-      addedGrades.push(nextRec);
-      gradesToWrite.push(nextRec);
-      resultMap.set(nextRec.id, nextRec);
-      continue;
-    }
-
+  const applyMatchedGradeMerge = (
+    prev: GradeRecord,
+    inc: GradeRecord,
+    overrideGroupCode?: string,
+  ) => {
+    matchedExistingIds.add(prev.id);
+    const effectiveGroupCode = overrideGroupCode ?? (inc.groupCode || prev.groupCode);
     const prevFin = isGradeFinalized(prev);
     const incFin = isGradeFinalized(inc);
 
@@ -1036,11 +1403,13 @@ export function planTranscriptMerge(
     if (prevFin && !incFin) {
       const enriched: GradeRecord = {
         ...prev,
+        groupCode: effectiveGroupCode,
         courseName: prev.courseName || inc.courseName,
         processScore: prev.processScore ?? inc.processScore,
         examScore: prev.examScore ?? inc.examScore,
       };
       const auxChanged =
+        enriched.groupCode !== prev.groupCode ||
         enriched.processScore !== prev.processScore ||
         enriched.examScore !== prev.examScore ||
         enriched.courseName !== prev.courseName;
@@ -1053,7 +1422,7 @@ export function planTranscriptMerge(
       } else {
         keptGrades.push(prev);
       }
-      continue;
+      return;
     }
 
     // Both finalized, check if scores differ (e.g., grade review / phúc khảo)
@@ -1076,17 +1445,18 @@ export function planTranscriptMerge(
           reason: `Điểm thay đổi từ ${prev.score4 ?? prev.letterGrade} sang ${inc.score4 ?? inc.letterGrade} — cần xác nhận trước khi ghi đè`,
         });
         keptGrades.push(prev);
-        continue;
+        return;
       }
     }
 
-    // Field-level safe merge (preserve existing non-null QT/Exam scores when incoming omits them)
+    // Field-level safe merge (ALWAYS preserves prev.id — including user-scoped Cloud UUIDs!)
     const candidate: GradeRecord = {
       ...prev,
+      id: prev.id,
       semesterName: inc.semesterName || prev.semesterName,
       semesterOrder: inc.semesterOrder || prev.semesterOrder,
       courseCode: inc.courseCode || prev.courseCode,
-      groupCode: inc.groupCode || prev.groupCode,
+      groupCode: effectiveGroupCode,
       courseName: inc.courseName || prev.courseName,
       credits: inc.credits > 0 ? inc.credits : prev.credits,
       processScore: inc.processScore ?? prev.processScore,
@@ -1100,7 +1470,6 @@ export function planTranscriptMerge(
       deletedAt: null,
     };
 
-    // If user explicitly confirmed a score conflict (even decreasing grade after phúc khảo), take incoming scores strictly
     if (prevFin && incFin && acceptedConflicts.has(prev.id)) {
       candidate.score10 = inc.score10;
       candidate.score4 = inc.score4;
@@ -1117,6 +1486,64 @@ export function planTranscriptMerge(
       gradesToWrite.push(nextRec);
       resultMap.set(nextRec.id, nextRec);
     }
+  };
+
+  for (const inc of incomingGrades) {
+    const bizKey = buildGradeBusinessKey(inc);
+    const prev = existingById.get(inc.id) ?? existingByBizKey.get(bizKey);
+
+    // Preserve intentionally soft-deleted record (don't silently resurrect!)
+    if (prev && prev.deletedAt) {
+      matchedExistingIds.add(prev.id);
+      continue;
+    }
+
+    if (prev) {
+      applyMatchedGradeMerge(prev, inc);
+      continue;
+    }
+
+    // FP-D: Check if the SAME course exists in the SAME semester with a DIFFERENT groupCode!
+    // (Never match across different semesters: semesterOrder must match strictly!)
+    const csKey = buildGradeCourseSemesterKey(inc);
+    const sameTermPeers = (existingActiveByCourseSem.get(csKey) ?? []).filter(
+      (p) => (p.groupCode || '').trim().toUpperCase() !== (inc.groupCode || '').trim().toUpperCase(),
+    );
+
+    if (sameTermPeers.length > 0 && inc.semesterOrder > 0) {
+      const peer = sameTermPeers[0];
+      const conflictKey = `${inc.semesterOrder}|${inc.courseCode.trim().toUpperCase()}|${inc.groupCode.trim().toUpperCase()}`;
+      const choice: GroupChangeResolution = groupChangeChoices[conflictKey] ?? 'keep_existing';
+
+      groupChangeConflicts.push({
+        key: conflictKey,
+        semesterOrder: inc.semesterOrder,
+        semesterName: inc.semesterName || peer.semesterName,
+        courseCode: inc.courseCode,
+        courseName: inc.courseName || peer.courseName,
+        existing: peer,
+        incoming: inc,
+        reason: `Cùng môn ${inc.courseCode} trong ${formatShortSemesterLabel(inc.semesterOrder, inc.semesterName)} đổi nhóm từ "${peer.groupCode || 'trống'}" sang "${inc.groupCode || 'trống'}" — cần đối chiếu trước khi tạo bản sao`,
+      });
+
+      if (choice === 'update_group') {
+        applyMatchedGradeMerge(peer, inc, inc.groupCode);
+      } else if (choice === 'add_separate') {
+        const nextRec: GradeRecord = { ...inc, updatedAt: nowIso, deletedAt: null, dirty: true };
+        addedGrades.push(nextRec);
+        gradesToWrite.push(nextRec);
+        resultMap.set(nextRec.id, nextRec);
+      } else {
+        // Default safe: keep existing record without creating a silent duplicate!
+        matchedExistingIds.add(peer.id);
+      }
+      continue;
+    }
+
+    const nextRec: GradeRecord = { ...inc, updatedAt: nowIso, deletedAt: null, dirty: true };
+    addedGrades.push(nextRec);
+    gradesToWrite.push(nextRec);
+    resultMap.set(nextRec.id, nextRec);
   }
 
   // Handle records absent from the incoming file:
@@ -1124,7 +1551,9 @@ export function planTranscriptMerge(
   // - Explicit 'replace': mark removed for preview/confirmation
   const removedGrades: GradeRecord[] = [];
   for (const prev of existingGrades) {
-    if (prev.deletedAt || incomingIds.has(prev.id)) continue;
+    if (prev.deletedAt || collapsedDuplicateIdSet.has(prev.id) || matchedExistingIds.has(prev.id)) {
+      continue;
+    }
     if (mode === 'replace') {
       removedGrades.push(prev);
       resultMap.delete(prev.id);
@@ -1133,17 +1562,62 @@ export function planTranscriptMerge(
     }
   }
 
-  // Merge semester summaries without wiping existing DRL / GPA fields
+  // Count finalized non-exempt courses per semester in existing vs incoming (for FP-B stale-snapshot detection)
+  const existingFinCountBySem = new Map<number, number>();
+  for (const g of existingByBizKey.values()) {
+    if (g.deletedAt || g.semesterOrder <= 0 || g.isExempt) continue;
+    if (isGradeFinalized(g)) {
+      existingFinCountBySem.set(g.semesterOrder, (existingFinCountBySem.get(g.semesterOrder) ?? 0) + 1);
+    }
+  }
+  const incomingFinCountBySem = new Map<number, number>();
+  for (const g of incomingGrades) {
+    if (g.semesterOrder <= 0 || g.isExempt) continue;
+    if (isGradeFinalized(g)) {
+      incomingFinCountBySem.set(g.semesterOrder, (incomingFinCountBySem.get(g.semesterOrder) ?? 0) + 1);
+    }
+  }
+
+  // Merge semester summaries with FP-B (stale protection) & FP-C (explicit ĐRL/summary diff confirmation)
   const existingSemByOrder = new Map<number, SemesterSummary>();
-  for (const s of existingSummaries) existingSemByOrder.set(s.semesterOrder, s);
+  for (const s of existingSummaries) {
+    const prev = existingSemByOrder.get(s.semesterOrder);
+    if (!prev || (prev.dirty && !s.dirty)) {
+      existingSemByOrder.set(s.semesterOrder, s);
+    }
+  }
 
   const mergedSemMap = new Map<number, SemesterSummary>(existingSemByOrder);
   const summariesToWrite: SemesterSummary[] = [];
+  const summaryConflicts: TranscriptSummaryConflict[] = [];
+  const summaryUpdates: TranscriptSummaryUpdate[] = [];
+  const protectedSummaryOrders: number[] = [];
+
   for (const incSem of incoming.semesters) {
     const prevSem = existingSemByOrder.get(incSem.semesterOrder);
-    const { merged, changed } = mergeTwoSummaries(prevSem, incSem, nowIso);
+    const { merged, changed, conflict, updateDiffs, protectedStale } = mergeTwoSummariesSafely(
+      prevSem,
+      incSem,
+      nowIso,
+      {
+        existingFinCount: existingFinCountBySem.get(incSem.semesterOrder) ?? 0,
+        incomingFinCount: incomingFinCountBySem.get(incSem.semesterOrder) ?? 0,
+        acceptedConflict: acceptedSummaryOrders.has(incSem.semesterOrder),
+      },
+    );
     mergedSemMap.set(merged.semesterOrder, merged);
     if (changed) summariesToWrite.push(merged);
+    if (conflict) summaryConflicts.push(conflict);
+    if (updateDiffs.length > 0) {
+      summaryUpdates.push({
+        semesterOrder: merged.semesterOrder,
+        semesterName: merged.semesterName,
+        diffs: updateDiffs,
+      });
+    }
+    if (protectedStale) {
+      protectedSummaryOrders.push(merged.semesterOrder);
+    }
   }
 
   const mergedActiveGrades = Array.from(resultMap.values());
@@ -1161,6 +1635,11 @@ export function planTranscriptMerge(
     keptGrades,
     protectedFinalGrades,
     scoreConflicts,
+    groupChangeConflicts,
+    summaryConflicts,
+    summaryUpdates,
+    protectedSummaryOrders,
+    duplicateLocalIdsToDelete,
     removedGrades,
     gradesToWrite,
     mergedActiveGrades,
@@ -1209,10 +1688,14 @@ export interface GpaAnalytics {
   letterCounts: Record<Exclude<LetterGrade, '' | 'M'>, number>;
   semesterTrends: SemesterTrendPoint[];
   latestCumDrl: number | null;
+  latestCumDrlSemesterOrder: number | null;
+  latestCumDrlSemesterName: string;
   bestCourses: GradeRecord[];
   lowestGpaCourses: GradeRecord[];
   officialCumGpa4: number | null;
   officialCumCredits: number | null;
+  officialSummarySemesterOrder: number | null;
+  officialSummarySemesterName: string;
   officialGpaDiff: number | null;
   officialCreditsDiff: number | null;
 }
@@ -1378,6 +1861,12 @@ export function computeGpaAnalytics(
   ).sort((a, b) => a - b);
 
   const semesterTrends: SemesterTrendPoint[] = [];
+  const finalizedCountBySem = new Map<number, number>();
+  for (const g of active) {
+    if (g.semesterOrder > 0 && !isGradeExcludedFromGpa(g) && !g.inProgress && g.score4 !== null) {
+      finalizedCountBySem.set(g.semesterOrder, (finalizedCountBySem.get(g.semesterOrder) ?? 0) + 1);
+    }
+  }
 
   for (const order of orders) {
     const semGrades = active.filter(
@@ -1405,7 +1894,23 @@ export function computeGpaAnalytics(
     const cumW4 = effUpToOrder.reduce((acc, e) => acc + e.effectiveScore4 * e.grade.credits, 0);
     const computedCumGpa4 = cumCr > 0 ? Math.round((cumW4 / cumCr) * 100) / 100 : null;
 
-    const cumGpa4 = semSummary?.cumGpa4 ?? computedCumGpa4;
+    // FP-B: Never let a stale semester summary (e.g. ungraded HK2 carrying pre-HK1 3.81/94 TC,
+    // or a finalized term whose summary lagged behind cumCr) pull the cumulative trend line backward!
+    const semHasTermResult =
+      semGrades.length > 0 ||
+      (semSummary?.termGpa4 !== null && semSummary?.termGpa4 !== undefined) ||
+      (semSummary?.termCredits !== null && semSummary?.termCredits !== undefined);
+    const summaryCumIsStale =
+      Boolean(semSummary) &&
+      ((semSummary!.cumCredits !== null && cumCr > 0 && semSummary!.cumCredits < cumCr) ||
+        (!semHasTermResult &&
+          computedCumGpa4 !== null &&
+          semSummary!.cumGpa4 !== null &&
+          Math.abs(semSummary!.cumGpa4 - computedCumGpa4) >= 0.005));
+
+    const cumGpa4 = summaryCumIsStale
+      ? computedCumGpa4
+      : (semSummary?.cumGpa4 ?? computedCumGpa4);
 
     semesterTrends.push({
       semesterName: semName,
@@ -1420,24 +1925,76 @@ export function computeGpaAnalytics(
   }
 
   const drlWithScores = [...summaries]
-    .filter((s) => s.cumDrlScore !== null)
+    .filter((s) => s.cumDrlScore !== null && s.semesterOrder > 0)
     .sort((a, b) => b.semesterOrder - a.semesterOrder);
-  const latestCumDrl = drlWithScores[0]?.cumDrlScore ?? null;
+  const latestCumDrlEntry = drlWithScores[0] ?? null;
+  const latestCumDrl = latestCumDrlEntry?.cumDrlScore ?? null;
+  const latestCumDrlSemesterOrder = latestCumDrlEntry?.semesterOrder ?? null;
+  const latestCumDrlSemesterName = latestCumDrlEntry?.semesterName ?? '';
 
-  // Official OU cumulative summary cross-check (only when summary is at least as recent as the latest finalized grade)
+  // FP-B: Official OU cumulative summary cross-check.
+  // Pick the latest summary that actually has finalized term evidence (termGpa4/termCredits or >=1 finalized course),
+  // so an ungraded future semester (e.g. HK2 in FP06 -> FP09 carrying stale 3.81/94 TC) NEVER overrides newly finalized HK1 (3.77/109 TC)!
   const latestFinalizedOrder = effective.reduce(
     (max, e) => (e.grade.semesterOrder > max ? e.grade.semesterOrder : max),
     0,
   );
-  const latestOfficialSummary = [...summaries]
-    .filter((s) => s.cumGpa4 !== null || s.cumCredits !== null)
-    .sort((a, b) => b.semesterOrder - a.semesterOrder)[0];
-  const isOfficialSummaryCurrent =
-    Boolean(latestOfficialSummary) &&
-    (latestFinalizedOrder === 0 || latestOfficialSummary.semesterOrder >= latestFinalizedOrder);
+  const summariesWithCum = [...summaries]
+    .filter((s) => s.semesterOrder > 0 && (s.cumGpa4 !== null || s.cumCredits !== null))
+    .sort((a, b) => b.semesterOrder - a.semesterOrder);
 
-  const officialCumGpa4 = isOfficialSummaryCurrent ? (latestOfficialSummary?.cumGpa4 ?? null) : null;
-  const officialCumCredits = isOfficialSummaryCurrent ? (latestOfficialSummary?.cumCredits ?? null) : null;
+  const hasTermEvidence = (s: SemesterSummary): boolean =>
+    s.termGpa4 !== null ||
+    s.termCredits !== null ||
+    (finalizedCountBySem.get(s.semesterOrder) ?? 0) > 0;
+
+  const latestFinalizedOfficialSummary =
+    summariesWithCum.find(
+      (s) =>
+        hasTermEvidence(s) &&
+        (latestFinalizedOrder === 0 || s.semesterOrder >= latestFinalizedOrder),
+    ) ?? null;
+
+  // Allow a newer ungraded semester summary ONLY when it doesn't lag behind the latest finalized summary / accumulated credits
+  const newestPendingSummary = summariesWithCum[0] ?? null;
+  const latestOfficialSummary = (() => {
+    if (latestFinalizedOfficialSummary) {
+      if (
+        newestPendingSummary &&
+        newestPendingSummary.semesterOrder > latestFinalizedOfficialSummary.semesterOrder &&
+        !hasTermEvidence(newestPendingSummary)
+      ) {
+        const creditsConsistent =
+          newestPendingSummary.cumCredits === null ||
+          latestFinalizedOfficialSummary.cumCredits === null ||
+          newestPendingSummary.cumCredits >= latestFinalizedOfficialSummary.cumCredits;
+        const gpaConsistent =
+          newestPendingSummary.cumGpa4 === null ||
+          latestFinalizedOfficialSummary.cumGpa4 === null ||
+          Math.abs(newestPendingSummary.cumGpa4 - latestFinalizedOfficialSummary.cumGpa4) < 0.005;
+        if (creditsConsistent && gpaConsistent) {
+          return newestPendingSummary;
+        }
+      }
+      return latestFinalizedOfficialSummary;
+    }
+    if (
+      newestPendingSummary &&
+      (latestFinalizedOrder === 0 || newestPendingSummary.semesterOrder >= latestFinalizedOrder)
+    ) {
+      const lagsCredits =
+        newestPendingSummary.cumCredits !== null &&
+        accumulatedCredits > 0 &&
+        newestPendingSummary.cumCredits < accumulatedCredits;
+      return lagsCredits ? null : newestPendingSummary;
+    }
+    return null;
+  })();
+
+  const officialCumGpa4 = latestOfficialSummary?.cumGpa4 ?? null;
+  const officialCumCredits = latestOfficialSummary?.cumCredits ?? null;
+  const officialSummarySemesterOrder = latestOfficialSummary?.semesterOrder ?? null;
+  const officialSummarySemesterName = latestOfficialSummary?.semesterName ?? '';
   const officialGpaDiff =
     officialCumGpa4 !== null && gpa4 !== null
       ? Math.round((gpa4 - officialCumGpa4) * 100) / 100
@@ -1467,10 +2024,14 @@ export function computeGpaAnalytics(
     letterCounts,
     semesterTrends,
     latestCumDrl,
+    latestCumDrlSemesterOrder,
+    latestCumDrlSemesterName,
     bestCourses,
     lowestGpaCourses,
     officialCumGpa4,
     officialCumCredits,
+    officialSummarySemesterOrder,
+    officialSummarySemesterName,
     officialGpaDiff,
     officialCreditsDiff,
   };
