@@ -3,7 +3,9 @@ import {
   getLogicalNightKey,
   isLateNightWindow,
   isMascotUEnabled,
+  loadNightOwlSnoozeUntil,
   resolveMascotUNightPrompt,
+  saveNightOwlSnoozeUntil,
   setMascotUEnabled,
 } from '../src/lib/nightOwlBot';
 import type { ClassSession, TaskItem } from '../src/types/models';
@@ -123,12 +125,13 @@ describe('Mascot Ú (OUMate Cozy Late-Night Owl 22:00–05:00)', () => {
     expect(h3?.message).toBe('💤 Zzz…');
   });
 
-  it('persists enable/disable toggle in Settings cleanly', () => {
+  it('persists enable/disable toggle and 5-minute snooze timestamp cleanly', () => {
     const store = new Map<string, string>();
     (globalThis as any).window = {
       localStorage: {
         getItem: (k: string) => store.get(k) ?? null,
         setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
       },
       dispatchEvent: () => true,
     };
@@ -137,5 +140,12 @@ describe('Mascot Ú (OUMate Cozy Late-Night Owl 22:00–05:00)', () => {
     expect(isMascotUEnabled()).toBe(false);
     setMascotUEnabled(true);
     expect(isMascotUEnabled()).toBe(true);
+
+    expect(loadNightOwlSnoozeUntil()).toBe(0);
+    const wakeAt = Date.now() + 5 * 60_000;
+    saveNightOwlSnoozeUntil(wakeAt);
+    expect(loadNightOwlSnoozeUntil()).toBe(wakeAt);
+    saveNightOwlSnoozeUntil(0);
+    expect(loadNightOwlSnoozeUntil()).toBe(0);
   });
 });

@@ -23,6 +23,7 @@ export interface MascotUNightPrompt {
 }
 
 const DISMISSED_KEY = 'ou-track-night-owl-dismissed-v1';
+const SNOOZE_UNTIL_KEY = 'ou-track-night-owl-snooze-v1';
 const ENABLED_KEY = 'ou-track-mascot-u-enabled-v1';
 const ENABLED_EVENT = 'ou-mascot-u-enabled-change';
 
@@ -249,6 +250,32 @@ export function dismissNightOwlForNight(nightKey: string): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(DISMISSED_KEY, nightKey);
+    window.localStorage.removeItem(SNOOZE_UNTIL_KEY);
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadNightOwlSnoozeUntil(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(SNOOZE_UNTIL_KEY);
+    if (!raw) return 0;
+    const ms = Number(raw);
+    return Number.isFinite(ms) ? ms : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveNightOwlSnoozeUntil(wakeAtMs: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (wakeAtMs <= 0) {
+      window.localStorage.removeItem(SNOOZE_UNTIL_KEY);
+    } else {
+      window.localStorage.setItem(SNOOZE_UNTIL_KEY, String(Math.round(wakeAtMs)));
+    }
   } catch {
     // Ignore storage quota issues
   }

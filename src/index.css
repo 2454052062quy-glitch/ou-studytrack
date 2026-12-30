@@ -856,15 +856,6 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   }
 }
 
-@keyframes ou-u-dock-peek {
-  0%, 100% {
-    transform: translateX(42%) rotate(-12deg);
-  }
-  50% {
-    transform: translateX(35%) rotate(-8deg);
-  }
-}
-
 @keyframes ou-u-sway {
   0%, 100% {
     transform: rotate(-2.8deg) scale(1, 1);
@@ -1101,10 +1092,6 @@ html[data-theme="light"] .ou-splash-dialog .ou-splash-text-gold {
   animation: ou-u-fly-out 0.32s cubic-bezier(0.32, 0, 0.67, 0) forwards;
 }
 
-.ou-u-dock-peek {
-  animation: ou-u-dock-peek 3.8s ease-in-out infinite;
-}
-
 .ou-u-sway {
   animation: ou-u-sway 3.2s ease-in-out infinite;
 }
@@ -1223,7 +1210,6 @@ html[data-theme="light"] .ou-u-btn-snooze {
 @media (prefers-reduced-motion: reduce) {
   .ou-nightbot-peek,
   .ou-u-fly-out,
-  .ou-u-dock-peek,
   .ou-u-sway,
   .ou-u-sleep-sway,
   .ou-u-nod,
