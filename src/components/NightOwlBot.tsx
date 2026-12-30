@@ -132,18 +132,35 @@ function CuteMiniBotSvg({ wiggling }: { wiggling: boolean }) {
 }
 
 export function NightOwlBot({ sessions, now, suppressed = false }: NightOwlBotProps) {
-  const prompt = useMemo(() => resolveNightOwlPrompt(now, sessions), [now, sessions]);
+  const isForcePreview = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('preview') === 'nightbot';
+  }, []);
+
+  const effectiveNow = useMemo(() => {
+    if (!isForcePreview) return now;
+    const d = new Date(now.getTime());
+    d.setHours(23, 30, 0, 0);
+    return d;
+  }, [isForcePreview, now]);
+
+  const prompt = useMemo(
+    () => resolveNightOwlPrompt(effectiveNow, sessions),
+    [effectiveNow, sessions],
+  );
   const [dismissedNight, setDismissedNight] = useState<string | null>(() => {
-    const p = resolveNightOwlPrompt(now, sessions);
+    if (isForcePreview) return null;
+    const p = resolveNightOwlPrompt(effectiveNow, sessions);
     return p && isNightOwlDismissedForNight(p.nightKey) ? p.nightKey : null;
   });
-  const [readyToPeek, setReadyToPeek] = useState(false);
+  const [readyToPeek, setReadyToPeek] = useState<boolean>(isForcePreview);
   const [closing, setClosing] = useState(false);
   const [tapCount, setTapCount] = useState(0);
   const [wiggling, setWiggling] = useState(false);
 
   const isDismissed = Boolean(
-    prompt &&
+    !isForcePreview &&
+      prompt &&
       (dismissedNight === prompt.nightKey || isNightOwlDismissedForNight(prompt.nightKey)),
   );
 
@@ -152,11 +169,15 @@ export function NightOwlBot({ sessions, now, suppressed = false }: NightOwlBotPr
       setReadyToPeek(false);
       return;
     }
+    if (isForcePreview) {
+      setReadyToPeek(true);
+      return;
+    }
     const timer = window.setTimeout(() => {
       setReadyToPeek(true);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [prompt, isDismissed, suppressed]);
+  }, [prompt, isDismissed, suppressed, isForcePreview]);
 
   if (!prompt || isDismissed || suppressed || !readyToPeek) {
     return null;
@@ -165,9 +186,12 @@ export function NightOwlBot({ sessions, now, suppressed = false }: NightOwlBotPr
   const handleDismiss = () => {
     setClosing(true);
     window.setTimeout(() => {
-      dismissNightOwlForNight(prompt.nightKey);
+      if (!isForcePreview) {
+        dismissNightOwlForNight(prompt.nightKey);
+      }
       setDismissedNight(prompt.nightKey);
       setClosing(false);
+      if (isForcePreview) setReadyToPeek(false);
     }, 240);
   };
 
@@ -190,7 +214,7 @@ export function NightOwlBot({ sessions, now, suppressed = false }: NightOwlBotPr
       }`}
     >
       {/* Speech Bubble */}
-      <div className="pointer-events-auto relative max-w-[232px] sm:max-w-[264px] p-3 rounded-2xl bg-slate-900/95 border border-sky-500/35 shadow-2xl shadow-slate-950/60 backdrop-blur-md space-y-2">
+      <div className="pointer-events-auto relative max-w-[232px] sm:max-w-[264px] p-3 rounded-2xl bg-slate-900 border border-sky-500/45 shadow-[0_14px_38px_rgba(2,6,23,0.82)] space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-[10px] font-bold text-indigo-300">
             <Moon className="w-2.5 h-2.5 shrink-0" />
