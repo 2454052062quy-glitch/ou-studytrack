@@ -17,8 +17,10 @@ import {
   type PlannerCourseGroup,
 } from '../src/lib/ouPlannerEngine';
 
-const REAL_FILE_1 = '/Users/nphm_206/Downloads/Export_TKB (1).xlsx';
-const REAL_FILE_2 = '/Users/nphm_206/Downloads/Export_TKB (2).xlsx';
+const REAL_FILE_1 =
+  process.env.DKMH_FILE_1 || '/Users/nphm_206/Downloads/Export_TKB (1).xlsx';
+const REAL_FILE_2 =
+  process.env.DKMH_FILE_2 || '/Users/nphm_206/Downloads/Export_TKB (2).xlsx';
 
 async function readNodeXlsxRows(filePath: string): Promise<unknown[][]> {
   const sheets = await readXlsxFile(filePath);
@@ -282,6 +284,103 @@ describe('OUMate Xếp ĐKMH QA Regression (DK01–DK12 & Generic OU LT+TH)', ()
       expect(blockedWed.hint).toContain('BADM2304');
     },
   );
+
+  it('DK01–DK06 & DK12 (Synthetic G.9 4-course/17-group fixture — Always Runs): exact 2 options (6 groups, 12 TC, 48 sessions, 210 periods, 39 & 44 days), manual LT+TH, companion conflict & Wed evening block', () => {
+    const H = ['Mã MH', 'Tên môn học', 'Nhóm tổ', 'Số tín chỉ', 'Lớp', 'Thứ', 'Tiết bắt đầu', 'Số tiết', 'Phòng', 'Giảng viên', 'Thời gian học'];
+    const r1: unknown[][] = [
+      H,
+      ['BADM2304', 'Quản trị chiến lược', 'IM2402', 3, 'DH24IM02', 4, 13, 3, 'LTK.102', 'GV. A', '17/02/27 đến 26/05/27'],
+      ['MISY3303', 'Quản trị dự án HTTT', 'IM2402', 3, 'DH24IM02', 3, 7, 5, 'NB.A201', 'GV. B', '23/02/27 đến 30/03/27'],
+      ['MISY3303', 'Quản trị dự án HTTT', 'IM2402', 3, 'DH24IM02', 5, 7, 5, 'NB.A201', 'GV. B', '18/02/27 đến 18/02/27'],
+      ['MISY3303', 'Quản trị dự án HTTT', 'IM2402', 3, 'DH24IM02', 5, 7, 5, 'NB.A201', 'GV. B', '04/03/27 đến 04/03/27'],
+      ['MISY3303', 'Quản trị dự án HTTT', 'IM2402', 3, 'DH24IM02', 5, 7, 5, 'NB.A201', 'GV. B', '18/03/27 đến 18/03/27'],
+      ['ITEC3406', 'Phát triển HTTT quản lý', 'IM2402', 3, 'DH24IM02', 6, 7, 5, 'NB.C105', 'GV. C', '09/04/27 đến 30/04/27'],
+      ['ITEC3406', 'Phát triển HTTT quản lý', 'IM2402', 3, 'DH24IM02', 7, 7, 5, 'NBS_ONLINE001', 'GV. C', '08/05/27 đến 15/05/27'],
+      ['ITEC3406', 'Phát triển HTTT quản lý', 'IM2402-01', 3, 'DH24IM02', 6, 1, 5, 'NB.PM201', 'GV. C', '09/04/27 đến 14/05/27'],
+    ];
+    const r2: unknown[][] = [
+      H,
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2401', 3, 'DH24IT01', 2, 7, 5, 'NB.B203', 'GV. D', '15/02/27 đến 22/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2401-01', 3, 'DH24IT01', 2, 1, 5, 'NB.PM101', 'GV. D', '22/02/27 đến 29/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2401-02', 3, 'DH24IT01', 6, 1, 5, 'NB.PM102', 'GV. D', '26/02/27 đến 02/04/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2402', 3, 'DH24IT02', 3, 7, 5, 'NB.B204', 'GV. E', '23/02/27 đến 23/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2402-01', 3, 'DH24IT02', 3, 1, 5, 'NB.PM103', 'GV. E', '23/02/27 đến 30/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2402-02', 3, 'DH24IT02', 7, 1, 5, 'NB.PM103', 'GV. E', '27/02/27 đến 03/04/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2403', 3, 'DH24IT03', 5, 7, 5, 'NB.B205', 'GV. F', '18/02/27 đến 25/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2403-01', 3, 'DH24IT03', 5, 1, 5, 'NB.PM104', 'GV. F', '25/02/27 đến 01/04/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IT2403-02', 3, 'DH24IT03', 7, 7, 5, 'NB.PM104', 'GV. F', '27/02/27 đến 03/04/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'CS2401', 3, 'DH24CS01', 4, 7, 5, 'NB.B206', 'GV. G', '17/02/27 đến 24/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'CS2401-01', 3, 'DH24CS01', 3, 7, 5, 'NB.PM105', 'GV. G', '23/02/27 đến 30/03/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IM2401', 3, 'DH24IM01', 6, 7, 5, 'NB.B207', 'GV. H', '09/04/27 đến 14/05/27'],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IM2401', 3, 'DH24IM01', '', '', '', '', 'GV. H', ''],
+      ['ITEC4415', 'Kiểm thử phần mềm', 'IM2401-01', 3, 'DH24IM01', 6, 1, 5, 'NB.PM106', 'GV. H', '09/04/27 đến 14/05/27'],
+    ];
+
+    const p1 = parseOuCatalogRows(r1, 'Synthetic_1.xlsx');
+    const p2 = parseOuCatalogRows(r2, 'Synthetic_2.xlsx');
+    expect(p1.groups).toHaveLength(4);
+    expect(p2.groups).toHaveLength(13);
+    expect(p2.skippedCount).toBe(1);
+
+    const catalog = mergeCatalogGroups(p1.groups, p2.groups);
+    const byId = new Map(catalog.map((g) => [g.id, g]));
+    expect(catalog).toHaveLength(17);
+
+    // DK01: Exact 2 options (6 groups, 12 TC, 48 sessions, 210 periods, 39 & 44 study days)
+    const solved = generateOptimalSchedules(
+      catalog,
+      [
+        { courseCode: 'BADM2304', preferredLecturer: '', pinnedGroupId: '' },
+        { courseCode: 'MISY3303', preferredLecturer: '', pinnedGroupId: '' },
+        { courseCode: 'ITEC3406', preferredLecturer: '', pinnedGroupId: '' },
+        { courseCode: 'ITEC4415', preferredLecturer: '', pinnedGroupId: '' },
+      ],
+      DEFAULT_PLANNER_FILTERS,
+    );
+    expect(solved.totalValidFound).toBe(2);
+    expect(solved.results).toHaveLength(2);
+    for (const opt of solved.results) {
+      expect(opt.courseCount).toBe(4);
+      expect(opt.groupCount).toBe(6);
+      expect(opt.totalCredits).toBe(12);
+      expect(opt.totalSessions).toBe(48);
+      expect(opt.totalPeriods).toBe(210);
+      expect(opt.eveningSessionCount).toBe(15);
+    }
+    expect(solved.results.map((r) => r.studyDatesCount).sort((a, b) => a - b)).toEqual([39, 44]);
+
+    // DK02: Swap TH keeps LT & counts 3 TC once
+    let plan = toggleManualGroupSelection([], byId.get('ITEC4415|IT2401')!, catalog).nextGroups;
+    plan = toggleManualGroupSelection(plan, byId.get('ITEC4415|IT2401-01')!, catalog).nextGroups;
+    plan = toggleManualGroupSelection(plan, byId.get('ITEC4415|IT2401-02')!, catalog).nextGroups;
+    expect(plan.map((g) => g.id).sort()).toEqual(['ITEC4415|IT2401', 'ITEC4415|IT2401-02']);
+    expect(validatePlanReadiness(plan, catalog).totalCredits).toBe(3);
+
+    // DK03: Pinned TH IT2403-01 catches companion LT IT2403 conflict with MISY3303 on 18/02, 04/03, 18/03
+    const pinnedConflict = generateOptimalSchedules(
+      catalog,
+      [
+        { courseCode: 'MISY3303', preferredLecturer: '', pinnedGroupId: 'MISY3303|IM2402' },
+        { courseCode: 'ITEC4415', preferredLecturer: '', pinnedGroupId: 'ITEC4415|IT2403-01' },
+      ],
+      DEFAULT_PLANNER_FILTERS,
+    );
+    expect(pinnedConflict.totalValidFound).toBe(0);
+    expect(pinnedConflict.conflictDiagnostics[0].allDates.map((d) => d.date)).toEqual([
+      '2027-02-18',
+      '2027-03-04',
+      '2027-03-18',
+    ]);
+
+    // DK05 & DK06: BADM2304 15 evening sessions excluded by full-day Wed busy block (periods 1..16)
+    expect(countGroupMetrics([byId.get('BADM2304|IM2402')!]).eveningSessionCount).toBe(15);
+    const blockedWed = generateOptimalSchedules(
+      catalog,
+      [{ courseCode: 'BADM2304', preferredLecturer: '', pinnedGroupId: '' }],
+      { ...DEFAULT_PLANNER_FILTERS, busySlots: Array.from({ length: 16 }, (_, i) => `4|${i + 1}`) },
+    );
+    expect(blockedWed.totalValidFound).toBe(0);
+  });
 
   it('Generic LT+TH algorithm works for arbitrary OU majors, cohorts, numeric codes, -TH suffixes, and orphan groups (no hardcoding)', () => {
     const genericRows: unknown[][] = [
