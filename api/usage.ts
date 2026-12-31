@@ -35,7 +35,11 @@ interface StoredPingDetails {
 export interface DailyActivityBucket {
   dayKey: string; // YYYY-MM-DD (Asia/Ho_Chi_Minh)
   label: string; // DD/MM
+  weekdayLabel: string; // T2..T7, CN
   devices: number;
+  newDevices: number; // First-ever day this deviceHash used OUMate
+  returningDevices: number; // Device used OUMate on an earlier day before dayKey
+  returnedFromPrevDay: number; // Subset of returningDevices also active on dayKey - 1
   guests: number;
   signedIn: number;
 }
@@ -52,9 +56,15 @@ export interface OwnerUsageStats {
   devices: {
     totalUnique: number;
     todayUnique: number;
+    todayNew: number;
+    todayReturning: number;
     todayGuests: number;
     todaySignedIn: number;
+    yesterdayUnique: number;
+    returnedFromYesterday: number;
     last7DaysUnique: number;
+    last7DaysNew: number;
+    last7DaysReturning: number;
     last7DaysGuests: number;
     last7DaysSignedIn: number;
     mobileSharePct: number;
@@ -93,6 +103,14 @@ export function toVnIsoWeekKey(date: Date = new Date()): string {
 function shiftDateKey(dayKey: string, deltaDays: number): string {
   const ms = Date.parse(`${dayKey}T00:00:00Z`) + deltaDays * 86_400_000;
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+const VN_WEEKDAY_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] as const;
+
+function getVnWeekdayShort(dayKey: string): string {
+  const ms = Date.parse(`${dayKey}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return '';
+  return VN_WEEKDAY_SHORT[new Date(ms).getUTCDay()] ?? '';
 }
 
 function sanitizeDeviceType(raw: unknown): DeviceType {
@@ -156,8 +174,12 @@ export function aggregateOwnerUsageStats(params: {
 }): OwnerUsageStats {
   const now = params.now ?? new Date();
   const todayKey = toVnDateKey(now);
+  const yesterdayKey = shiftDateKey(todayKey, -1);
   const last7Keys = Array.from({ length: 7 }, (_, i) => shiftDateKey(todayKey, i - 6));
+  const last7StartKey = last7Keys[0];
   const last7Set = new Set(last7Keys);
+  // Keep 8 days (today-7 .. today) in byDay so day-over-day retention works for all 7 bars
+  const trackedDaySet = new Set([shiftDateKey(todayKey, -7), ...last7Keys]);
 
   let newToday = 0;
   let newLast7Days = 0;
@@ -175,22 +197,31 @@ export function aggregateOwnerUsageStats(params: {
     }
   }
 
-  // Deduplicate pings per (dayKey, deviceHash), upgrading signedIn/pwa if any ping that day had true
-  const allDevices = new Map<string, { deviceType: DeviceType; pwa: boolean }>();
+  // Deduplicate pings per (dayKey, deviceHash), tracking each device's earliest firstSeenDayKey across ALL history
+  const allDevices = new Map<
+    string,
+    { deviceType: DeviceType; pwa: boolean; firstSeenDayKey: string }
+  >();
   const byDay = new Map<string, Map<string, { signedIn: boolean }>>();
   const last7Devices = new Map<string, { signedIn: boolean }>();
 
   for (const row of params.pingRows) {
     const p = parsePingDetails(row.details, row.summary);
     if (!p) continue;
+    // Guard against malformed or future-clock day keys beyond todayKey
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dayKey) || p.dayKey > todayKey) continue;
 
     const prevDev = allDevices.get(p.deviceHash);
+    const earliestDay =
+      prevDev && prevDev.firstSeenDayKey < p.dayKey ? prevDev.firstSeenDayKey : p.dayKey;
     allDevices.set(p.deviceHash, {
-      deviceType: p.deviceType === 'mobile' || prevDev?.deviceType === 'mobile' ? 'mobile' : 'desktop',
+      deviceType:
+        p.deviceType === 'mobile' || prevDev?.deviceType === 'mobile' ? 'mobile' : 'desktop',
       pwa: Boolean(p.pwa || prevDev?.pwa),
+      firstSeenDayKey: earliestDay,
     });
 
-    if (last7Set.has(p.dayKey)) {
+    if (trackedDaySet.has(p.dayKey)) {
       let dayMap = byDay.get(p.dayKey);
       if (!dayMap) {
         dayMap = new Map();
@@ -200,7 +231,9 @@ export function aggregateOwnerUsageStats(params: {
       dayMap.set(p.deviceHash, {
         signedIn: Boolean(p.signedIn || prevDayEntry?.signedIn),
       });
+    }
 
+    if (last7Set.has(p.dayKey)) {
       const prev7 = last7Devices.get(p.deviceHash);
       last7Devices.set(p.deviceHash, {
         signedIn: Boolean(p.signedIn || prev7?.signedIn),
@@ -209,18 +242,32 @@ export function aggregateOwnerUsageStats(params: {
   }
 
   const todayMap = byDay.get(todayKey) ?? new Map<string, { signedIn: boolean }>();
+  const yesterdayMap = byDay.get(yesterdayKey) ?? new Map<string, { signedIn: boolean }>();
+
   let todaySignedIn = 0;
   let todayGuests = 0;
-  for (const entry of todayMap.values()) {
+  let todayNew = 0;
+  let todayReturning = 0;
+  let returnedFromYesterday = 0;
+  for (const [devHash, entry] of todayMap.entries()) {
     if (entry.signedIn) todaySignedIn += 1;
     else todayGuests += 1;
+    const firstDay = allDevices.get(devHash)?.firstSeenDayKey ?? todayKey;
+    if (firstDay === todayKey) todayNew += 1;
+    else todayReturning += 1;
+    if (yesterdayMap.has(devHash)) returnedFromYesterday += 1;
   }
 
   let last7SignedIn = 0;
   let last7Guests = 0;
-  for (const entry of last7Devices.values()) {
+  let last7New = 0;
+  let last7Returning = 0;
+  for (const [devHash, entry] of last7Devices.entries()) {
     if (entry.signedIn) last7SignedIn += 1;
     else last7Guests += 1;
+    const firstDay = allDevices.get(devHash)?.firstSeenDayKey ?? todayKey;
+    if (firstDay >= last7StartKey) last7New += 1;
+    else last7Returning += 1;
   }
 
   let mobileCount = 0;
@@ -232,19 +279,31 @@ export function aggregateOwnerUsageStats(params: {
 
   const dailyTrend: DailyActivityBucket[] = last7Keys.map((dk) => {
     const m = byDay.get(dk);
+    const prevM = byDay.get(shiftDateKey(dk, -1));
     let guests = 0;
     let signedIn = 0;
+    let newDevices = 0;
+    let returningDevices = 0;
+    let returnedFromPrevDay = 0;
     if (m) {
-      for (const e of m.values()) {
+      for (const [devHash, e] of m.entries()) {
         if (e.signedIn) signedIn += 1;
         else guests += 1;
+        const firstDay = allDevices.get(devHash)?.firstSeenDayKey ?? dk;
+        if (firstDay === dk) newDevices += 1;
+        else returningDevices += 1;
+        if (prevM?.has(devHash)) returnedFromPrevDay += 1;
       }
     }
     const [, mm, dd] = dk.split('-');
     return {
       dayKey: dk,
       label: `${dd}/${mm}`,
+      weekdayLabel: getVnWeekdayShort(dk),
       devices: guests + signedIn,
+      newDevices,
+      returningDevices,
+      returnedFromPrevDay,
       guests,
       signedIn,
     };
@@ -262,9 +321,15 @@ export function aggregateOwnerUsageStats(params: {
     devices: {
       totalUnique: allDevices.size,
       todayUnique: todayMap.size,
+      todayNew,
+      todayReturning,
       todayGuests,
       todaySignedIn,
+      yesterdayUnique: yesterdayMap.size,
+      returnedFromYesterday,
       last7DaysUnique: last7Devices.size,
+      last7DaysNew: last7New,
+      last7DaysReturning: last7Returning,
       last7DaysGuests: last7Guests,
       last7DaysSignedIn: last7SignedIn,
       mobileSharePct:
@@ -563,41 +628,111 @@ async function handleSignupBatchPush(
   return { sent: true, count: unnotified.length, pending: false };
 }
 
+async function listAllAuthUsers(admin: SupabaseClient): Promise<
+  Array<{
+    id: string;
+    created_at?: string | null;
+    last_sign_in_at?: string | null;
+  }>
+> {
+  const all: Array<{
+    id: string;
+    created_at?: string | null;
+    last_sign_in_at?: string | null;
+  }> = [];
+  const perPage = 1000;
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+    if (error) break;
+    const chunk = (data?.users ?? []) as Array<{
+      id: string;
+      created_at?: string | null;
+      last_sign_in_at?: string | null;
+    }>;
+    all.push(...chunk);
+    if (chunk.length < perPage) break;
+  }
+  return all;
+}
+
+/**
+ * Paginates beyond PostgREST's default 1,000-row cap deterministically so counts
+ * never randomly drop yesterday's pings or fluctuate across refreshes.
+ */
+async function fetchAllPaginatedRows<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+  maxPages = 40,
+): Promise<T[]> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  for (let p = 0; p < maxPages; p += 1) {
+    const from = p * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error || !Array.isArray(data) || data.length === 0) break;
+    all.push(...(data as T[]));
+    if (data.length < pageSize) break;
+  }
+  return all;
+}
+
 async function computeLiveStats(
   admin: SupabaseClient,
   ownerId: string,
 ): Promise<OwnerUsageStats> {
-  const [usersRes, pingsRes, sessRes, gradeRes, pushRes, setRes] = await Promise.all([
-    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-    admin
-      .from('sync_logs')
-      .select('summary, details')
-      .eq('user_id', ownerId)
-      .eq('source', USAGE_PING_SOURCE)
-      .order('created_at', { ascending: false })
-      .limit(2000),
-    admin.from('class_sessions').select('user_id').is('deleted_at', null),
-    admin.from('grade_records').select('user_id').is('deleted_at', null),
-    admin.from('push_subscriptions').select('user_id'),
-    admin.from('user_settings').select('user_id, lms_ics_url'),
+  const [authUsers, pingRows, sessRows, gradeRows, pushRows, setRows] = await Promise.all([
+    listAllAuthUsers(admin),
+    fetchAllPaginatedRows<{ summary: string; details: string | null }>((from, to) =>
+      admin
+        .from('sync_logs')
+        .select('summary, details')
+        .eq('user_id', ownerId)
+        .eq('source', USAGE_PING_SOURCE)
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPaginatedRows<{ user_id: string }>((from, to) =>
+      admin
+        .from('class_sessions')
+        .select('user_id')
+        .is('deleted_at', null)
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPaginatedRows<{ user_id: string }>((from, to) =>
+      admin
+        .from('grade_records')
+        .select('user_id')
+        .is('deleted_at', null)
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPaginatedRows<{ user_id: string }>((from, to) =>
+      admin
+        .from('push_subscriptions')
+        .select('user_id')
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllPaginatedRows<{ user_id: string; lms_ics_url?: string | null }>((from, to) =>
+      admin
+        .from('user_settings')
+        .select('user_id, lms_ics_url')
+        .order('user_id', { ascending: true })
+        .range(from, to),
+    ),
   ]);
 
-  const authUsers = ((usersRes.data?.users ?? []) as Array<{
-    id: string;
-    created_at?: string | null;
-    last_sign_in_at?: string | null;
-  }>);
-
-  const lmsUserIds = ((setRes.data ?? []) as Array<{ user_id: string; lms_ics_url?: string | null }>)
+  const lmsUserIds = setRows
     .filter((r) => typeof r.lms_ics_url === 'string' && r.lms_ics_url.trim().length > 0)
     .map((r) => r.user_id);
 
   return aggregateOwnerUsageStats({
     authUsers,
-    pingRows: (pingsRes.data ?? []) as Array<{ summary: string; details: string | null }>,
-    scheduleUserIds: ((sessRes.data ?? []) as Array<{ user_id: string }>).map((r) => r.user_id),
-    gradeUserIds: ((gradeRes.data ?? []) as Array<{ user_id: string }>).map((r) => r.user_id),
-    pushUserIds: ((pushRes.data ?? []) as Array<{ user_id: string }>).map((r) => r.user_id),
+    pingRows,
+    scheduleUserIds: sessRows.map((r) => r.user_id),
+    gradeUserIds: gradeRows.map((r) => r.user_id),
+    pushUserIds: pushRows.map((r) => r.user_id),
     lmsUserIds,
   });
 }
@@ -715,8 +850,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(result.ok ? 200 : 500).json(result);
     }
 
-    // 2. Owner-only Stats Dashboard read
+    // 2. Owner-only Stats Dashboard read (never cache HTTP responses so counts never jump back to stale values!)
     if (req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
       const authCheck = await verifyUserJwtDetailed(req);
       if (!authCheck.user) {
         return res.status(401).json({

@@ -663,10 +663,20 @@ export function App() {
     };
   }, [refreshAuth, runCloudSync]);
 
-  // Privacy-safe daily anonymous device usage ping (runs once per VN day per browser, skips localhost)
+  // Privacy-safe daily anonymous device usage ping (runs once per VN day per browser, including overnight PWA resume)
   useEffect(() => {
     if (!authReady) return;
-    void sendDailyUsagePing({ signedIn: Boolean(user) });
+    const triggerPing = () => {
+      void sendDailyUsagePing({ signedIn: Boolean(user) });
+    };
+    triggerPing();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        triggerPing();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [authReady, user?.id]);
 
   const dirtyCount = useMemo(() => {

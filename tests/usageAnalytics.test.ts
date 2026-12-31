@@ -106,12 +106,34 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
             signedIn: false,
           }),
         },
-        // Device C visited 3 days ago on desktop
+        // Device C visited 3 days ago on desktop, AND returned yesterday (28/12) + today (29/12)
         {
           summary: '2026-12-26|dev-ccc',
           details: JSON.stringify({
             deviceHash: 'dev-ccc',
             dayKey: '2026-12-26',
+            deviceType: 'desktop',
+            os: 'mac',
+            pwa: false,
+            signedIn: true,
+          }),
+        },
+        {
+          summary: '2026-12-28|dev-ccc',
+          details: JSON.stringify({
+            deviceHash: 'dev-ccc',
+            dayKey: '2026-12-28',
+            deviceType: 'desktop',
+            os: 'mac',
+            pwa: false,
+            signedIn: true,
+          }),
+        },
+        {
+          summary: '2026-12-29|dev-ccc',
+          details: JSON.stringify({
+            deviceHash: 'dev-ccc',
+            dayKey: '2026-12-29',
             deviceType: 'desktop',
             os: 'mac',
             pwa: false,
@@ -145,10 +167,16 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     });
     expect(stats.devices).toEqual({
       totalUnique: 4,
-      todayUnique: 2,
+      todayUnique: 3,
+      todayNew: 2, // dev-aaa & dev-bbb first seen on 2026-12-29
+      todayReturning: 1, // dev-ccc first seen on 2026-12-26
       todayGuests: 1,
-      todaySignedIn: 1,
+      todaySignedIn: 2,
+      yesterdayUnique: 1, // dev-ccc on 2026-12-28
+      returnedFromYesterday: 1, // dev-ccc returned from 28/12 -> 29/12
       last7DaysUnique: 3,
+      last7DaysNew: 3,
+      last7DaysReturning: 0,
       last7DaysGuests: 1,
       last7DaysSignedIn: 2,
       mobileSharePct: 50,
@@ -161,12 +189,23 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
       withLms: 1,
     });
     expect(stats.dailyTrend).toHaveLength(7);
+    expect(stats.dailyTrend[5]).toMatchObject({
+      dayKey: '2026-12-28',
+      label: '28/12',
+      devices: 1,
+      newDevices: 0,
+      returningDevices: 1,
+      returnedFromPrevDay: 0,
+    });
     expect(stats.dailyTrend[6]).toMatchObject({
       dayKey: '2026-12-29',
       label: '29/12',
-      devices: 2,
+      devices: 3,
+      newDevices: 2,
+      returningDevices: 1,
+      returnedFromPrevDay: 1,
       guests: 1,
-      signedIn: 1,
+      signedIn: 2,
     });
 
     const digest = buildWeeklyDigestPush(stats);

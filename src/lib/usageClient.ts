@@ -7,7 +7,11 @@ const LAST_PING_STATE_KEY = 'ou-track-usage-ping-state-v1';
 export interface DailyActivityBucket {
   dayKey: string;
   label: string;
+  weekdayLabel?: string;
   devices: number;
+  newDevices?: number;
+  returningDevices?: number;
+  returnedFromPrevDay?: number;
   guests: number;
   signedIn: number;
 }
@@ -24,9 +28,15 @@ export interface OwnerUsageStats {
   devices: {
     totalUnique: number;
     todayUnique: number;
+    todayNew?: number;
+    todayReturning?: number;
     todayGuests: number;
     todaySignedIn: number;
+    yesterdayUnique?: number;
+    returnedFromYesterday?: number;
     last7DaysUnique: number;
+    last7DaysNew?: number;
+    last7DaysReturning?: number;
     last7DaysGuests: number;
     last7DaysSignedIn: number;
     mobileSharePct: number;
@@ -205,8 +215,9 @@ export async function fetchOwnerUsageStats(): Promise<{
   if (!token) return { isAdmin: false, stats: null };
 
   try {
-    const res = await fetch('/api/usage', {
+    const res = await fetch(`/api/usage?_t=${Date.now()}`, {
       method: 'GET',
+      cache: 'no-store',
       headers: { Authorization: `Bearer ${token}` },
     });
     const text = await res.text();
