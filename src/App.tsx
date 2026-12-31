@@ -1924,6 +1924,7 @@ export function App() {
       {drlImportModalOpen && (
         <DrlImportModal
           defaultSemesterKey={activeDrlSemester}
+          activeTkbSemesterKey={settings.semesterKey}
           availableContextSemesters={allKnownContextSemesters}
           existingActivities={drlActivities}
           onConfirm={handleConfirmDrlImport}

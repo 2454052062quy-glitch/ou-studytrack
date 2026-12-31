@@ -23,6 +23,7 @@ import {
   parseOuDrlText,
   planDrlImportMerge,
   rekeyParsedDrlResult,
+  resolveDrlSemesterSuggestions,
   smartJoinWrappedText,
   validateOuSemesterKey,
 } from '../src/lib/ouDrlParser';
@@ -324,6 +325,70 @@ describe('DRL Core Invariants (Synthetic — Always Runs)', () => {
     );
     expect(partialArt3.regulationSignals?.detectedEra).toBe('insufficient');
     expect(checkDrlRegulationCompatibility(partialArt3, '20261').severity).toBe('warning');
+  });
+
+  it('QA02 (P1): 253 -> 261 with generic PDF filename NEVER auto-suggests 271; surfaces compatible choices with active TKB 261 first and leaves historical 271 untouched', () => {
+    const sampleNewRegText = [
+      'ĐIỂM RÈN LUYỆN SINH VIÊN',
+      'Điều 2: Trách nhiệm, tinh thần và thái độ trong học tập 4 20',
+      'Tham gia sinh hoạt công dân đầu năm 4',
+      '1 Tham gia 4',
+      'Điều 3: Trách nhiệm tham gia các hoạt động chính trị - xã hội 8 20',
+      'Tham gia ngày hội việc làm 8',
+      '2 Tham gia 8',
+      'Điều 4: Trách nhiệm công dân trong quan hệ cộng đồng 3 15',
+      'Hiến máu nhân đạo tại cơ sở 3',
+      '3 Tham gia 3',
+      'Tổng cộng: 15',
+    ].join('\n');
+
+    // User is on 253 and uploads a 261 PDF whose filename has NO semester code
+    const parsedOn253 = parseOuDrlText(sampleNewRegText, '20253', {
+      origin: 'pdf',
+      fileName: 'InKetQuaRenLuyen.pdf',
+    });
+    const mergePlan253 = planDrlImportMerge([], parsedOn253, '20253');
+    expect(mergePlan253.regulationCompatibility.severity).toBe('conflict');
+
+    // commonSemesters contains 20271 from +3 step — QA02 MUST NOT auto-suggest 20271!
+    const common = buildCommonOuSemesterKeys('20253', ['20261']);
+    expect(common).toContain('20271');
+
+    const suggestion253To261 = resolveDrlSemesterSuggestions({
+      parsed: parsedOn253,
+      mergePlan: mergePlan253,
+      targetSemesterKey: '20253',
+      commonSemesters: common,
+      availableContextSemesters: ['20253', '20261'],
+      activeTkbSemesterKey: '20261',
+      fileName: 'InKetQuaRenLuyen.pdf',
+    });
+
+    expect(suggestion253To261.directSuggestion).toBeNull();
+    expect(suggestion253To261.requiresManualChoice).toBe(true);
+    expect(suggestion253To261.compatibleChoices.map((c) => c.semesterKey)).not.toContain('20271');
+    expect(suggestion253To261.compatibleChoices[0]).toEqual({
+      semesterKey: '20261',
+      isActiveTkb: true,
+      isInUserContext: true,
+    });
+    expect(suggestion253To261.compatibleChoices.map((c) => c.semesterKey)).toContain('20262');
+
+    // 261 -> 262 transition: compatible regulation, no auto-creation of 271
+    const parsedOn262 = rekeyParsedDrlResult(parsedOn253, '20262');
+    const mergePlan262 = planDrlImportMerge([], parsedOn262, '20262');
+    expect(mergePlan262.regulationCompatibility.severity).toBe('ok');
+    const suggestion261To262 = resolveDrlSemesterSuggestions({
+      parsed: parsedOn262,
+      mergePlan: mergePlan262,
+      targetSemesterKey: '20262',
+      commonSemesters: buildCommonOuSemesterKeys('20262', ['20261', '20262']),
+      availableContextSemesters: ['20261', '20262'],
+      activeTkbSemesterKey: '20262',
+      fileName: 'InKetQuaRenLuyen.pdf',
+    });
+    expect(suggestion261To262.directSuggestion).toBeNull();
+    expect(suggestion261To262.compatibleChoices.map((c) => c.semesterKey)).not.toContain('20271');
   });
 });
 
@@ -721,5 +786,33 @@ describe.skipIf(!HAS_DRL_FIXTURES)('OUMate QA DRL Full Regression Suite (DR01–
     expect(sumsB.find((s) => s.semesterOrder === 20261)?.drlScore).toBe(90);
     expect(gradesB).toHaveLength(50);
     expect(computeGpaAnalytics(gradesB, sumsB).gpa4).toBe(3.77);
+  });
+
+  it('QA02 (Real PDF R02_261 with generic filename): on 253 blocks conflict & suggests 261/262 choices without 271', async () => {
+    const r02Raw = await parsePdfFixture('R02_261.pdf', '20253');
+    // Simulate default portal filename without semester code (InKetQuaRenLuyen.pdf)
+    const r02Generic: ParsedDrlResult = {
+      ...r02Raw,
+      sourceFileName: 'InKetQuaRenLuyen.pdf',
+      regulationSignals: r02Raw.regulationSignals
+        ? { ...r02Raw.regulationSignals, suggestedSemesterFromFileName: null }
+        : undefined,
+    };
+    const plan = planDrlImportMerge([], r02Generic, '20253');
+    expect(plan.regulationCompatibility.severity).toBe('conflict');
+    const suggestion = resolveDrlSemesterSuggestions({
+      parsed: r02Generic,
+      mergePlan: plan,
+      targetSemesterKey: '20253',
+      commonSemesters: buildCommonOuSemesterKeys('20253', ['20261']),
+      availableContextSemesters: ['20253', '20261'],
+      activeTkbSemesterKey: '20261',
+      fileName: 'InKetQuaRenLuyen.pdf',
+    });
+    expect(suggestion.directSuggestion).toBeNull();
+    expect(suggestion.requiresManualChoice).toBe(true);
+    expect(suggestion.compatibleChoices.map((c) => c.semesterKey)).not.toContain('20271');
+    expect(suggestion.compatibleChoices[0]?.semesterKey).toBe('20261');
+    expect(suggestion.compatibleChoices[0]?.isActiveTkb).toBe(true);
   });
 });

@@ -2134,3 +2134,167 @@ export function computeDrlSemesterBreakdown(
     explanation,
   };
 }
+
+// ============================================================================
+// QA02: Safe Compatible Semester Suggestion (Never Auto-Guess Future Year 271)
+// ============================================================================
+
+export interface CompatibleDrlSemesterChoice {
+  semesterKey: string;
+  isActiveTkb: boolean;
+  isInUserContext: boolean;
+}
+
+export interface DrlSemesterSuggestionResult {
+  /** Direct 1-click suggestion ONLY when strong semester evidence exists (explicit header, overlap, or filename). */
+  directSuggestion: { semesterKey: string; reason: string } | null;
+  /** Ordered list of compatible semesters for the user to actively pick when only regulation era is known. */
+  compatibleChoices: CompatibleDrlSemesterChoice[];
+  /** True when regulation era conflicts with current target and no explicit semester exists -> user must choose manually. */
+  requiresManualChoice: boolean;
+}
+
+export function resolveDrlSemesterSuggestions(params: {
+  parsed: ParsedDrlResult;
+  mergePlan: DrlMergePlan;
+  targetSemesterKey: string;
+  commonSemesters: string[];
+  availableContextSemesters?: string[];
+  activeTkbSemesterKey?: string | null;
+  fileName?: string | null;
+}): DrlSemesterSuggestionResult {
+  const {
+    parsed,
+    mergePlan,
+    targetSemesterKey,
+    commonSemesters,
+    availableContextSemesters = [],
+    activeTkbSemesterKey = null,
+    fileName = null,
+  } = params;
+
+  const normTarget = validateOuSemesterKey(targetSemesterKey).normalized ?? targetSemesterKey;
+  const activeTkbNorm = activeTkbSemesterKey
+    ? validateOuSemesterKey(activeTkbSemesterKey).normalized
+    : null;
+  const contextSet = new Set<string>();
+  if (activeTkbNorm) contextSet.add(activeTkbNorm);
+  for (const raw of availableContextSemesters) {
+    const check = validateOuSemesterKey(raw);
+    if (check.valid && check.normalized) contextSet.add(check.normalized);
+  }
+
+  // 1. Explicit structured semester field inside the PDF
+  const explicitSem = parsed.regulationSignals?.hasExplicitSemesterField
+    ? validateOuSemesterKey(parsed.regulationSignals.explicitSemesterKey ?? '').normalized
+    : null;
+  if (explicitSem && explicitSem !== normTarget) {
+    return {
+      directSuggestion: {
+        semesterKey: explicitSem,
+        reason: 'Học kỳ được in trực tiếp trong phiếu PDF',
+      },
+      compatibleChoices: [],
+      requiresManualChoice: false,
+    };
+  }
+
+  // 2. Strongest practical hint: exact activity overlap with another existing semester (DR08)
+  if (mergePlan.crossSemesterOverlaps.length > 0) {
+    const topOverlap = mergePlan.crossSemesterOverlaps[0];
+    const normOverlap = validateOuSemesterKey(topOverlap.otherSemesterKey).normalized;
+    if (normOverlap && normOverlap !== normTarget) {
+      return {
+        directSuggestion: {
+          semesterKey: normOverlap,
+          reason: `Trùng ${topOverlap.matchedCount} minh chứng đã có ở kỳ này`,
+        },
+        compatibleChoices: [],
+        requiresManualChoice: false,
+      };
+    }
+  }
+
+  // 3. Compatible filename hint (e.g. R02_261.pdf)
+  const fileHint = parsed.regulationSignals?.suggestedSemesterFromFileName
+    ? validateOuSemesterKey(parsed.regulationSignals.suggestedSemesterFromFileName).normalized
+    : null;
+  const era = parsed.regulationSignals?.detectedEra ?? 'insufficient';
+  if (fileHint && fileHint !== normTarget) {
+    const hintIsNew = isNewDrlRegulation(fileHint);
+    const matchesEra =
+      (era === 'legacy_2025' && !hintIsNew) ||
+      (era === 'new_2026' && hintIsNew) ||
+      era === 'insufficient';
+    if (matchesEra) {
+      return {
+        directSuggestion: {
+          semesterKey: fileHint,
+          reason: `Gợi ý từ tên tệp "${fileName ?? ''}"`,
+        },
+        compatibleChoices: [],
+        requiresManualChoice: false,
+      };
+    }
+  }
+
+  // 4. QA02: When ONLY regulation era is known and conflicts with target semester,
+  // NEVER auto-pick the highest descending semester (e.g. 271)!
+  // Instead return an ordered list of compatible semesters (active TKB first) requiring active user selection.
+  if (
+    mergePlan.regulationCompatibility.severity === 'conflict' &&
+    (era === 'new_2026' || era === 'legacy_2025')
+  ) {
+    const wantNew = era === 'new_2026';
+    const ordered: string[] = [];
+    const pushUnique = (k: string | null | undefined) => {
+      if (!k || k === normTarget) return;
+      const check = validateOuSemesterKey(k);
+      if (!check.valid || !check.normalized) return;
+      if (isNewDrlRegulation(check.normalized) !== wantNew) return;
+      if (!ordered.includes(check.normalized)) ordered.push(check.normalized);
+    };
+
+    // Prioritize active TKB semester at top (e.g. 20261) without auto-selecting it
+    if (activeTkbNorm) pushUnique(activeTkbNorm);
+
+    // Then real user context semesters matching the detected regulation
+    const contextMatching = Array.from(contextSet)
+      .filter((k) => isNewDrlRegulation(k) === wantNew)
+      .sort((a, b) => (wantNew ? a.localeCompare(b) : b.localeCompare(a)));
+    for (const k of contextMatching) pushUnique(k);
+
+    // Then sensible baseline semesters for that regulation era (NO speculative future year like 20271!)
+    if (wantNew) {
+      for (const baseline of ['20261', '20262', '20263']) {
+        pushUnique(baseline);
+      }
+    } else {
+      const legacyPool = [...commonSemesters]
+        .filter((k) => !isNewDrlRegulation(k))
+        .sort((a, b) => b.localeCompare(a));
+      for (const k of legacyPool) {
+        if (ordered.length >= 4) break;
+        pushUnique(k);
+      }
+    }
+
+    const compatibleChoices: CompatibleDrlSemesterChoice[] = ordered.slice(0, 4).map((k) => ({
+      semesterKey: k,
+      isActiveTkb: k === activeTkbNorm,
+      isInUserContext: contextSet.has(k),
+    }));
+
+    return {
+      directSuggestion: null,
+      compatibleChoices,
+      requiresManualChoice: true,
+    };
+  }
+
+  return {
+    directSuggestion: null,
+    compatibleChoices: [],
+    requiresManualChoice: false,
+  };
+}

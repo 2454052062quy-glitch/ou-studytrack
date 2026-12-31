@@ -22,6 +22,7 @@ import {
   parseOuDrlText,
   planDrlImportMerge,
   rekeyParsedDrlResult,
+  resolveDrlSemesterSuggestions,
   validateOuSemesterKey,
   type DrlMergeOptions,
   type DrlNearMatchResolution,
@@ -29,6 +30,7 @@ import {
 
 interface DrlImportModalProps {
   defaultSemesterKey: string;
+  activeTkbSemesterKey?: string;
   availableContextSemesters: string[];
   existingActivities: DrlActivity[];
   onConfirm: (
@@ -41,6 +43,7 @@ interface DrlImportModalProps {
 
 export function DrlImportModal({
   defaultSemesterKey,
+  activeTkbSemesterKey,
   availableContextSemesters,
   existingActivities,
   onConfirm,
@@ -213,48 +216,29 @@ export function DrlImportModal({
     );
   }, [effectivePreview, validTargetSem, existingActivities, mergeOptions]);
 
-  const suggestedQuickSemester = useMemo(() => {
-    if (!rawParsed || !mergePlan) return null;
-    // 1. Cross-semester overlap gives strongest practical hint when target semester is wrong (DR08)
-    if (mergePlan.crossSemesterOverlaps.length > 0) {
-      const topOverlap = mergePlan.crossSemesterOverlaps[0].otherSemesterKey;
-      if (validateOuSemesterKey(topOverlap).valid && topOverlap !== validTargetSem) {
-        return {
-          semesterKey: topOverlap,
-          reason: `Trùng ${mergePlan.crossSemesterOverlaps[0].matchedCount} minh chứng đã có ở kỳ này`,
-        };
-      }
+  const semesterSuggestion = useMemo(() => {
+    if (!rawParsed || !mergePlan || !validTargetSem) {
+      return { directSuggestion: null, compatibleChoices: [], requiresManualChoice: false };
     }
-    // 2. Filename hint when compatible with detected regulation (DR06, DR07)
-    const fileHint = rawParsed.regulationSignals?.suggestedSemesterFromFileName;
-    if (fileHint && fileHint !== validTargetSem) {
-      const era = rawParsed.regulationSignals?.detectedEra;
-      const hintIsNew = isNewDrlRegulation(fileHint);
-      if (
-        (era === 'legacy_2025' && !hintIsNew) ||
-        (era === 'new_2026' && hintIsNew) ||
-        era === 'insufficient'
-      ) {
-        return { semesterKey: fileHint, reason: `Gợi ý từ tên tệp "${fileName ?? ''}"` };
-      }
-    }
-    // 3. Nearest semester matching detected regulation era
-    const era = rawParsed.regulationSignals?.detectedEra;
-    if (mergePlan.regulationCompatibility.severity === 'conflict') {
-      if (era === 'legacy_2025') {
-        const legacyOpt = commonSemesters.find((k) => !isNewDrlRegulation(k));
-        if (legacyOpt) {
-          return { semesterKey: legacyOpt, reason: 'Kỳ gần nhất theo quy chế cũ (≤ HK3 25-26)' };
-        }
-      } else if (era === 'new_2026') {
-        const newOpt = commonSemesters.find((k) => isNewDrlRegulation(k));
-        if (newOpt) {
-          return { semesterKey: newOpt, reason: 'Kỳ gần nhất theo quy chế mới TT 40/2026' };
-        }
-      }
-    }
-    return null;
-  }, [rawParsed, mergePlan, validTargetSem, fileName, commonSemesters]);
+    return resolveDrlSemesterSuggestions({
+      parsed: rawParsed,
+      mergePlan,
+      targetSemesterKey: validTargetSem,
+      commonSemesters,
+      availableContextSemesters,
+      activeTkbSemesterKey,
+      fileName,
+    });
+  }, [
+    rawParsed,
+    mergePlan,
+    validTargetSem,
+    commonSemesters,
+    availableContextSemesters,
+    activeTkbSemesterKey,
+    fileName,
+  ]);
+  const suggestedQuickSemester = semesterSuggestion.directSuggestion;
 
   const hasDiagnosticsWarning = Boolean(
     effectivePreview?.diagnostics &&
@@ -485,7 +469,7 @@ export function DrlImportModal({
                   <p className="text-[11.5px] leading-relaxed text-rose-200">
                     {mergePlan.regulationCompatibility.message}
                   </p>
-                  {suggestedQuickSemester && (
+                  {suggestedQuickSemester ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -499,7 +483,40 @@ export function DrlImportModal({
                       <ArrowRight className="w-3.5 h-3.5" />
                       Chuyển sang {formatOuSemesterLabel(suggestedQuickSemester.semesterKey)}
                     </button>
-                  )}
+                  ) : semesterSuggestion.compatibleChoices.length > 0 ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] font-semibold text-rose-100">
+                        Phiếu PDF không in sẵn mã học kỳ (chỉ xác định được quy chế). Hãy tự chọn đúng học kỳ phù hợp:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {semesterSuggestion.compatibleChoices.map((choice) => (
+                          <button
+                            key={choice.semesterKey}
+                            type="button"
+                            onClick={() =>
+                              handleSelectSemester(
+                                choice.semesterKey,
+                                !commonSemesters.includes(choice.semesterKey),
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                              choice.isActiveTkb
+                                ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/50 text-sky-100'
+                                : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/40 text-rose-100'
+                            }`}
+                          >
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                            <span>{formatOuSemesterLabel(choice.semesterKey)}</span>
+                            {choice.isActiveTkb && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/25 text-[10px] font-bold text-sky-200">
+                                Theo TKB
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               )}
 
