@@ -865,8 +865,22 @@ export function App() {
     setSplashAutoOpen(false);
   }, [splashPreviewTheme, seasonalTheme]);
 
+  // QA09: Queue/defer SetupReminderModal whenever another modal, Pomodoro Focus, or active text input is in progress
+  const hasAnyBlockingModalOpen =
+    taskModalOpen ||
+    importModalOpen ||
+    examImportOpen ||
+    transcriptModalOpen ||
+    drlImportModalOpen ||
+    Boolean(drlEventModalStatus) ||
+    focusModalOpen ||
+    guideOpen ||
+    notifOpen ||
+    Boolean(editingCourseLink);
+
   // Auto-open Push & Account activation checklist on entry for guests or devices without Push
   useEffect(() => {
+    if (hasAnyBlockingModalOpen) return;
     const seasonalSplashOpen = Boolean(
       splashPreviewTheme || (splashAutoOpen && seasonalTheme),
     );
@@ -882,10 +896,23 @@ export function App() {
     });
     if (!eligible) return;
     const timer = window.setTimeout(() => {
+      // Never interrupt child dialogs (e.g. Bảng màu / Swap / Merge) or active form typing
+      if (document.querySelector('[role="dialog"]')) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName?.toLowerCase() ?? '';
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        activeEl?.isContentEditable
+      ) {
+        return;
+      }
       setSetupReminderOpen(true);
     }, 650);
     return () => window.clearTimeout(timer);
   }, [
+    hasAnyBlockingModalOpen,
     authReady,
     dataReady,
     pushChecked,

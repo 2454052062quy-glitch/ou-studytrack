@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BellRing,
@@ -65,12 +65,15 @@ export function SetupReminderModal({
     text: string;
   } | null>(null);
 
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const isIos = isIosDevicePlatform();
   const isAndroid = isAndroidDevice();
   const iosNeedsInstall = isIosNeedsInstallForPush();
 
   useEffect(() => {
     if (!open) return;
+    // QA09: Capture prior focus so closing restores focus cleanly to the user's previous control
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
     setDontShowAgain(isSetupReminderMuted());
     setIsInstalledPwa(isStandaloneDisplayMode());
     setCanInstallApp(canPromptNativeInstall());
@@ -108,6 +111,10 @@ export function SetupReminderModal({
     markSetupReminderDismissedThisSession();
     setSetupReminderMuted(dontShowAgain);
     onClose();
+    const prev = previousFocusRef.current;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      window.requestAnimationFrame(() => prev.focus());
+    }
   };
 
   const handleInstallClick = async () => {

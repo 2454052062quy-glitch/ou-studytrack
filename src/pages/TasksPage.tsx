@@ -403,29 +403,47 @@ export function TasksPage({
         </div>
       )}
 
-      {/* Task List */}
+      {/* Task List (QA15: consistent button labels per viewport + direct Add CTA inside empty state) */}
       {filtered.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-2.5">
+        <div className="p-8 sm:p-10 rounded-2xl bg-slate-900/50 border border-dashed border-slate-800 text-center space-y-3">
           <p className="text-sm font-medium text-slate-300">
             {categoryTab === 'personal'
               ? 'Chưa có việc cá nhân nào trong mục này.'
-              : 'Không có task nào khớp bộ lọc hiện tại.'}
+              : 'Chưa có công việc nào khớp bộ lọc hiện tại.'}
           </p>
-          <p className="text-xs text-slate-500">
-            {categoryTab === 'personal'
-              ? 'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân và vẫn có nhắc nhở Push đúng hạn.'
-              : 'Bạn có thể bấm "Thêm Công việc / ĐRL" hoặc đồng bộ Cloud để kéo bài tập mới từ LMS OU.'}
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {categoryTab === 'personal' ? (
+              'Theo dõi lịch khám bệnh, đóng tiền trọ, tập thể dục, mục tiêu cá nhân và vẫn có nhắc nhở Push đúng hạn.'
+            ) : (
+              <>
+                Bạn có thể bấm{' '}
+                <strong className="sm:hidden text-slate-200">“Thêm việc”</strong>
+                <strong className="hidden sm:inline text-slate-200">
+                  “Thêm Công việc / ĐRL”
+                </strong>{' '}
+                hoặc đồng bộ Cloud để kéo hạn nộp bài mới từ LMS OU.
+              </>
+            )}
           </p>
-          {categoryTab === 'personal' && (
-            <button
-              type="button"
-              onClick={() => onAddTask('personal')}
-              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tạo việc cá nhân đầu tiên
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onAddTask(categoryTab === 'personal' ? 'personal' : 'study')}
+            className={`mt-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer ${
+              categoryTab === 'personal'
+                ? 'bg-teal-600 hover:bg-teal-500'
+                : 'bg-sky-600 hover:bg-sky-500'
+            }`}
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">
+              {categoryTab === 'personal' ? 'Thêm việc cá nhân' : 'Thêm việc'}
+            </span>
+            <span className="hidden sm:inline">
+              {categoryTab === 'personal'
+                ? 'Tạo việc cá nhân đầu tiên'
+                : 'Thêm Công việc / ĐRL'}
+            </span>
+          </button>
         </div>
       ) : (
         <div className="space-y-3">

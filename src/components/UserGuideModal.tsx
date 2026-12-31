@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
@@ -87,6 +87,16 @@ function GuideImageCard({
 export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
   const [section, setSection] = useState<GuideSectionId>('start');
   const [zoomed, setZoomed] = useState<ZoomedGuideImage | null>(null);
+  const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // QA13: Bring active section pill smoothly into view on mobile horizontal strip
+  useEffect(() => {
+    if (!open) return;
+    const btn = tabButtonRefs.current[section];
+    if (btn && typeof btn.scrollIntoView === 'function') {
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [section, open]);
 
   useEffect(() => {
     if (!zoomed) return;
@@ -136,18 +146,40 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           </button>
         </div>
 
-        {/* Section tabs: single compact scrollable row on mobile for generous image reading space, wrapped on tablet/desktop */}
-        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
-          {GUIDE_TABS.map((t) => {
-            const Icon = t.icon;
-            const active = section === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSection(t.id)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                  active
+        {/* QA13: Mobile section dropdown + horizontal scrollable pills with right-side cue */}
+        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 space-y-2 shrink-0">
+          <div className="sm:hidden flex items-center gap-2">
+            <label htmlFor="guide-section-select" className="text-[11px] font-semibold text-slate-400 shrink-0">
+              Chủ đề:
+            </label>
+            <select
+              id="guide-section-select"
+              value={section}
+              onChange={(e) => setSection(e.target.value as GuideSectionId)}
+              className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-sm font-semibold text-white"
+            >
+              {GUIDE_TABS.map((t, idx) => (
+                <option key={t.id} value={t.id}>
+                  {idx + 1}/{GUIDE_TABS.length} · {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="relative">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pr-6 sm:pr-0">
+              {GUIDE_TABS.map((t) => {
+                const Icon = t.icon;
+                const active = section === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    ref={(el) => {
+                      tabButtonRefs.current[t.id] = el;
+                    }}
+                    type="button"
+                    onClick={() => setSection(t.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      active
                     ? 'bg-sky-600 text-white shadow'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
@@ -157,6 +189,12 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               </button>
             );
           })}
+            </div>
+            <div
+              aria-hidden="true"
+              className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-slate-950 to-transparent"
+            />
+          </div>
         </div>
 
         {/* Content */}

@@ -842,22 +842,9 @@ export function SeasonalHeaderAccent({
 }
 
 /**
- * Desktop-only grounded bottom-right seasonal art (mobile renders the flowing, edge-anchored
- * `SeasonalHeaderAccent` inline beside "Tổng quan hôm nay" so nothing floats awkwardly in mid-air!).
- */
-function SeasonalScreenCornerTree({ theme }: { theme: SeasonalThemeSpec }) {
-  return (
-    <SeasonalCornerArt
-      theme={theme}
-      idPrefix="desk"
-      className="hidden lg:block fixed bottom-2 right-3 z-[16] w-[112px] xl:w-[130px] h-auto pointer-events-none select-none ou-seasonal-breeze origin-bottom opacity-95 drop-shadow-md"
-    />
-  );
-}
-
-/**
- * Ultra-lightweight pointer-events-none seasonal particles + swaying corner seasonal tree/branch.
- * Auto-pauses in Pomodoro Focus Mode and honors OS prefers-reduced-motion.
+ * QA14: Confine ambient seasonal particles strictly to the top header band (h-28)
+ * and omit fixed bottom-right corner overlays so action buttons like "Tìm lịch tối ưu"
+ * are NEVER overlapped on 1280x850+. Honors OS prefers-reduced-motion & Settings off toggle.
  */
 export function SeasonalAmbientLayer({
   theme,
@@ -869,31 +856,28 @@ export function SeasonalAmbientLayer({
   if (!theme || paused) return null;
 
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className="ou-seasonal-ambient fixed inset-0 z-[15] pointer-events-none overflow-hidden select-none"
-      >
-        {PARTICLE_SLOTS.map((slot, idx) => (
-          <span
-            key={`${theme.id}-${idx}`}
-            className="ou-seasonal-particle"
-            style={
-              {
-                left: `${slot.leftPct}%`,
-                opacity: slot.opacity,
-                animationDuration: `${slot.durationSec}s`,
-                animationDelay: `${slot.delaySec}s`,
-                '--ou-sway': `${slot.swayPx}px`,
-              } as React.CSSProperties
-            }
-          >
-            <ParticleGlyph kind={theme.particleKind} size={slot.size} variant={slot.variant} />
-          </span>
-        ))}
-      </div>
-      <SeasonalScreenCornerTree theme={theme} />
-    </>
+    <div
+      aria-hidden="true"
+      className="ou-seasonal-ambient fixed top-0 left-0 right-0 h-28 z-[15] pointer-events-none overflow-hidden select-none"
+    >
+      {PARTICLE_SLOTS.map((slot, idx) => (
+        <span
+          key={`${theme.id}-${idx}`}
+          className="ou-seasonal-particle"
+          style={
+            {
+              left: `${slot.leftPct}%`,
+              opacity: slot.opacity,
+              animationDuration: `${slot.durationSec}s`,
+              animationDelay: `${slot.delaySec}s`,
+              '--ou-sway': `${slot.swayPx}px`,
+            } as React.CSSProperties
+          }
+        >
+          <ParticleGlyph kind={theme.particleKind} size={slot.size} variant={slot.variant} />
+        </span>
+      ))}
+    </div>
   );
 }
 
