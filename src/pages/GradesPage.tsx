@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -140,6 +140,18 @@ export function GradesPage({
     }
   }, [initialSubTab, subTabTrigger]);
   const [collapsedSemesters, setCollapsedSemesters] = useState<Record<string, boolean>>({});
+  // QA08: Expandable mobile grade detail rows (tap to inspect QT / Thi / Hệ 10)
+  const [expandedMobileGradeIds, setExpandedMobileGradeIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const toggleMobileGradeRow = (id: string) => {
+    setExpandedMobileGradeIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   // Retake overrides for completed courses < 4.0
   const [retakeOverrides, setRetakeOverrides] = useState<Record<string, number>>({});
   // Detailed QT + Final exam simulator state (persisted locally so typed scores survive reload)
@@ -831,8 +843,119 @@ export function GradesPage({
                     </button>
 
                     {!isCollapsed && (
-                      <div className="border-t border-slate-800/80 overflow-x-auto ou-table-scroll">
-                        {/* Unified 7-column academic transcript table (mobile + tablet + desktop, crisp aligned columns & sticky course name on mobile) */}
+                      <>
+                        {/* QA08: Mobile-first 4-column table showing Name, TC, Hệ 4, Điểm chữ upfront (zero clipped letter grades, tap row for QT / Thi / Hệ 10) */}
+                        <div className="sm:hidden border-t border-slate-800/80">
+                          <div className="px-3 py-1.5 bg-slate-950/60 text-[11px] text-slate-400 border-b border-slate-800/60">
+                            Chạm từng môn để xem điểm Quá trình, Thi &amp; Hệ 10
+                          </div>
+                          <table className="w-full text-left text-xs tabular-nums border-collapse">
+                            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800/80">
+                              <tr>
+                                <th className="py-2.5 pl-3 pr-2 font-semibold">Môn học</th>
+                                <th className="py-2.5 px-1.5 font-semibold text-center whitespace-nowrap">
+                                  TC
+                                </th>
+                                <th className="py-2.5 px-1.5 font-semibold text-center whitespace-nowrap">
+                                  Hệ 4
+                                </th>
+                                <th className="py-2.5 pl-1.5 pr-3 font-semibold text-right whitespace-nowrap">
+                                  Điểm chữ
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/60">
+                              {sem.courses.map((c) => {
+                                const excludedFromGpa = isGradeExcludedFromGpa(c);
+                                const isDetailOpen = expandedMobileGradeIds.has(c.id);
+                                return (
+                                  <Fragment key={`mob-${c.id}`}>
+                                    <tr
+                                      onClick={() => toggleMobileGradeRow(c.id)}
+                                      className="hover:bg-slate-800/30 cursor-pointer"
+                                    >
+                                      <td className="py-2.5 pl-3 pr-2 align-top">
+                                        <button
+                                          type="button"
+                                          aria-expanded={isDetailOpen}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleMobileGradeRow(c.id);
+                                          }}
+                                          className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded cursor-pointer"
+                                        >
+                                          <div className="font-medium text-slate-100 leading-snug break-words">
+                                            {c.courseName}
+                                          </div>
+                                          <div className="text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                                            <span>{c.courseCode}</span>
+                                            {excludedFromGpa && !c.isExempt && (
+                                              <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                                Không tính GPA
+                                              </span>
+                                            )}
+                                          </div>
+                                        </button>
+                                      </td>
+                                      <td className="py-2.5 px-1.5 text-center font-mono text-slate-300 whitespace-nowrap align-top">
+                                        {c.credits}
+                                      </td>
+                                      <td className="py-2.5 px-1.5 text-center font-mono font-semibold text-sky-300 whitespace-nowrap align-top">
+                                        {c.isExempt
+                                          ? '—'
+                                          : c.score4 !== null
+                                            ? c.score4.toFixed(1)
+                                            : '—'}
+                                      </td>
+                                      <td className="py-2.5 pl-1.5 pr-3 text-right whitespace-nowrap align-top">
+                                        <span
+                                          className={`inline-flex items-center justify-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-bold leading-tight ${getLetterBadgeClass(
+                                            c.letterGrade,
+                                            excludedFromGpa,
+                                            c.inProgress,
+                                          )}`}
+                                        >
+                                          {c.inProgress
+                                            ? resolveInProgressStatusLabel(c)
+                                            : c.letterGrade || '—'}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                    {isDetailOpen && (
+                                      <tr className="bg-slate-950/60">
+                                        <td colSpan={4} className="px-3 py-2 text-xs text-slate-300">
+                                          <div className="grid grid-cols-3 gap-2 text-center">
+                                            <div className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                                              <div className="text-[10.5px] text-slate-400">Quá trình</div>
+                                              <div className="font-mono font-bold text-slate-100">
+                                                {c.processScore ?? '—'}
+                                              </div>
+                                            </div>
+                                            <div className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                                              <div className="text-[10.5px] text-slate-400">Điểm thi</div>
+                                              <div className="font-mono font-bold text-slate-100">
+                                                {c.examScore ?? '—'}
+                                              </div>
+                                            </div>
+                                            <div className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
+                                              <div className="text-[10.5px] text-slate-400">Hệ 10</div>
+                                              <div className="font-mono font-bold text-sky-300">
+                                                {c.isExempt ? 'Miễn (M)' : c.score10 ?? '—'}
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    )}
+                                  </Fragment>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Desktop / Tablet 7-column academic transcript table */}
+                        <div className="hidden sm:block border-t border-slate-800/80 overflow-x-auto ou-table-scroll">
                         <table className="w-full min-w-[445px] sm:min-w-full text-left text-xs tabular-nums border-collapse">
                           <thead className="bg-slate-950 text-slate-400 border-b border-slate-800/80">
                             <tr>
@@ -908,7 +1031,8 @@ export function GradesPage({
                             })}
                           </tbody>
                         </table>
-                      </div>
+                        </div>
+                      </>
                     )}
                   </div>
                 );

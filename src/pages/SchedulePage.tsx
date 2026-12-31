@@ -178,8 +178,42 @@ export function SchedulePage({
   const [courseNoteDraft, setCourseNoteDraft] = useState<string>('');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
-  const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>('grid');
+  // QA07: Persist user's chosen TKB view mode (grid / cards / courses) locally on this device
+  const TKB_VIEW_PREF_KEY = 'oumate:tkb:view:v1';
+  const [viewMode, setViewMode] = useState<'grid' | 'cards' | 'courses'>(() => {
+    try {
+      const saved = window.localStorage.getItem(TKB_VIEW_PREF_KEY);
+      if (saved === 'grid' || saved === 'cards' || saved === 'courses') return saved;
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'grid';
+  });
+  const handleChangeViewMode = (next: 'grid' | 'cards' | 'courses') => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem(TKB_VIEW_PREF_KEY, next);
+    } catch {
+      // Ignore quota errors
+    }
+  };
+  const tkbGridScrollRef = useRef<HTMLDivElement | null>(null);
+  const tkbTodayColRef = useRef<HTMLTableCellElement | null>(null);
   const [showEvening, setShowEvening] = useState<boolean>(false);
+
+  // QA07: Prioritize today's column when opening the weekly TKB grid on narrow mobile viewports
+  useEffect(() => {
+    if (sectionTab !== 'official' || viewMode !== 'grid') return;
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = tkbGridScrollRef.current;
+      const todayCol = tkbTodayColRef.current;
+      if (!container || !todayCol) return;
+      const targetLeft = Math.max(0, todayCol.offsetLeft - 52);
+      container.scrollTo({ left: targetLeft, behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [sectionTab, viewMode, anchorDate]);
   const [localManualSemester, setLocalManualSemester] = useState<string | null>(null);
   const manualSemester =
     selectedSemester !== undefined ? selectedSemester : localManualSemester;
@@ -967,7 +1001,7 @@ export function SchedulePage({
         <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
             type="button"
-            onClick={() => setViewMode('grid')}
+            onClick={() => handleChangeViewMode('grid')}
             className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'grid'
                 ? 'bg-sky-600 text-white'
@@ -979,7 +1013,7 @@ export function SchedulePage({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode('cards')}
+            onClick={() => handleChangeViewMode('cards')}
             className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'cards'
                 ? 'bg-sky-600 text-white'
@@ -991,7 +1025,7 @@ export function SchedulePage({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode('courses')}
+            onClick={() => handleChangeViewMode('courses')}
             className={`inline-flex items-center justify-center px-2 sm:px-3 py-1.5 rounded-lg text-[11.5px] sm:text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
               viewMode === 'courses'
                 ? 'bg-sky-600 text-white'
@@ -1247,8 +1281,23 @@ export function SchedulePage({
             );
           })()}
 
+          {/* QA07: Mobile horizontal swipe cue + prioritize today's column */}
+          <div className="sm:hidden flex items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+            <span>Vuốt ngang bảng để xem Thứ 2 – Chủ Nhật</span>
+            <button
+              type="button"
+              onClick={() => handleChangeViewMode('cards')}
+              className="text-sky-400 font-semibold hover:underline shrink-0 cursor-pointer"
+            >
+              Xem Theo ngày
+            </button>
+          </div>
+
           {/* OU Timetable Grid Table */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll shadow-sm">
+          <div
+            ref={tkbGridScrollRef}
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll shadow-sm"
+          >
             <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
@@ -1265,6 +1314,7 @@ export function SchedulePage({
                   {weekInfo.days.map((day) => (
                     <th
                       key={day.dateKey}
+                      ref={day.isToday ? tkbTodayColRef : undefined}
                       className={`py-2.5 px-1.5 text-center border-r border-slate-800 ${
                         day.isToday ? 'bg-sky-500/15 text-sky-300' : 'text-slate-200'
                       }`}
