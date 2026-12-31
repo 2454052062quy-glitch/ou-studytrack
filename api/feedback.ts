@@ -10,6 +10,7 @@ import {
 
 type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
 type FeedbackStatus = 'open' | 'resolved' | 'acknowledged' | 'has_feature' | 'declined';
+type FeedbackUserConfirm = 'confirmed' | 'reopened';
 
 const VALID_CATEGORIES = new Set<FeedbackCategory>(['bug', 'feature', 'ui', 'other']);
 const VALID_STATUSES = new Set<FeedbackStatus>([
@@ -42,6 +43,14 @@ interface StoredFeedbackDetails {
   adminReply?: string;
   repliedAt?: string | null;
   notifiedAt?: string | null;
+  userConfirm?: FeedbackUserConfirm | null;
+  userFollowUp?: string;
+  userConfirmedAt?: string | null;
+}
+
+function normalizeUserConfirm(raw: unknown): FeedbackUserConfirm | null {
+  if (raw === 'confirmed' || raw === 'reopened') return raw;
+  return null;
 }
 
 function normalizeStatus(raw: unknown, fallbackResolved: boolean): FeedbackStatus {
@@ -74,6 +83,9 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
         adminReply: typeof p.adminReply === 'string' ? p.adminReply.trim() : '',
         repliedAt: typeof p.repliedAt === 'string' ? p.repliedAt : null,
         notifiedAt: typeof p.notifiedAt === 'string' ? p.notifiedAt : null,
+        userConfirm: normalizeUserConfirm(p.userConfirm),
+        userFollowUp: typeof p.userFollowUp === 'string' ? p.userFollowUp.trim() : '',
+        userConfirmedAt: typeof p.userConfirmedAt === 'string' ? p.userConfirmedAt : null,
       };
     } catch {
       // Fall through to plain fallback
@@ -93,6 +105,9 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
     adminReply: '',
     repliedAt: null,
     notifiedAt: null,
+    userConfirm: null,
+    userFollowUp: '',
+    userConfirmedAt: null,
   };
 }
 
@@ -191,12 +206,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // ------------------------------------------------------------------------
-    // POST /api/feedback — Public submission (guest or authenticated user)
+    // POST /api/feedback — Public submission OR sender verification (action: 'confirm')
     // ------------------------------------------------------------------------
     if (req.method === 'POST') {
       const body =
         req.body && typeof req.body === 'object'
           ? (req.body as {
+              action?: string;
+              id?: string;
+              outcome?: string;
+              followUp?: string;
               category?: string;
               message?: string;
               senderName?: string;
@@ -204,6 +223,111 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               appPath?: string;
             })
           : {};
+
+      // 1A. Sender verification loop: "Đã ổn rồi" or "Chưa ổn / Mô tả thêm"
+      if (body.action === 'confirm') {
+        const id = String(body.id ?? '').trim();
+        const outcome = body.outcome === 'confirmed' || body.outcome === 'reopened' ? body.outcome : null;
+        if (!UUID_RE.test(id) || !outcome) {
+          return res.status(400).json({ ok: false, error: 'Yêu cầu xác nhận không hợp lệ.' });
+        }
+
+        const followUp = String(body.followUp ?? '').trim().slice(0, 800);
+        if (outcome === 'reopened' && followUp.length < 3) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Vui lòng mô tả ngắn lỗi còn gặp (từ 3 ký tự trở lên) để Admin kiểm tra nhé.',
+          });
+        }
+
+        const { data: existing, error: getErr } = await admin
+          .from('sync_logs')
+          .select('id, summary, details')
+          .eq('id', id)
+          .eq('user_id', ownerId)
+          .eq('source', 'feedback')
+          .maybeSingle();
+
+        if (getErr) throw getErr;
+        if (!existing) {
+          return res.status(404).json({ ok: false, error: 'Không tìm thấy góp ý này.' });
+        }
+
+        const current = parseDetails(existing.details, String(existing.summary ?? ''));
+
+        // Strict sender ownership check: signed-in feedback requires matching JWT; anonymous requires exact UUID
+        const hasAccountOwner = Boolean(current.senderUserId || current.senderEmail);
+        if (hasAccountOwner) {
+          const caller = await verifyUserJwt(req).catch(() => null);
+          const callerEmailLower = (caller?.email ?? '').trim().toLowerCase();
+          const matchesOwner =
+            Boolean(caller?.id && current.senderUserId && caller.id === current.senderUserId) ||
+            Boolean(
+              callerEmailLower &&
+                current.senderEmail &&
+                callerEmailLower === current.senderEmail.trim().toLowerCase(),
+            );
+          if (!matchesOwner) {
+            return res.status(403).json({
+              ok: false,
+              error: 'Bạn chỉ có thể xác nhận các góp ý do chính tài khoản mình gửi.',
+            });
+          }
+        }
+
+        if (current.status !== 'resolved' && current.status !== 'has_feature') {
+          return res.status(409).json({
+            ok: false,
+            error: 'Góp ý này hiện không ở trạng thái chờ xác nhận.',
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const isReopened = outcome === 'reopened';
+        const updatedDetails: StoredFeedbackDetails = {
+          ...current,
+          status: isReopened ? 'open' : current.status,
+          resolved: isReopened ? false : current.resolved,
+          userConfirm: outcome,
+          userFollowUp: isReopened ? followUp : current.userFollowUp ?? '',
+          userConfirmedAt: nowIso,
+        };
+
+        const { error: updErr } = await admin
+          .from('sync_logs')
+          .update({ details: JSON.stringify(updatedDetails) })
+          .eq('id', id)
+          .eq('user_id', ownerId)
+          .eq('source', 'feedback');
+
+        if (updErr) throw updErr;
+
+        // Notify owner immediately when a user reports the issue still persists
+        if (isReopened) {
+          try {
+            const who = current.senderName || current.senderEmail || 'Người dùng OUMate';
+            const shortFollowUp = followUp.replace(/\s+/g, ' ').slice(0, 120);
+            await sendPushToUser(ownerId, {
+              title: '🔁 Người dùng báo vẫn còn lỗi',
+              body: `${who}: ${shortFollowUp}${followUp.length > 120 ? '…' : ''}`,
+              url: '/?tab=settings&section=feedback',
+              tag: `ou-feedback-reopen-${id}`,
+            });
+          } catch {
+            // Non-blocking
+          }
+        }
+
+        return res.status(200).json({
+          ok: true,
+          id,
+          outcome,
+          status: updatedDetails.status,
+          message: isReopened
+            ? 'Đã gửi mô tả thêm cho Admin, cảm ơn bạn đã báo lại nhé!'
+            : 'Cảm ơn bạn đã xác nhận! Chúc bạn học thật tốt cùng OUMate 💙',
+        });
+      }
 
       const category: FeedbackCategory = VALID_CATEGORIES.has(body.category as FeedbackCategory)
         ? (body.category as FeedbackCategory)
@@ -337,12 +461,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         repliedAt: string;
         adminReply: string;
         snippet: string;
+        userConfirm: FeedbackUserConfirm | null;
+        userFollowUp: string;
+        userConfirmedAt: string | null;
       }[] = [];
 
       for (const row of rows ?? []) {
         const rowId = String(row.id);
         const d = parseDetails(row.details, String(row.summary ?? ''));
-        if (d.status === 'open' && !d.resolved && !d.adminReply) continue;
+        if (d.status === 'open') continue;
 
         const matchesUser =
           Boolean(caller?.id && d.senderUserId && d.senderUserId === caller.id) ||
@@ -360,11 +487,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         resolvedFeedbacks.push({
           id: rowId,
           category: d.category,
-          status: d.status === 'open' ? 'resolved' : d.status,
+          status: d.status,
           resolvedAt: d.resolvedAt || ts,
           repliedAt: ts,
           adminReply: d.adminReply || '',
           snippet: cleanMsg.slice(0, 75) + (cleanMsg.length > 75 ? '…' : ''),
+          userConfirm: d.userConfirm ?? null,
+          userFollowUp: d.userFollowUp ?? '',
+          userConfirmedAt: d.userConfirmedAt ?? null,
         });
       }
 
@@ -495,6 +625,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : current.repliedAt
         : null;
 
+      // When Admin pushes a new fix/reply for a reopened or updated item, reset userConfirm so user can verify the new fix
+      const resetConfirm =
+        nextResolved && (statusChanged || replyChanged || current.userConfirm === 'reopened');
+
       const updatedDetails: StoredFeedbackDetails = {
         ...current,
         senderUserId: targetUserId || current.senderUserId || '',
@@ -507,6 +641,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           nextResolved && (statusChanged || replyChanged || !current.notifiedAt)
             ? nowIso
             : current.notifiedAt,
+        userConfirm: resetConfirm ? null : current.userConfirm ?? null,
+        userConfirmedAt: resetConfirm ? null : current.userConfirmedAt ?? null,
       };
 
       const { error: updErr } = await admin

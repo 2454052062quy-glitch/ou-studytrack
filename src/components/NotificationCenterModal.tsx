@@ -6,6 +6,7 @@ import {
   BellRing,
   Calculator,
   CalendarDays,
+  Check,
   CheckCheck,
   CloudRain,
   Clock,
@@ -15,12 +16,15 @@ import {
   Flag,
   Flame,
   GraduationCap,
+  MessageSquareWarning,
   Moon,
   Navigation,
   Presentation,
+  Send,
   Sparkles,
   X,
 } from 'lucide-react';
+import type { FeedbackUserConfirm } from '../lib/feedbackClient';
 import type { InAppNotificationItem } from '../lib/notifications';
 import type { NavTab } from './Layout';
 
@@ -34,6 +38,11 @@ interface NotificationCenterModalProps {
   onNavigateTab: (tab: NavTab, subTab?: string) => void;
   onOpenImport?: () => void;
   onOpenSetupReminder?: () => void;
+  onConfirmFeedback?: (
+    feedbackId: string,
+    outcome: FeedbackUserConfirm,
+    followUp?: string,
+  ) => Promise<{ ok: boolean; message: string }>;
   onClose: () => void;
 }
 
@@ -49,9 +58,17 @@ export function NotificationCenterModal({
   onNavigateTab,
   onOpenImport,
   onOpenSetupReminder,
+  onConfirmFeedback,
   onClose,
 }: NotificationCenterModalProps) {
   const [filter, setFilter] = useState<NotifFilter>('all');
+  const [reopeningFeedbackId, setReopeningFeedbackId] = useState<string | null>(null);
+  const [followUpText, setFollowUpText] = useState('');
+  const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null);
+  const [confirmStateMap, setConfirmStateMap] = useState<
+    Record<string, { outcome: FeedbackUserConfirm; message: string }>
+  >({});
+  const [confirmErrorMap, setConfirmErrorMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +80,39 @@ export function NotificationCenterModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const handleFeedbackConfirmClick = async (
+    itemId: string,
+    feedbackId: string,
+    outcome: FeedbackUserConfirm,
+    followUp?: string,
+  ) => {
+    if (!onConfirmFeedback || busyFeedbackId === feedbackId) return;
+    setBusyFeedbackId(feedbackId);
+    setConfirmErrorMap((prev) => {
+      const next = { ...prev };
+      delete next[feedbackId];
+      return next;
+    });
+    try {
+      const res = await onConfirmFeedback(feedbackId, outcome, followUp);
+      if (res.ok) {
+        onMarkRead(itemId);
+        setConfirmStateMap((prev) => ({
+          ...prev,
+          [feedbackId]: { outcome, message: res.message },
+        }));
+        if (reopeningFeedbackId === feedbackId) {
+          setReopeningFeedbackId(null);
+          setFollowUpText('');
+        }
+      } else {
+        setConfirmErrorMap((prev) => ({ ...prev, [feedbackId]: res.message }));
+      }
+    } finally {
+      setBusyFeedbackId(null);
+    }
+  };
 
   const unreadCount = items.filter((i) => !readIds.has(i.id)).length;
   const visible = items.filter((item) => {
@@ -292,6 +342,136 @@ export function NotificationCenterModal({
                       <p className="text-[11.5px] text-slate-400 mt-0.5 whitespace-pre-line leading-snug line-clamp-3">
                         {item.body}
                       </p>
+
+                      {/* 2-Way User Verification Loop for Admin "Đã sửa" / "Đã có sẵn" replies */}
+                      {item.feedbackId &&
+                        onConfirmFeedback &&
+                        (item.feedbackStatus === 'resolved' ||
+                          item.feedbackStatus === 'has_feature') && (() => {
+                          const fbId = item.feedbackId;
+                          const localOutcome = confirmStateMap[fbId];
+                          const effectiveConfirm =
+                            localOutcome?.outcome ?? item.feedbackUserConfirm ?? null;
+                          const isBusy = busyFeedbackId === fbId;
+                          const isReopenFormOpen = reopeningFeedbackId === fbId;
+                          const errText = confirmErrorMap[fbId];
+
+                          if (effectiveConfirm === 'confirmed') {
+                            return (
+                              <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300">
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                Bạn đã xác nhận đã cập nhật ổn
+                              </div>
+                            );
+                          }
+
+                          if (effectiveConfirm === 'reopened') {
+                            return (
+                              <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-[11px] font-semibold text-sky-300">
+                                <Send className="w-3 h-3 shrink-0" />
+                                {localOutcome?.message || 'Đã gửi mô tả thêm cho Admin!'}
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              className="mt-2.5 space-y-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleFeedbackConfirmClick(
+                                      item.id,
+                                      fbId,
+                                      'confirmed',
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/35 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  {isBusy && !isReopenFormOpen ? 'Đang gửi...' : 'Đã ổn rồi'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setReopeningFeedbackId((prev) =>
+                                      prev === fbId ? null : fbId,
+                                    );
+                                    setFollowUpText('');
+                                    setConfirmErrorMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[fbId];
+                                      return next;
+                                    });
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                    isReopenFormOpen
+                                      ? 'bg-amber-500/20 text-amber-200 border-amber-500/45'
+                                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+                                  }`}
+                                >
+                                  <MessageSquareWarning className="w-3 h-3 shrink-0" />
+                                  Chưa ổn / Mô tả thêm
+                                </button>
+                              </div>
+
+                              {isReopenFormOpen && (
+                                <div className="p-2.5 rounded-xl bg-slate-900 border border-amber-500/35 space-y-2">
+                                  <p className="text-[10.5px] text-amber-200/90 leading-relaxed">
+                                    Mẹo: Nếu chưa thấy thay đổi, bạn nhớ tải lại trang hoặc vào{' '}
+                                    <strong>Cài đặt → Kiểm tra bản mới</strong> trước khi thử lại nhé.
+                                  </p>
+                                  <textarea
+                                    rows={2}
+                                    maxLength={800}
+                                    value={followUpText}
+                                    onChange={(e) => setFollowUpText(e.target.value)}
+                                    placeholder="Mô tả ngắn lỗi còn gặp hoặc chỗ chưa đúng ý bạn..."
+                                    className="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500 resize-y leading-relaxed"
+                                  />
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setReopeningFeedbackId(null);
+                                        setFollowUpText('');
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white cursor-pointer"
+                                    >
+                                      Hủy
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy || followUpText.trim().length < 3}
+                                      onClick={() =>
+                                        void handleFeedbackConfirmClick(
+                                          item.id,
+                                          fbId,
+                                          'reopened',
+                                          followUpText,
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-500 disabled:opacity-45 text-white whitespace-nowrap cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3 shrink-0" />
+                                      {isBusy ? 'Đang gửi...' : 'Gửi lại Admin'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {errText && (
+                                <p className="text-[11px] text-rose-300 leading-snug">{errText}</p>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                       {(item.actionTab || item.externalUrl) && (
                         <div className="mt-2 flex flex-wrap items-center gap-2">

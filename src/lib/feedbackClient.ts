@@ -2,6 +2,7 @@ import { getAccessToken } from './supabaseClient';
 
 export type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
 export type FeedbackStatus = 'open' | 'resolved' | 'acknowledged' | 'has_feature' | 'declined';
+export type FeedbackUserConfirm = 'confirmed' | 'reopened';
 
 export interface FeedbackItem {
   id: string;
@@ -17,6 +18,9 @@ export interface FeedbackItem {
   resolvedAt?: string | null;
   adminReply?: string;
   repliedAt?: string | null;
+  userConfirm?: FeedbackUserConfirm | null;
+  userFollowUp?: string;
+  userConfirmedAt?: string | null;
   createdAt: string;
 }
 
@@ -28,6 +32,9 @@ export interface ResolvedFeedbackNotice {
   repliedAt?: string;
   adminReply?: string;
   snippet: string;
+  userConfirm?: FeedbackUserConfirm | null;
+  userFollowUp?: string;
+  userConfirmedAt?: string | null;
 }
 
 export function getFeedbackNoticeSeenKey(notice: ResolvedFeedbackNotice): string {
@@ -258,6 +265,12 @@ export function parseFeedbackPayload(
         resolvedAt: typeof p.resolvedAt === 'string' ? p.resolvedAt : null,
         adminReply: typeof p.adminReply === 'string' ? p.adminReply.trim() : '',
         repliedAt: typeof p.repliedAt === 'string' ? p.repliedAt : null,
+        userConfirm:
+          p.userConfirm === 'confirmed' || p.userConfirm === 'reopened'
+            ? p.userConfirm
+            : null,
+        userFollowUp: typeof p.userFollowUp === 'string' ? p.userFollowUp.trim() : '',
+        userConfirmedAt: typeof p.userConfirmedAt === 'string' ? p.userConfirmedAt : null,
       };
     } catch {
       // Fallback below
@@ -279,6 +292,9 @@ export function parseFeedbackPayload(
     resolvedAt: null,
     adminReply: '',
     repliedAt: null,
+    userConfirm: null,
+    userFollowUp: '',
+    userConfirmedAt: null,
   };
 }
 
@@ -422,6 +438,74 @@ export async function fetchMyResolvedFeedbacks(): Promise<ResolvedFeedbackNotice
     return Array.isArray(data.resolvedFeedbacks) ? data.resolvedFeedbacks : [];
   } catch {
     return [];
+  }
+}
+
+export async function confirmFeedbackResolution(input: {
+  id: string;
+  outcome: FeedbackUserConfirm;
+  followUp?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const cleanFollowUp = (input.followUp ?? '').trim();
+  if (input.outcome === 'reopened' && cleanFollowUp.length < 3) {
+    return {
+      ok: false,
+      message: 'Vui lòng nhập mô tả ngắn lỗi còn gặp (từ 3 ký tự trở lên).',
+    };
+  }
+
+  try {
+    const token = await getAccessToken();
+    const doPost = (jwt: string | null) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (jwt) headers.Authorization = `Bearer ${jwt}`;
+      return fetch('/api/feedback', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'confirm',
+          id: input.id,
+          outcome: input.outcome,
+          ...(input.outcome === 'reopened' ? { followUp: cleanFollowUp } : {}),
+        }),
+      });
+    };
+
+    let res = await doPost(token);
+    if (res.status === 401 && token) {
+      const freshToken = await getAccessToken(true);
+      if (freshToken && freshToken !== token) {
+        res = await doPost(freshToken);
+      }
+    }
+
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        message: data.error || data.message || `Không gửi được xác nhận (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      message:
+        data.message ||
+        (input.outcome === 'confirmed'
+          ? 'Cảm ơn bạn đã xác nhận!'
+          : 'Đã gửi mô tả thêm cho Admin!'),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Lỗi kết nối: ${err.message}`
+          : 'Không thể gửi xác nhận khi đang ngoại tuyến.',
+    };
   }
 }
 

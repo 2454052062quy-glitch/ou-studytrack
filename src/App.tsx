@@ -98,10 +98,12 @@ import {
 import { sendDailyUsagePing } from './lib/usageClient';
 import {
   buildFeedbackResolvedNoticeCopy,
+  confirmFeedbackResolution,
   fetchMyResolvedFeedbacks,
   getFeedbackNoticeSeenKey,
   loadSeenResolvedFeedbackIds,
   markResolvedFeedbacksSeen,
+  type FeedbackUserConfirm,
   type ResolvedFeedbackNotice,
 } from './lib/feedbackClient';
 import {
@@ -555,6 +557,27 @@ export function App() {
     setSettingsSectionTrigger((v) => v + 1);
     navigateTab('settings');
   }, [navigateTab]);
+
+  const handleConfirmFeedbackResolution = useCallback(
+    async (feedbackId: string, outcome: FeedbackUserConfirm, followUp?: string) => {
+      const res = await confirmFeedbackResolution({ id: feedbackId, outcome, followUp });
+      if (res.ok) {
+        const nowIso = new Date().toISOString();
+        setResolvedFeedbacks((prev) =>
+          outcome === 'reopened'
+            ? prev.filter((fb) => fb.id !== feedbackId)
+            : prev.map((fb) =>
+                fb.id === feedbackId
+                  ? { ...fb, userConfirm: 'confirmed', userConfirmedAt: nowIso }
+                  : fb,
+              ),
+        );
+        showToast(res.message);
+      }
+      return res;
+    },
+    [showToast],
+  );
 
   const refreshPushActiveStatus = useCallback(async () => {
     try {
@@ -1827,6 +1850,7 @@ export function App() {
         onNavigateTab={navigateTab}
         onOpenImport={() => setImportModalOpen(true)}
         onOpenSetupReminder={() => setSetupReminderOpen(true)}
+        onConfirmFeedback={handleConfirmFeedbackResolution}
         onClose={() => setNotifOpen(false)}
       />
 

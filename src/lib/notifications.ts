@@ -7,6 +7,9 @@ import { evaluateLmsLinkHealth } from './lmsLinkHealth';
 import type { SeasonalThemeSpec } from './seasonalTheme';
 import {
   buildFeedbackResolvedNoticeCopy,
+  normalizeFeedbackStatus,
+  type FeedbackStatus,
+  type FeedbackUserConfirm,
   type ResolvedFeedbackNotice,
 } from './feedbackClient';
 import { formatCountdown } from './reminderLogic';
@@ -35,6 +38,9 @@ export interface InAppNotificationItem {
   actionLabel?: string;
   externalUrl?: string;
   externalLabel?: string;
+  feedbackId?: string;
+  feedbackStatus?: FeedbackStatus;
+  feedbackUserConfirm?: FeedbackUserConfirm | null;
   sortWeight: number; // smaller = higher priority
 }
 
@@ -116,6 +122,8 @@ export function buildInAppNotifications(params: {
     const resMs = Date.parse(tsIso);
     if (!Number.isNaN(resMs) && nowMs - resMs > thirtyDaysMs) continue;
     const copy = buildFeedbackResolvedNoticeCopy(fb);
+    const fbStatus = normalizeFeedbackStatus(fb.status, true);
+    const supportsUserConfirm = fbStatus === 'resolved' || fbStatus === 'has_feature';
     const notifId =
       fb.repliedAt && fb.repliedAt !== fb.resolvedAt
         ? `feedback-resolved-${fb.id}-${fb.repliedAt}`
@@ -127,8 +135,11 @@ export function buildInAppNotifications(params: {
       title: copy.title,
       body: copy.body,
       badge: copy.badge,
-      actionTab: 'dashboard',
-      actionLabel: 'Đã hiểu',
+      feedbackId: fb.id,
+      feedbackStatus: fbStatus,
+      feedbackUserConfirm: fb.userConfirm ?? null,
+      actionTab: supportsUserConfirm ? undefined : 'dashboard',
+      actionLabel: supportsUserConfirm ? undefined : 'Đã hiểu',
       sortWeight: 3,
     });
   }

@@ -443,6 +443,18 @@ export function FeedbackSection({
                                 {statusMeta.shortLabel}
                               </span>
                             )}
+                            {item.userConfirm === 'confirmed' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                Người gửi xác nhận: Đã ổn
+                              </span>
+                            )}
+                            {item.userConfirm === 'reopened' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                <RotateCcw className="w-3 h-3 shrink-0" />
+                                Người gửi báo cần xem lại
+                              </span>
+                            )}
                             {item.device && (
                               <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-400">
                                 {item.device}
@@ -457,6 +469,21 @@ export function FeedbackSection({
                         <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-line break-words leading-relaxed">
                           {item.message}
                         </p>
+
+                        {item.userFollowUp && (
+                          <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-500/35 text-[11.5px] text-amber-200 space-y-0.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300">
+                              Phản hồi bổ sung từ người gửi
+                              {item.userConfirmedAt
+                                ? ` (${formatDateTimeVN(item.userConfirmedAt)})`
+                                : ''}
+                              :
+                            </div>
+                            <p className="whitespace-pre-line break-words leading-snug">
+                              {item.userFollowUp}
+                            </p>
+                          </div>
+                        )}
 
                         {item.adminReply && !isReplying && (
                           <div className="p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[11.5px] text-sky-200 space-y-0.5">

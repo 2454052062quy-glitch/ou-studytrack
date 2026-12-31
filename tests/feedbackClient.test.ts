@@ -44,6 +44,9 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
       resolvedAt: '2026-12-28T00:10:00Z',
       adminReply: '',
       repliedAt: null,
+      userConfirm: null,
+      userFollowUp: '',
+      userConfirmedAt: null,
     });
 
     const plain = parseFeedbackPayload('Góp ý ngắn không có JSON', 'Fallback');
@@ -329,6 +332,68 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
       headers: { authorization: 'Bearer student-jwt' },
     });
     expect(nonAdminRes.body).toEqual({ ok: true, isAdmin: false, items: [] });
+
+    // 4. Another user CANNOT confirm or reopen student's feedback (strict 403 ownership check)
+    activeCaller = { id: 'other-user-3', email: 'other@ou.edu.vn' };
+    const hijackRes = await callApi({
+      method: 'POST',
+      headers: { authorization: 'Bearer other-jwt' },
+      body: { action: 'confirm', id: fb1Id, outcome: 'confirmed' },
+    });
+    expect(hijackRes.statusCode).toBe(403);
+
+    // 5. Original student reports "Chưa ổn / Mô tả thêm" -> reopens to status='open', saves followUp & pushes owner!
+    activeCaller = { id: studentId, email: 'student@ou.edu.vn' };
+    const reopenRes = await callApi({
+      method: 'POST',
+      headers: { authorization: 'Bearer student-jwt' },
+      body: {
+        action: 'confirm',
+        id: fb1Id,
+        outcome: 'reopened',
+        followUp: 'Trên iPhone vẫn bị báo lỗi ở môn thể dục 1.5 tín chỉ ạ.',
+      },
+    });
+    expect(reopenRes.statusCode).toBe(200);
+    expect(reopenRes.body).toMatchObject({ ok: true, id: fb1Id, outcome: 'reopened', status: 'open' });
+    expect(pushCalls).toHaveLength(3);
+    expect(pushCalls[2].userId).toBe(ownerId);
+    expect(pushCalls[2].payload.title).toContain('vẫn còn lỗi');
+    expect(pushCalls[2].payload.body).toContain('1.5 tín chỉ');
+
+    // 6. Admin fixes again -> resets userConfirm to null so user gets a fresh verify prompt!
+    activeCaller = { id: ownerId, email: 'owner@ou.edu.vn' };
+    const patchFixedAgain = await callApi({
+      method: 'PATCH',
+      headers: { authorization: 'Bearer owner-jwt' },
+      body: {
+        id: fb1Id,
+        status: 'resolved',
+        adminReply: 'Đã sửa triệt để cả trên iPhone rồi nha!',
+      },
+    });
+    expect(patchFixedAgain.statusCode).toBe(200);
+    expect(patchFixedAgain.body.status).toBe('resolved');
+
+    // 7. Student confirms "Đã ổn rồi" -> saved cleanly and returned on GET ?mine=1 (no spam push to owner)
+    activeCaller = { id: studentId, email: 'student@ou.edu.vn' };
+    const confirmOk = await callApi({
+      method: 'POST',
+      headers: { authorization: 'Bearer student-jwt' },
+      body: { action: 'confirm', id: fb1Id, outcome: 'confirmed' },
+    });
+    expect(confirmOk.statusCode).toBe(200);
+    expect(confirmOk.body).toMatchObject({ ok: true, id: fb1Id, outcome: 'confirmed', status: 'resolved' });
+
+    const mineAfterConfirm = await callApi({
+      method: 'GET',
+      query: { mine: '1' },
+      headers: { authorization: 'Bearer student-jwt' },
+    });
+    expect(mineAfterConfirm.body.resolvedFeedbacks[0]).toMatchObject({
+      id: fb1Id,
+      userConfirm: 'confirmed',
+    });
 
     vi.doUnmock('../api/_shared.js');
   });
