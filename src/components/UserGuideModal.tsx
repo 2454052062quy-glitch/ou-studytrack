@@ -156,7 +156,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               id="guide-section-select"
               value={section}
               onChange={(e) => setSection(e.target.value as GuideSectionId)}
-              className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-sm font-semibold text-white"
+              className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-semibold text-white"
             >
               {GUIDE_TABS.map((t, idx) => (
                 <option key={t.id} value={t.id}>

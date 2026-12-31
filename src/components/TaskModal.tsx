@@ -314,7 +314,7 @@ export function TaskModal({
                   ? 'VD: Đóng tiền trọ / Đi khám răng / Tập thể dục 45 phút'
                   : 'VD: Thuyết trình nhóm 4 / Kiểm tra chương 1–3 / Nộp bài tập'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
@@ -355,7 +355,7 @@ export function TaskModal({
                   id="task-modal-source"
                   value={source}
                   onChange={(e) => setSource(e.target.value as TaskSource)}
-                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white leading-5 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 >
                   <option value="manual">Tự tạo</option>
                   <option value="drl">Điểm rèn luyện</option>
@@ -375,7 +375,7 @@ export function TaskModal({
                   value={courseCode}
                   onChange={(e) => setCourseCode(e.target.value)}
                   placeholder="VD: ITEC2303"
-                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white leading-5 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 />
                 <datalist id="course-codes-list">
                   {courseOptions.map((c) => (
@@ -422,7 +422,7 @@ export function TaskModal({
                 required
                 value={dueLocal}
                 onChange={(e) => setDueLocal(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
               />
             </div>
 
@@ -437,7 +437,7 @@ export function TaskModal({
                   setPriority(e.target.value as TaskPriority);
                   setPriorityTouched(true);
                 }}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
               >
                 <option value="high">Cao (Gấp)</option>
                 <option value="medium">Trung bình</option>
@@ -483,7 +483,7 @@ export function TaskModal({
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
               placeholder={category === 'personal' ? 'https://...' : 'https://lms.ou.edu.vn/...'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
@@ -501,7 +501,7 @@ export function TaskModal({
                   ? 'Địa chỉ, danh sách cần mua, ghi chú cá nhân...'
                   : 'Yêu cầu bài tập, link nhóm, lưu ý của giảng viên...'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
