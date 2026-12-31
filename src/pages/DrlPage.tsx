@@ -600,19 +600,25 @@ export function DrlPage({
                     {!scoreBreakdown.hasConductBase && (
                       <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                          <span className="text-slate-300 font-medium">
+                          <label
+                            htmlFor="drl-conduct-base-slider"
+                            className="text-slate-300 font-medium"
+                          >
                             Nội quy (Điều {isNewReg ? 1 : 2})
-                          </span>
+                          </label>
                           <strong className="text-sky-300 font-mono">
                             +{scoreBreakdown.missingConductEstimate}đ
                           </strong>
                         </div>
                         <input
+                          id="drl-conduct-base-slider"
                           type="range"
                           min={0}
                           max={25}
                           step={1}
                           value={expectedConductScore}
+                          aria-label={`Điểm nền nội quy Điều ${isNewReg ? 1 : 2}`}
+                          aria-valuetext={`${expectedConductScore} trên 25 điểm (cộng thêm ${scoreBreakdown.missingConductEstimate} điểm)`}
                           onChange={(e) => setExpectedConductScore(Number(e.target.value))}
                           className="w-full progress-slider cursor-pointer"
                         />
@@ -621,19 +627,25 @@ export function DrlPage({
                     {!scoreBreakdown.hasAcademicBase && (
                       <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11.5px]">
-                          <span className="text-slate-300 font-medium">
+                          <label
+                            htmlFor="drl-academic-base-slider"
+                            className="text-slate-300 font-medium"
+                          >
                             Điểm học tập (Điều {isNewReg ? 2 : 1})
-                          </span>
+                          </label>
                           <strong className="text-sky-300 font-mono">
                             +{scoreBreakdown.missingAcademicEstimate}đ
                           </strong>
                         </div>
                         <input
+                          id="drl-academic-base-slider"
                           type="range"
                           min={0}
                           max={20}
                           step={1}
                           value={isNewReg ? expectedAcademicNew : expectedAcademicLegacy}
+                          aria-label={`Điểm nền học tập Điều ${isNewReg ? 2 : 1}`}
+                          aria-valuetext={`${isNewReg ? expectedAcademicNew : expectedAcademicLegacy} trên 20 điểm (cộng thêm ${scoreBreakdown.missingAcademicEstimate} điểm)`}
                           onChange={(e) =>
                             isNewReg
                               ? setExpectedAcademicNew(Number(e.target.value))

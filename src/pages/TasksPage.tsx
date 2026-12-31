@@ -283,6 +283,7 @@ export function TasksPage({
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            aria-label="Tìm kiếm công việc"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={
@@ -290,7 +291,7 @@ export function TasksPage({
                 ? 'Tìm việc cá nhân, Sức khỏe, Tài chính...'
                 : 'Tìm bài tập, mã môn (ITEC2303), ĐRL...'
             }
-            className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
           />
         </div>
 

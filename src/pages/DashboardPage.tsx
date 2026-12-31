@@ -901,7 +901,7 @@ export function DashboardPage({
           <button
             type="button"
             onClick={onGoSchedule}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[42px] inline-flex items-center px-2.5 -mr-2 rounded-lg text-xs font-medium text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Xem cả tuần →
           </button>
@@ -1035,7 +1035,7 @@ export function DashboardPage({
           <button
             type="button"
             onClick={onGoTasks}
-            className="text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[42px] inline-flex items-center px-2.5 -mr-2 rounded-lg text-xs font-medium text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 cursor-pointer whitespace-nowrap shrink-0"
           >
             Xem tất cả ({openTasks.length}) →
           </button>

@@ -262,7 +262,8 @@ export function TaskModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            aria-label="Đóng hộp thoại công việc"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -299,10 +300,11 @@ export function TaskModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="task-modal-title" className="block text-xs font-medium text-slate-300 mb-1.5">
               Tiêu đề *
             </label>
             <input
+              id="task-modal-title"
               type="text"
               required
               value={title}
@@ -312,7 +314,7 @@ export function TaskModal({
                   ? 'VD: Đóng tiền trọ / Đi khám răng / Tập thể dục 45 phút'
                   : 'VD: Thuyết trình nhóm 4 / Kiểm tra chương 1–3 / Nộp bài tập'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
@@ -346,13 +348,14 @@ export function TaskModal({
           {category === 'study' ? (
             <div className="grid grid-cols-2 gap-3 items-end">
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label htmlFor="task-modal-source" className="block text-xs font-medium text-slate-300 mb-1.5">
                   Phân loại nguồn
                 </label>
                 <select
+                  id="task-modal-source"
                   value={source}
                   onChange={(e) => setSource(e.target.value as TaskSource)}
-                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white leading-5 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 >
                   <option value="manual">Tự tạo</option>
                   <option value="drl">Điểm rèn luyện</option>
@@ -362,16 +365,17 @@ export function TaskModal({
               </div>
 
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                <label htmlFor="task-modal-course" className="block text-xs font-medium text-slate-300 mb-1.5">
                   Mã môn (tùy chọn)
                 </label>
                 <input
+                  id="task-modal-course"
                   type="text"
                   list="course-codes-list"
                   value={courseCode}
                   onChange={(e) => setCourseCode(e.target.value)}
                   placeholder="VD: ITEC2303"
-                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white leading-5 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 />
                 <datalist id="course-codes-list">
                   {courseOptions.map((c) => (
@@ -409,29 +413,31 @@ export function TaskModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="task-modal-due" className="block text-xs font-medium text-slate-300 mb-1.5">
                 {category === 'personal' ? 'Hạn chót / Giờ hẹn *' : 'Hạn chót / Giờ mở đăng ký *'}
               </label>
               <input
+                id="task-modal-due"
                 type="datetime-local"
                 required
                 value={dueLocal}
                 onChange={(e) => setDueLocal(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="task-modal-priority" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Mức độ ưu tiên
               </label>
               <select
+                id="task-modal-priority"
                 value={priority}
                 onChange={(e) => {
                   setPriority(e.target.value as TaskPriority);
                   setPriorityTouched(true);
                 }}
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
               >
                 <option value="high">Cao (Gấp)</option>
                 <option value="medium">Trung bình</option>
@@ -466,25 +472,27 @@ export function TaskModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="task-modal-url" className="block text-xs font-medium text-slate-300 mb-1.5">
               {category === 'personal'
                 ? 'Link đính kèm (tùy chọn)'
                 : 'Link đính kèm (LMS / Form đăng ký ĐRL)'}
             </label>
             <input
+              id="task-modal-url"
               type="url"
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
               placeholder={category === 'personal' ? 'https://...' : 'https://lms.ou.edu.vn/...'}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="task-modal-desc" className="block text-xs font-medium text-slate-300 mb-1.5">
               Ghi chú
             </label>
             <textarea
+              id="task-modal-desc"
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -493,7 +501,7 @@ export function TaskModal({
                   ? 'Địa chỉ, danh sách cần mua, ghi chú cá nhân...'
                   : 'Yêu cầu bài tập, link nhóm, lưu ý của giảng viên...'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
             />
           </div>
 
@@ -512,14 +520,14 @@ export function TaskModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className={`px-5 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
+              className={`min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-50 cursor-pointer ${
                 category === 'personal'
                   ? 'bg-teal-600 hover:bg-teal-500'
                   : 'bg-sky-600 hover:bg-sky-500'
