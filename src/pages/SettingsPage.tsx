@@ -437,13 +437,17 @@ export function SettingsPage({
 
   const handleForceAppUpdate = async () => {
     if (!navigator.onLine) {
-      setAppUpdateMsg('Thiết bị đang ngoại tuyến. Hãy kết nối mạng để tải phiên bản mới.');
+      setAppUpdateMsg('Thiết bị đang ngoại tuyến. Hãy kết nối mạng để kiểm tra phiên bản mới.');
       return;
     }
     setAppUpdating(true);
-    setAppUpdateMsg('Đang kiểm tra và làm mới bộ nhớ đệm ứng dụng...');
+    setAppUpdateMsg('Đang kiểm tra phiên bản mới trên máy chủ...');
     try {
-      await forceRefreshPwaApp();
+      const result = await forceRefreshPwaApp();
+      setAppUpdateMsg(result.message);
+      if (result.status !== 'updated') {
+        setAppUpdating(false);
+      }
     } catch (err) {
       setAppUpdateMsg(
         err instanceof Error ? `Không thể cập nhật: ${err.message}` : 'Không thể kiểm tra bản mới.',
