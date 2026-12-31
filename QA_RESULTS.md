@@ -1,136 +1,191 @@
-# Báo cáo Triển khai & Kiểm thử Hồi quy • OUMate QA Sprint (29/12/2026)
+# OUMate · Báo cáo Kiểm thử & Bàn giao Tổng hợp (QA_RESULTS)
 
-- **Nhánh Git làm việc:** `fix/qa-oumate-20261229` (không push, không deploy production, không chạy migration lên database thật).
-- **Ưu tiên áp dụng:** Bảo toàn 100% dữ liệu người dùng hiện có (`OUStudyTrackDB` giữ nguyên tên DB, giữ nguyên ID ổn định, không reset kho, không yêu cầu sinh viên đăng nhập lại hay nhập lại từ đầu).
-- **Bộ dữ liệu thử nghiệm:** 35 file `.xlsx` thật từ `QA_OUMate/` (`BangDiem/` 22 file, `TKB/` 9 file, `LichThi/` 4 file) — đọc chỉ-đọc từ thư mục ngoài repo, **không đặt vào `public/` hay `dist/`**.
-- **Trạng thái kiểm tra kỹ thuật cuối cùng:**
-  - `npm run typecheck` (`tsc -b --noEmit`): **0 lỗi** (bao gồm `src/`, `tests/`, `src/sw.ts`, `api/`, `vite.config.ts`).
-  - `npm test` (`vitest run`): **25/25 file test — 109/109 ca PASS** (thời gian ~1,01s).
-  - `npm run build` (`tsc -b && vite build`): **Thành công** (`dist/sw.js` PWA precache 23 entries).
-  - **Kiểm thử trình duyệt trực tiếp trên bản build (`vite preview`):** 12/12 ca UI/IndexedDB (`U01`, `U03`, `G01`, `G02`, `G04`, `G08`, `G09`, `U02`, `T01`, `T04`, `T05`, `E01`) đạt tại `320×640`, `390×844` và `1366×850`, **0 lỗi console**.
-
----
-
-## 1. Bảng Tổng hợp 25 Phát hiện (P0, P1, P2)
-
-> Quy ước trạng thái theo tài liệu yêu cầu: **Đã sửa và đã xác minh** · **Đã sửa, mới thử mô phỏng** · **Không tái hiện** · **Chưa kiểm chứng** · **Còn lỗi**.
-
-| ID | Mức | Nguyên nhân gốc | Vị trí sửa chính | Bằng chứng trước → sau | Test / Xác minh | Trạng thái | Giới hạn còn lại |
-|---|---|---|---|---|---|---|---|
-| **G01** | **P0** | `importTranscriptLocal` đánh dấu `deletedAt` cho mọi `gradeRecords` có `id` vắng trong file Excel mới. | `src/lib/ouTranscriptParser.ts` (`planTranscriptMerge`), `src/db/localDb.ts`, `src/components/TranscriptImportModal.tsx` | `muon → k2`: Trước: 2 môn HK1 bị gắn `deletedAt`, GPA `3,50 → 0,00`, `6 → 0 TC`. Sau: Mặc định `'merge'`, giữ đủ 3 môn ở 2 kỳ, GPA `3,50`, `6 TC`, **0 bản ghi `deletedAt`**, đồng bộ `K35` gửi **0 cờ `deleted_at`**. | `tests/qaRegression.test.ts` (`G01 & K35`), `tests/qaSyncIntegration.test.ts` (`K35 inverted`), trình duyệt `320×640` tải lại trang | **Đã sửa và đã xác minh** | Chưa chạy trên Supabase thật (cần xem `supabase/qa_protection_staging.sql` cho client cũ chưa reload SW). |
-| **G02** | **P0** | `importTranscriptLocal` `bulkPut` đè thẳng bản ghi từ file upload sau, khiến ô tổng kết trống ghi đè điểm đã chốt. | `src/lib/ouTranscriptParser.ts` (`isGradeFinalized`, `planTranscriptMerge`), `src/lib/syncEngine.ts` (chặn pull bản trống đè bản chốt), `src/components/TranscriptImportModal.tsx` | `muon → daydu`: Trước: `ITEC1002` mất điểm `3,0`, GPA `3,50 → 4,00`, `6 → 3 TC`. Sau: Tự bảo toàn điểm chốt `3,0`, hiện thông báo bảo toàn trong xem trước, GPA `3,50`, `6 TC`. Nếu điểm đổi (phúc khảo) yêu cầu tích xác nhận riêng. | `tests/qaRegression.test.ts` (`G02`), `tests/qaSyncIntegration.test.ts` (`X03`), trình duyệt trực tiếp | **Đã sửa và đã xác minh** | Xác nhận trên 2 máy thật đồng bộ qua Supabase thật nằm ở mục `X03`. |
-| **G03** | **P1** | Parser giữ nguyên mảng trùng khóa khiến preview tính 2 dòng (`4,00`), nhưng khi lưu IndexedDB ghi đè theo cùng `id` nên dòng trống cuối thắng (`0,00`). | `src/lib/ouTranscriptParser.ts` (`parseOuTranscriptRows`, `planTranscriptMerge`), `src/components/TranscriptImportModal.tsx` | `trung2.xlsx`: Trước: Preview `4,00` (2 môn), sau lưu `0,00` (1 môn trống). Sau: Loại trùng ngay lúc parse, phát hiện xung đột dòng 3 vs dòng 4, mặc định giữ dòng có điểm (`4,00`), cho chọn tay, dùng chung 1 `mergePlan` cho preview, lưu và toast. `trung.xlsx` gộp 1 dòng trùng thành 2 môn duy nhất. | `tests/qaRegression.test.ts` (`G03`) | **Đã sửa và đã xác minh** | — |
-| **G04** | **P1** | `computeGpaAnalytics` trả `gpa4 = 0` khi `gradedCredits === 0` và `classifyAcademicGpa4(0)` xếp `"Kém"`. | `src/lib/ouTranscriptParser.ts` (`gpa4: number \| null`, `hasGpa`, `classifyAcademicGpa4`), `src/pages/GradesPage.tsx`, `src/components/TranscriptImportModal.tsx` | `khongdiem.xlsx`: Trước: `0,00` và `Kém`. Sau: `Chưa có GPA` và `Chưa xếp loại` (ẩn nhãn `Kém`). `khong.xlsx` (0/F thật): vẫn giữ `0,00`, `0 TC tích lũy` và `Kém`. | `tests/qaRegression.test.ts` (`G04 & K10`), trình duyệt sạch tại `http://localhost:4174/` (`1366×850`) | **Đã sửa và đã xác minh** | — |
-| **G05** | **P1** | Thẻ tín chỉ cộng dồn mọi môn `inProgress` mọi kỳ thành `"+N TC đang học kỳ này"` và Giả lập gộp chung không có bộ lọc kỳ. | `src/lib/ouTranscriptParser.ts` (`inProgressBySemester`), `src/pages/GradesPage.tsx` (tách tín chỉ theo kỳ, bộ lọc kỳ trong Giả lập, phân biệt trạng thái theo lịch học & lịch thi đã qua) | `tkb2 → daydu`: Trước: `+6 TC đang học kỳ này`. Sau: Hiển thị tách `HK1 26-27: 3 TC • HK2 26-27: 3 TC`; Giả lập có thanh lọc theo kỳ & thẻ nhãn từng kỳ; chỉ hiện `Chờ công bố điểm` khi có lịch thi hợp lệ đã qua. | `tests/qaRegression.test.ts` (`G05`), trình duyệt `1366×850` | **Đã sửa và đã xác minh** | — |
-| **G06** | **P1** | `CustomSimCourse` không lưu `semesterOrder`/nhóm và không đối chiếu `activeGrades` khi bảng điểm mới về, dẫn đến tính trùng `ITEC2001` 2 lần. | `src/lib/ouTranscriptParser.ts` (`reconcileSimulatorCourses`), `src/lib/gradeSimStorage.ts`, `src/pages/GradesPage.tsx`, `src/App.tsx` | `tkb2 → cho → Lấy 1 môn TKB → muon`: Trước: `3,75` trên `12 TC`. Sau: Chuyển dự đoán sang dòng chính thức của đúng kỳ `20262` và bỏ bản tạm trùng → **`3,67` trên `9 TC`**. | `tests/qaRegression.test.ts` (`G06 & G07`, `Section 5 Step 7`) | **Đã sửa và đã xác minh** | — |
-| **G07** | **P1** | `ou-track-grade-sim-v1` không tự dọn bản dự đoán sau khi môn có điểm tổng kết chính thức. | `src/lib/ouTranscriptParser.ts` (`reconcileSimulatorCourses`), `src/lib/gradeSimStorage.ts` (`cleanupSimulatorStorageForGrades`), `src/App.tsx`, `src/lib/syncEngine.ts`, `src/pages/GradesPage.tsx` | `chot2.xlsx`: Trước: GPA thật `3,33 (9 TC)` nhưng Giả lập vẫn cộng bản cũ thành `3,50 (12 TC)`. Sau: Tự xóa bản dự đoán đã chốt khi nạp file, khi sync Cloud và khi mở trang → Giả lập trở về **`3,33` trên `9 TC`**. | `tests/qaRegression.test.ts` (`G06 & G07`, `Section 5 Step 8`) | **Đã sửa và đã xác minh** | — |
-| **G08** | **P1** | Thẻ tổng dùng `getEffectiveGpaGrades` (lấy điểm cao nhất khi học lại) còn đường xu hướng cộng dồn cả 2 lần học (`F` + `A` = `2,00`). | `src/lib/ouTranscriptParser.ts` (`computeGpaAnalytics` dùng chung `getEffectiveGpaGrades` trên lịch sử `semesterOrder <= order`) | `hoclai.xlsx`: Trước: Thẻ `4,00`, biểu đồ HK2 `2,00`. Sau: Thẻ `4,00`, biểu đồ HK1 `0,00` (không kéo tương lai về quá khứ), HK2 **`4,00`**. | `tests/qaRegression.test.ts` (`G08 & K18`), trình duyệt sạch tại `http://localhost:4175/` (`1366×850`) | **Đã sửa và đã xác minh** | Quy tắc học lại giữ theo quy chế tín chỉ lấy điểm cao nhất (giả định giống thẻ tổng hiện hữu; cần đối chiếu file OU thật ở `X10`). |
-| **G09** | **P1** | Parser không kiểm tra miền giá trị (0–10, 0–4, tín chỉ 0–30, điểm chữ chuẩn OU) trước khi tính GPA. | `src/lib/ouTranscriptParser.ts` (`invalidRows`), `src/components/TranscriptImportModal.tsx` | `loi.xlsx` (`12/10`, `5/4`): Trước: Hiện GPA `5,00`, `12,00`, `Xuất sắc` và cho lưu. Sau: Báo rõ dòng 3, cột `Điểm TK (10)=12`, `Điểm TK (4)=5`, khóa nút lưu. Nếu file lỗi một phần, yêu cầu tích xác nhận chỉ nhập dòng hợp lệ. | `tests/qaRegression.test.ts` (`G09`), trình duyệt `320×640` | **Đã sửa và đã xác minh** | — |
-| **G10** | **P1** | Regex tiêu đề kỳ hẹp không nhận `"HK2 2026-2027"`, không ngắt kế thừa trên dòng phân cách lạ, và file thiếu tiêu đề mặc định `semesterOrder = 1`. | `src/lib/ouTranscriptParser.ts` (`parseSemesterHeader`, `UNRESOLVED_SEMESTER_ORDER = -1`, `applyTranscriptSemesterOverride`), `src/components/TranscriptImportModal.tsx` | `khac.xlsx`: `ITEC2001` nhận đúng `20262`. `thieuky.xlsx`: Gắn `hasUnresolvedSemester = true` (`semesterOrder = -1`, không gán mã `1`), khóa lưu cho tới khi người dùng chọn học kỳ OU hợp lệ. | `tests/qaRegression.test.ts` (`G10`) | **Đã sửa và đã xác minh** | — |
-| **T01** | **P0** | `importSemesterSessionsLocal` xóa mềm mọi buổi cũ cùng kỳ không xuất hiện trong file Excel mới. | `src/lib/ouExcelParser.ts` (`planScheduleMerge`), `src/db/localDb.ts`, `src/components/ExcelImportModal.tsx`, `src/App.tsx` | `tkb1du → tkb1them`: Trước: Mất 3 buổi `ITEC1002` (còn 3/6). Sau: Mặc định `'merge'` giữ đủ 6 buổi, **0 buổi bị xóa**, không sinh dirty thừa. Tùy chọn thay toàn bộ kỳ tách riêng, hiện danh sách sẽ mất, yêu cầu tick xác nhận và tự khóa khi file có dòng lỗi (`tkb1loi.xlsx`). | `tests/qaRegression.test.ts` (`T01–T05`), trình duyệt `390×844` | **Đã sửa và đã xác minh** | — |
-| **T02** | **P1** | `inferSemesterKeyFromDates` chỉ xét tháng của buổi đầu tiên nên gộp cả 2 kỳ vào `20261`. | `src/lib/ouExcelParser.ts` (`inferSemesterKeyFromDateRange`, `semesterGroups`), `src/components/ExcelImportModal.tsx` | `tkb2 → tkb12`: Trước: 3 buổi tháng 3 bị gán nhầm vào `20261` và trùng với `20262`. Sau: Tự tách 2 nhóm (`20261` và `20262`), cảnh báo nhiều kỳ, cho chỉnh từng nhóm, không nhân đôi buổi tháng 3 và không tách nhầm môn xuyên giao thừa (`tkb1`). | `tests/qaRegression.test.ts` (`T01–T05`) | **Đã sửa và đã xác minh** | — |
-| **T03** | **P1** | Lịch bắt đầu tháng 1 bị ép `20261` mà không cho người dùng đổi mã học kỳ trong bước xem trước. | `src/lib/ouExcelParser.ts` (`isJanuaryAmbiguous`, `groupSemesterOverrides`), `src/components/ExcelImportModal.tsx` | `tkb2jan.xlsx` (`12/01/27–26/01/27`): Gắn cờ tháng 1 mơ hồ, hiện bộ chọn mã kỳ ngay trong màn hình nhập để đổi sang `20262` trước khi lưu. | `tests/qaRegression.test.ts` (`T01–T05`) | **Đã sửa và đã xác minh** | Cần đối chiếu thêm lịch học vụ OU thực tế nếu tháng 1 có quy ước riêng. |
-| **T04** | **P2** | `ExcelImportModal` và `handleConfirmExcelImport` không chặn khi `preview.sessions.length === 0`. | `src/lib/ouExcelParser.ts`, `src/components/ExcelImportModal.tsx`, `src/App.tsx` | `tkb0.xlsx` (`"sai"`): Trước: Hiện kỳ `2026`, cho bấm lưu và báo thành công `0 buổi`. Sau: `semesterKey = ''`, hiện cảnh báo lỗi định dạng, khóa nút xác nhận và chặn ghi ở tầng handler. | `tests/qaRegression.test.ts` (`T01–T05`), trình duyệt `390×844` | **Đã sửa và đã xác minh** | — |
-| **T05** | **P1** | Bấm nạp TKB mẫu ghi thẳng 51 buổi mẫu vào `db.classSessions` cùng `semesterKey = '20261'` làm ẩn/xóa lịch cá nhân. | `src/components/ExcelImportModal.tsx`, `src/App.tsx` (`samplePreview` state tách hoàn toàn khỏi IndexedDB) | `tkb1 → Xem thử mẫu HK 20261`: Trước: 3 buổi thật bị đánh dấu xóa. Sau: Mở chế độ xem thử trong bộ nhớ với thanh biểu ngữ nổi bật + nút `"Thoát xem thử"`, dữ liệu cá nhân trong IndexedDB không hề thay đổi. | `tests/qaRegression.test.ts` (`T01–T05`), trình duyệt `390×844` | **Đã sửa và đã xác minh** | — |
-| **E01** | **P0** | `parseOuExamRows` mặc định đảo ngày/tháng cho ô kiểu `Date` Excel khi không có dòng ngày dạng chuỗi đối chiếu. | `src/lib/ouExamParser.ts` (`parseOuExamRows`, `toggleExamAmbiguousDate`), `src/components/ExamImportModal.tsx` | `thingay.xlsx` (`Date(2027-01-05)`): Trước: Đảo sai thành `01/05/2027`. Sau: Giữ nguyên **`05/01/2027`** khi thiếu mốc chuỗi chứng minh đảo locale (nhưng vẫn tự chữa ca file OU hỗn hợp như `27/12/2026` + `Date(2027-10-01) → 10/01/2027`), đồng thời hiển thị song song ngày gốc vs ngày đảo kèm nút đổi 1 chạm. | `tests/qaRegression.test.ts` (`E01–E04`), `tests/ouExamParser.test.ts`, trình duyệt trực tiếp | **Đã sửa và đã xác minh** | — |
-| **E02** | **P1** | `handleConfirmExamImport` bỏ qua (`continue`) nếu task `oumate-exam-*` đã tồn tại nên đổi phòng không cập nhật tên việc nhắc. | `src/lib/examTaskSync.ts` (`confirmExamImportLocal`), `src/lib/ouExamParser.ts` (`detectRescheduledExamMatches`), `src/components/ExamImportModal.tsx`, `src/App.tsx` | `thi1 (NB.A101) → thiphong (NB.B202)`: Trước: Việc nhắc vẫn ghi `NB.A101`. Sau: Tự cập nhật tiêu đề/phòng/mô tả trên đúng việc nhắc cũ, giữ nguyên tiến độ (`progress`), trạng thái và `sentReminders` (khi giờ thi không đổi). | `tests/qaRegression.test.ts` (`E01–E04`) | **Đã sửa và đã xác minh** | Gửi Push/Email thật sau khi đổi phòng cần kiểm trên staging (`X08`). |
-| **E03** | **P1** | ID lịch thi chứa ngày giờ nên đổi ngày `15/01 → 16/01` tạo bản ghi mới và việc nhắc thứ hai song song. | `src/lib/ouExamParser.ts` (`detectRescheduledExamMatches`), `src/lib/examTaskSync.ts`, `src/components/ExamImportModal.tsx`, `src/App.tsx` | `thi1 (15/01) → thidoi (16/01)`: Trước: Tồn tại cả 2 lịch & 2 việc nhắc. Sau: Tự phát hiện trùng `mã môn + nhóm + kỳ thi` trong 90 ngày, hỏi rõ **"Dời lịch thi"** (mặc định) hay **"Thêm đợt thi riêng"**. Khi dời, chỉ giữ 1 lịch ngày `16/01` và chuyển đúng việc nhắc (đặt lại `sentReminders: []`). | `tests/qaRegression.test.ts` (`E01–E04`) | **Đã sửa và đã xác minh** | — |
-| **E04** | **P1** | `handleDeleteExam` / `handleClearPastExams` / `handleClearExams` chỉ xóa trong `ou-track-exams-v1`, bỏ sót task `oumate-exam-*` trong IndexedDB. | `src/lib/examTaskSync.ts` (`deleteExamsWithLinkedTasksLocal`, `restoreExamsWithLinkedTasksLocal`), `src/App.tsx` | Xóa lịch `15/01`: Trước: 3 việc nhắc vẫn còn nguyên. Sau: Xóa mềm đồng bộ việc nhắc `oumate-exam-*` liên kết (giữ nguyên việc thủ công độc lập), bấm **Hoàn tác** khôi phục cả lịch thi lẫn việc nhắc mà không tạo trùng. | `tests/qaRegression.test.ts` (`E01–E04`) | **Đã sửa và đã xác minh** | Chưa kiểm tra thiết bị nhận/hủy Push thật (`X08`). |
-| **C01** | **P1** | Nhập TKB cập nhật `semesterKey` nhưng không đặt `settingsDirty: true`; đồng bộ pull ở `syncEngine.ts` cũng không áp dụng `remoteSettings.semester_key` / `campus_preset`. | `src/App.tsx` (`settingsDirty: true`), `src/lib/syncEngine.ts` (`resolveSyncedSemesterKey`, pull `semester_key` & `campus_preset`) | Máy A (LMS `/261/`, `tkb2`, `muon`) → Máy B: Trước: Máy B vẫn ở `20261` và báo `"Còn hiệu lực"`. Sau: Máy A đẩy `semester_key = '20262'`, Máy B nhận `20262` (kể cả fallback từ TKB đồng bộ) và báo cùng cảnh báo `Lệch kỳ (/261/ ≠ 262)`. | `tests/qaSyncIntegration.test.ts` (`K35 inverted + C01`), `tests/qaRegression.test.ts` (`C01`) | **Đã sửa, mới thử mô phỏng** | Mới chạy với Supabase mock; bắt buộc xác nhận lại giữa 2 thiết bị thật trên staging. |
-| **C02** | **P1** | `handleLogout` chỉ gọi `supabase.auth.signOut()`, không dọn hay tách kho cục bộ (IndexedDB + `localStorage` extras/simulator) nên người sau vẫn thấy toàn bộ bảng điểm. | `src/lib/profileIsolation.ts`, `src/pages/SettingsPage.tsx`, `src/App.tsx` | Đăng nhập → lưu `muon` → đăng xuất: Trước: Vẫn hiện đủ 3 môn HK1/HK2. Sau: Hộp thoại đăng xuất mặc định chuyển về vùng Khách sạch (cất riêng dữ liệu chưa sync vào vault theo `userId` nếu có, không mất bản chưa đẩy; hoặc gợi ý "Đồng bộ rồi đăng xuất"); hỗ trợ tách hoàn toàn khi chuyển tài khoản A → B (`X02`). | `tests/qaRegression.test.ts` (`C02 & X02`) | **Đã sửa, mới thử mô phỏng** | Cần xác nhận luồng đăng nhập/đăng xuất thật với 2 tài khoản thử trên staging (`X01`, `X02`). |
-| **C03** | **P2** | `saveLmsIcsUrl` chỉ kiểm tra `protocol === 'https:'` nên chấp nhận `https://example.invalid/` và coi là `"Đang hoạt động tốt"` ngay sau khi lưu. | `src/lib/lmsLinkHealth.ts` (`validateLmsCalendarUrl`, `LmsVerifyState`, `evaluateLmsLinkHealth`), `src/lib/syncEngine.ts`, `api/lms-sync.ts`, `src/pages/SettingsPage.tsx`, `src/lib/notifications.ts` | Lưu `abc` và `https://example.invalid/`: Cả hai đều bị từ chối. URL lịch `.ics` / `export_execute.php` hợp lệ sau khi lưu hiện `"Đã lưu link • Chưa xác minh lịch"`, chỉ chuyển sang hoạt động sau khi `triggerImmediateLmsSync` quét thành công `BEGIN:VCALENDAR`. `api/lms-sync.ts` từ chối trang HTML đăng nhập mà không xóa deadline cũ (`X07`). | `tests/qaRegression.test.ts` (`C03`), `tests/lmsLinkHealth.test.ts` | **Đã sửa, mới thử mô phỏng** | Chưa gọi `lms.ou.edu.vn` thật và chưa chạy `/api/lms-sync` trên Vercel staging (`X05`–`X07`). |
-| **U01** | **P2** | Thanh đầu trang mobile dùng `truncate` cho tên app + trạng thái và nút `"Đăng nhập"` rộng khiến màn hình `320px` cắt thành `OUM…` / `Onlin…`. | `src/components/Layout.tsx` | Màn `320×640`: Trước: Cắt `OUM…` / `Onlin…`. Sau: Bỏ `truncate` khỏi `OUMate` & trạng thái `Online (N)`, rút gọn nhãn nút Đăng nhập thành biểu tượng có `aria-label` dưới `380px` → hiển thị trọn vẹn `"OUMate"` và `"Online (71)"`, 0 tràn ngang. | Trình duyệt thực tại `320×640` (`U01 — PASS`) | **Đã sửa và đã xác minh** | — |
-| **U02** | **P2** | Thẻ tín chỉ hiển thị cứng `"Đã đồng bộ chuẩn OU"` khi `inProgressCredits === 0` kể cả ở chế độ Khách chưa đăng nhập. | `src/pages/GradesPage.tsx` | Khách nhập `hoclai.xlsx`: Trước: Hiện `"Đã đồng bộ chuẩn OU"` dù có 2 mục chờ sync. Sau: Hiện `"Không còn môn chờ điểm"`. | Trình duyệt thực tại `1366×850` (`http://localhost:4175/`, `U02 — PASS`) | **Đã sửa và đã xác minh** | — |
-| **U03** | **P2** | Toast cố định `fixed bottom-20` trên màn hình `320×640` / `390×844` che đè hàng nút `Tổng quan / Thống kê / Giả lập` và bảng điểm bên dưới. | `src/App.tsx`, `src/components/Layout.tsx` (`topBanner` in-flow cho mobile + nút `×` đóng nhanh) | `320×640` nhập `muon` → chuyển GPA: Trước: Toast che nút tab. Sau: Toast nằm gọn trong vùng báo trạng thái in-flow phía trên nội dung (`y=71`, tab ở `y=604.5`, **0px chồng lấn**), có nút `×` đóng ngay 1 chạm. | Trình duyệt thực tại `320×640` (`U03 — PASS`, `toastVisibleBeforeClick=true → false`) | **Đã sửa và đã xác minh** | — |
+- **Nhánh thử nghiệm:** `qa/consolidated-fixes-and-cards-view`
+- **Commit nền (trước sửa):** `c699891` (`main`)
+- **Trạng thái phát hành:** Chưa deploy production, chưa push lên `main`, chưa chạy migration trên database thật, không thao tác tài khoản thật hay gửi thông báo/email/LMS/Calendar thật.
+- **Lệnh kiểm chứng thực tế đã chạy:**
+  - `npm run typecheck` (`tsc -b --noEmit`): Đạt (0 lỗi)
+  - `npx tsc -p tsconfig.api.json --noEmit`: Đạt (0 lỗi)
+  - `QA_OUMATE_DIR=... QA_IMPORT_DIEM_DIR=... QA_DRL_DIR=... npm test` (`vitest run`): **34/34 file test đạt (172 test đạt, 2 test bỏ qua do máy không còn 2 tệp gốc `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx` trong thư mục Downloads)**
+  - `npm run build` (`tsc -b && vite build` + `vite-plugin-pwa` injectManifest): Đạt (`dist/sw.js` precache 23 entries, 4003.90 KiB)
+  - Kiểm thử trình duyệt thực tế (Playwright Chromium mô phỏng): `http://localhost:5180/` (dev) và `http://localhost:5181/` (production preview có Service Worker thật) tại 390×844 và 1440×900, cả giao diện Sáng và Tối.
+  - Ghi chú lint: `package.json` hiện không khai báo script `lint` riêng; thay bằng `npm run typecheck` và `npx tsc -p tsconfig.api.json --noEmit`.
 
 ---
 
-## 2. Kết quả Chuỗi Kiểm thử Bắt buộc Chuyển Học kỳ (Mục 5 — Đồng hồ 29/12/2026 VN)
+## 1. Danh sách Commit theo Chức năng & Hướng dẫn Hoàn tác (Rollback)
 
-Toàn bộ 9 bước + biến thể đảo thứ tự đã được xác minh tự động trong `tests/qaRegression.test.ts` và `tests/qaSyncIntegration.test.ts`:
+Mỗi nhóm thay đổi được tách thành commit độc lập trên nhánh `qa/consolidated-fixes-and-cards-view` để có thể hoàn tác riêng bằng mã nguồn (không xóa dữ liệu người dùng, không cần migration):
 
-1. **Bước 1 (`cho` + `tkb1`):** HK1 có `ITEC1001` (4,0) và `ITEC1002` (chờ). GPA `4,00`, tích lũy `3 TC`, 3 buổi HK1 (`22/12`, `29/12`, `05/01`). **ĐẠT.**
-2. **Bước 2 (`tkb2`):** Giữ 3 buổi HK1, thêm 3 buổi HK2 (`02/03`, `09/03`, `16/03`). Lịch `29/12` vẫn hiện lớp HK1; GPA `4,00`, `3 TC`. **ĐẠT.**
-3. **Bước 3 (`daydu`):** HK1 chờ `ITEC1002` (3 TC), HK2 chờ `ITEC2001` (3 TC) tách 2 mục riêng trong `inProgressBySemester`, GPA `4,00`. **ĐẠT.**
-4. **Bước 4 (`muon`):** `ITEC1002 = 3,0` → GPA `(4×3 + 3×3)/6 = 3,50`, tích lũy `6 TC`. **ĐẠT.**
-5. **Bước 5 (`k2` × 2 lần):** Vẫn 3 môn ở 2 kỳ, `6 TC`, GPA `3,50`. Lần 1 không tạo cờ `deletedAt`, lần 2 sinh **0 bản ghi dirty thừa**. **ĐẠT.**
-6. **Bước 6 (`daydu` → `cho`):** Không mất điểm `3,0` HK1 đã chốt, không mất `ITEC2001` HK2; GPA giữ `3,50`, `6 TC`. **ĐẠT.**
-7. **Bước 7 (Giả lập `ITEC2001 = 4,0`):** Dự kiến `9 TC`, GPA `3,67` (GPA thật vẫn `3,50`, không cộng 2 lần thành `12 TC` / `3,75`). **ĐẠT.**
-8. **Bước 8 (`chot2`):** `ITEC2001 = 3,0` → tích lũy `9 TC`, GPA thật `3,33`; bản dự đoán cũ trong `ou-track-grade-sim-v1` tự dọn sạch. **ĐẠT.**
-9. **Bước 9 (Đồng bộ Máy A ↔ Máy B, lỗi mạng & hồi phục):** Dữ liệu hội tụ (3 buổi HK2, 3 môn điểm, GPA `3,50`, `semesterKey = 20262`, 0 bản trùng, 0 hồi sinh bản xóa chủ đích, bảo vệ điểm chốt khi thiết bị cũ đẩy bản trống). **ĐẠT (mô phỏng Supabase).**
-10. **Biến thể đảo thứ tự:** `k2` trước `cho` (`Chưa có GPA` → `4,00`), `hoclai` (`HK1 0,00 → HK2 4,00`), `nam` (`20253 → 20261`), phúc khảo giảm điểm có xác nhận (`4,0 → 3,0`), dòng đã xóa chủ đích không tự hồi sinh, nhập ĐRL một phần không xóa minh chứng cũ (`X11`). **ĐẠT.**
-
----
-
-## 3. Đối chiếu K01–K37 (TheoDoi.csv)
-
-- **K01–K04 (Khách & chào lễ):** Giữ nguyên hành vi đúng; không yêu cầu đăng nhập để dùng cục bộ.
-- **K05–K18 (Bảng điểm — 22 file thật):** Đều xác minh PASS (`cho→cho`, `cho→daydu`, `daydu→muon`, `thi`, `khong`, `phay`, `mien`, `daoky`, `nam`, `drl`, `trong`, `chuky`, `sai`, `hoclai`).
-- **K19–K24 (TKB — 9 file thật):** Đều xác minh PASS (`tkb1` xuyên giao thừa `20261`, `tkb1→tkb2`, `tkb1→tkb2→tkb1` giữ `20262`, `tkb2→tkb2lap` 0 bản trùng/0 dirty thừa, `tkb2→cho` lấy 1 môn TKB).
-- **K25–K30 (Lịch thi, Công việc, Báo cáo tối):** Đều xác minh PASS (`thi1→thi1`, hạn `31/12/2026 00:00` VN, báo cáo tối phân biệt chưa có TKB vs có TKB mẫu).
-- **K31 (Sao lưu/Khôi phục JSON):** Đã bổ sung lưu thêm `gradeSim` và `lmsUrlUpdatedAt`; kiểm thử đối chiếu **từng bản ghi** (kể cả bản ghi đã xóa mềm, cờ `dirty`, lịch thi và giả lập) khớp 100%.
-- **K32–K33 (Giao diện 320×640, 390×844, 1366×850):** Đã xác minh trên trình duyệt, không tràn ngang.
-- **K34–K37 (Đồng bộ mô phỏng):**
-  - **K35 (ĐÃ ĐẢO KỲ VỌNG):** Đã xác minh trong `tests/qaSyncIntegration.test.ts` rằng chuỗi `muon → sync → k2 → sync` gửi **0 bản ghi có `deleted_at !== null`** lên Cloud!
-  - **K36 & K37:** Giữ đúng phần cảnh báo lệch kỳ trên Máy A và đồng bộ đủ 3 môn/3 buổi sang Máy B, đồng thời sửa `C01` để Máy B cũng dùng `20262` và hiện cảnh báo lệch kỳ đồng nhất.
-
----
-
-## 4. Kiểm toán Bảo toàn Dữ liệu (Mục 9 #5)
-
-Kết quả chạy trên bộ kiểm thử dữ liệu tích hợp (`qaRegression.test.ts` + `qaSyncIntegration.test.ts`):
-
-| Chỉ số kiểm toán | Trước nhập kỳ mới / thao tác bảo toàn | Sau thao tác | Chênh lệch ngoài phạm vi cho phép |
+| Thứ tự | Commit | Phạm vi | Lệnh hoàn tác riêng |
 |---|---|---|---|
-| Số hồ sơ tách biệt (`C02` / `X02`) | 1 (A) | 2 (A vault riêng, B/Guest sạch) | **0** bản ghi lẫn tài khoản |
-| Số môn HK1 khi nạp `k2.xlsx` (`G01`) | 2 (`ITEC1001`, `ITEC1002`) | 2 (`ITEC1001`, `ITEC1002`) | **0** môn bị xóa |
-| Số môn HK2 khi nạp `daydu→cho` (`G02`) | 1 (`ITEC2001`) | 1 (`ITEC2001`) | **0** môn bị mất |
-| Số điểm đã chốt bị hạ về trống (`G02`) | 2 (`4,0` và `3,0`) | 2 (`4,0` và `3,0`) | **0** điểm chốt bị ghi đè |
-| Số cờ `deleted_at` đẩy lên Cloud (`K35`) | 0 | 0 | **0** cờ xóa ngoài ý muốn |
-| Số buổi HK1 khi nạp `tkb1them` (`T01`) | 6 buổi (2 môn) | 6 buổi (2 môn) | **0** buổi bị mất |
-| Số buổi cá nhân khi xem thử mẫu (`T05`) | 57 buổi thật | 57 buổi thật sau thoát | **0** buổi bị ẩn/xóa |
-| Việc nhắc liên kết khi xóa/hoàn tác thi (`E04`) | 2 lịch thi + 2 task thi + 1 task tay | Xóa 1 → 1 lịch + 1 task thi + 1 task tay; Hoàn tác → đủ nguyên gốc | **0** task mồ côi / **0** trùng lặp |
-| Bản ghi chờ sync khi mất mạng (`X04`) | 3 dirty grades | 3 dirty giữ nguyên → 0 dirty sau retry thành công | **0** thao tác bị nuốt lỗi |
-| Đối chiếu khôi phục JSON (`K31`) | 2 grade (1 active, 1 soft-deleted), 1 exam, 1 sim | Khớp 100% từng trường & ID | **0** sai lệch |
+| 1 | `4cc587e` | **QA01**: Bảo toàn cache ngoại tuyến khi kiểm tra cập nhật PWA | `git revert 4cc587e` |
+| 2 | `2aed0e3` | **QA02**: Không tự gợi ý năm 271 khi đổi quy chế ĐRL; hiện danh sách kỳ phù hợp để người dùng tự chọn | `git revert 2aed0e3` |
+| 3 | `ee83b7b` | **QA03**: Bổ sung kho môn, phương án, bộ lọc, tiết bận & màu riêng ĐKMH vào bản sao lưu JSON có phiên bản | `git revert ee83b7b` |
+| 4 | `e8c1738` | **QA04**: Tôn trọng nhãn công việc đã chọn (kể cả Thường) trước từ khóa "cuối kỳ", tách lịch thi chính thức khỏi task tự tạo | `git revert e8c1738` |
+| 5 | `d7e8e9d` | **Phần G (QA05 & DK13)**: Thêm bộ chuyển `Dạng bảng \| Dạng thẻ` trong `Xếp Thủ Công`, giữ nguyên bảng gốc | `git revert d7e8e9d` |
+| 6 | `63e7fa5` | **QA06**: Tự thu gọn hướng dẫn 3 bước sau khi nạp kho, thẻ môn chọn có nút xóa trong khung 390 px, xem nhanh theo ngày | `git revert 63e7fa5` |
+| 7 | `fecc5dd` | **QA07 & QA08**: Lưu cách xem TKB, ưu tiên cột hôm nay & gợi ý vuốt ngang; bảng GPA 4 cột trên di động chạm mở chi tiết | `git revert fecc5dd` |
+| 8 | `e3263ac` | **QA10, QA11 & QA12**: Tương phản WCAG AA (>= 4.5:1), gỡ khóa zoom, nhãn trợ năng, vùng chạm 42–44 px & chữ nhập 16 px trên di động | `git revert e3263ac` |
+| 9 | `64b097e` | **QA09, QA13, QA14 & QA15**: Hoãn hộp kích hoạt khi đang thao tác & trả tiêu điểm, dropdown chủ đề hướng dẫn di động, giới hạn hiệu ứng lễ trong dải tiêu đề, đồng nhất nút trạng thái trống | `git revert 64b097e` |
+| 10 | `3c168bc` | **Phần H2**: Bài test tích hợp chuỗi cuối H2 toàn diện trên hồ sơ thử độc lập | `git revert 3c168bc` |
+
+> **Lưu ý hoàn tác Phần G (`d7e8e9d`):** Tính năng Bảng/Thẻ không tạo migration, không đổi khóa `ou-track-dkmh-planner-v1`. Khi hoàn tác `d7e8e9d`, bản cũ vẫn đọc trọn vẹn kho môn và phương án hiện có, bỏ qua khóa tùy chọn cục bộ `oumate:dkmh:manual:view:v1`.
 
 ---
 
-## 5. Nhóm Chưa kiểm chứng E2E Dịch vụ Thật — Checklist Staging (X01–X12)
+## 2. Ma trận Kết quả Phần C (QA01–QA15)
 
-| Mã | Mức độ đã xử lý trên local | Phần bắt buộc kiểm chứng trên Staging / Thiết bị thật |
+| Mã | Mức | Trạng thái | Nguyên nhân trước sửa (`c699891`) | Cách sửa & Tệp thay đổi | Kiểm thử & Bằng chứng |
+|---|---|---|---|---|---|
+| **QA01** | P1 | **Đã sửa và xác minh** | `forceRefreshPwaApp()` xóa toàn bộ `caches.keys()` trước khi kiểm tra SW mới, làm trống precache Workbox và hỏng tải offline. | Kiểm tra mạng & `reg.update()` trước; chỉ dọn cache cũ không thuộc `workbox-precache*`/`ou-personalization-*` sau khi SW mới cài & kích hoạt xong; báo "Bạn đang dùng bản mới nhất" khi không có bản mới (`src/lib/pwaUpdate.ts`, `src/pages/SettingsPage.tsx`). | Unit test `tests/pwaUpdate.test.ts` (5/5 đạt) + H2 test + trình duyệt thật trên production build `http://localhost:5181/` (`qa01_pwa_uptodate_390.png`). Chưa thử trên Safari iOS/Chrome Android máy thật (xem X12). |
+| **QA02** | P1 | **Đã sửa và xác minh** | `DrlImportModal.tsx` lấy phần tử đầu tiên của `commonSemesters` (xếp giảm dần có `+3` kỳ) nên gợi ý `271` khi chỉ biết quy chế TT 40/2026. | Thêm `resolveDrlSemesterSuggestions()` trong `src/lib/ouDrlParser.ts`; khi chỉ có tín hiệu quy chế, không gợi ý đơn lẻ `271` mà hiển thị các lựa chọn phù hợp (ưu tiên kỳ TKB đang dùng như `261` ở đầu với nhãn `Theo TKB`, yêu cầu tự chọn & xác nhận). Truyền `activeTkbSemesterKey` từ `src/App.tsx` vào `src/components/DrlImportModal.tsx`. | `tests/qaDrlImport.test.ts` (2 test QA02 mới với dữ liệu tổng hợp & PDF `R02_261.pdf` đổi tên `InKetQuaRenLuyen.pdf`) + H2 test + trình duyệt 390 px (`qa02_drl_choices_390.png`). |
+| **QA03** | P1 | **Đã sửa và xác minh** | `backupRestore.ts` chưa xuất/nhập `ou-track-dkmh-planner-v1` và `ou-track-planner-palette-v1`, và còn mang `lmsIcsUrl` chứa token riêng. | Tách `src/lib/plannerStorage.ts`; thêm khối mở rộng có phiên bản `extras.dkmhPlanner` (`schemaVersion: 1`) gồm kho, phương án, kỳ, bộ lọc, tiết bận & màu ĐKMH; bỏ xuất `lmsIcsUrl` và không xuất `oumate:dkmh:manual:view:v1`; giữ nguyên dữ liệu đích nếu nhập file JSON cũ thiếu khối này; hiển thị rõ phạm vi sao lưu (`src/lib/backupRestore.ts`, `src/pages/SettingsPage.tsx`, `src/components/CoursePlannerPanel.tsx`). | `tests/backupRestore.test.ts` (round-trip 6 nhóm + Warm Latte, độc lập với TKB Matcha, nhập lặp 2 lần idempotent, tương thích file cũ, không rò rỉ token/view key) + H2 test. |
+| **QA04** | P1 | **Đã sửa và xác minh** | `detectStudyEventPreset()` khớp cụm `"cuối kỳ"` trước tiền tố `[THUYẾT TRÌNH]`, và `isTimeBoundMilestone()` thay checkbox bằng biểu tượng sự kiện cho cả task tự tạo. | Ưu tiên tiền tố đã chọn (`[THƯỜNG]`, `[THUYẾT TRÌNH]`, `[BÁO CÁO BTL]`, `[KIỂM TRA]`, `[THI CUỐI KỲ]`) trước mọi luật suy luận từ khóa; tách lịch thi nhập chính thức (`oumate-exam-*`) khỏi task tự tạo để task tự tạo luôn có nút tick hoàn thành (`src/lib/taskHighlight.ts`, `src/components/TaskModal.tsx`, `src/components/TaskCard.tsx`, `src/lib/notifications.ts`, `src/lib/icsExporter.ts`). | `tests/taskHighlight.test.ts` (kiểm đủ "Nộp bài thuyết trình ... cuối kỳ", "Báo cáo cuối kỳ", "Kiểm tra thử cuối kỳ", "Thường" kèm "cuối kỳ", lịch thi chính thức) + trình duyệt 390 px (`qa04_task_card_390.png`). |
+| **QA05** | P2 | **Đã sửa và xác minh** | Bảng Xếp Thủ Công rộng >900 px trong khung 322 px làm khuất tên môn & ô chọn khi kéo xem giờ/phòng/trạng thái. | Triển khai trọn Phần G: thêm `Dạng bảng \| Dạng thẻ` song song, giữ nguyên 100% Bảng (`src/lib/manualPlannerView.ts`, `src/components/ManualCourseCardsView.tsx`, `src/components/CoursePlannerPanel.tsx`). | `tests/manualPlannerView.test.ts` + 7 ảnh AFTER/chuỗi ở 390 px và 1440 px (xem Mục 6). |
+| **QA06** | P2 | **Đã sửa và xác minh** | Hướng dẫn 3 bước chiếm màn hình đầu sau khi nạp kho; bảng chọn môn đẩy nút xóa khỏi khung 390 px; lưới kết quả cần kéo ngang nhiều. | Tự thu gọn hướng dẫn 3 bước sau khi nạp kho (có nút `Hướng dẫn 3 bước` để mở lại); thêm thẻ môn chọn trên di động giữ nút xóa trong khung 390 px; thêm bộ chuyển `Theo ngày \| Lưới cả tuần` trong kết quả xếp lịch (`src/components/CoursePlannerPanel.tsx`). | Trình duyệt 390 px & 1440 px xác nhận nút `Hướng dẫn 3 bước` (`aria-expanded="false"`) tự thu gọn sau khi nạp kho. |
+| **QA07** | P2 | **Đã sửa và xác minh** | Lưới TKB chính trên di động không lưu cách xem đã chọn, chưa ưu tiên cột ngày hiện tại và thiếu gợi ý vuốt ngang. | Lưu chế độ xem (`grid`/`cards`/`courses`) vào `oumate:tkb:view:v1`; tự cuộn ngang tới cột ngày hôm nay khi mở lưới trên `< 768 px`; thêm gợi ý vuốt ngang + chuyển nhanh `Xem Theo ngày` (`src/pages/SchedulePage.tsx`). | Trình duyệt 390 px sau nạp `tkb2.xlsx` hiển thị rõ gợi ý vuốt ngang và giữ đủ chế độ Theo ngày / Theo môn. |
+| **QA08** | P2 | **Đã sửa và xác minh** | Bảng GPA 445 px trong 356 px khiến cột Điểm chữ nằm sát/ngoài mép phải trên 390 px. | Thêm bảng 4 cột cho di động (`Môn học`, `TC`, `Hệ 4`, `Điểm chữ`) nằm trọn trong 390 px, giữ cỡ chữ gốc, chạm từng dòng mở hộp chi tiết `Quá trình`, `Điểm thi`, `Hệ 10`; giữ bảng 7 cột trên màn lớn (`src/pages/GradesPage.tsx`). | Trình duyệt 390 px với `FP07.xlsx` (`qa08_gpa_mobile_expand_390.png`): cột `Điểm chữ` nằm trọn trong 367 px, chạm `Môn thử 4` mở đủ QT/Thi/Hệ 10. |
+| **QA09** | P2 | **Đã sửa và xác minh** | `SetupReminderModal` mở tự động sau 650 ms bất kể người dùng đang mở hộp thoại khác (Bảng màu, Pomodoro, nhập liệu). | Hoãn tự mở khi bất kỳ modal nào đang mở (cả state cha lẫn `[role="dialog"]` trong DOM) hoặc người dùng đang nhập trong `input`/`textarea`/`select`; trả tiêu điểm về phần tử trước khi đóng (`src/App.tsx`, `src/components/SetupReminderModal.tsx`). | Rà mã nguồn + typecheck + kiểm thử mở màn hình không chen ngang khi đang thao tác hộp thoại. |
+| **QA10** | P2 | **Đã sửa và xác minh** | Nút xanh dương `#0284C7` (4.02:1), nút xanh lá `#059669` (3.65:1) và chữ `Online` nền sáng (3.43:1) dưới chuẩn WCAG AA 4.5:1. | Nâng token `--color-sky-600: #0369a1` (5.93:1 với trắng), `--color-emerald-600: #047857` (5.48:1), `--color-teal-600: #0f766e` (5.47:1) và light-mode `--color-emerald-400: #047857` (4.98:1 trên `#f1f5f9`), bổ sung `.bg-sky-700`/`.bg-emerald-700`/`.bg-teal-700` giữ chữ trắng; không đụng màu môn học tự lưu (`src/index.css`). | Kiểm tra trực quan bằng ảnh chụp Sáng & Tối (`after_manual_table_390.png`, `qa04_task_card_390.png`, `qa01_pwa_uptodate_390.png`). |
+| **QA11** | P2 | **Đã sửa và xác minh** | Viewport đặt `maximum-scale=1.0, user-scalable=no`; nút đóng, ngày hạn, select trong `TaskModal` và 2 thanh trượt ĐRL thiếu nhãn truy cập. | Gỡ `maximum-scale=1.0, user-scalable=no` trong `index.html`; gắn `id`/`htmlFor`/`aria-label` đầy đủ trong `src/components/TaskModal.tsx`; gắn `label`, `aria-label`, `aria-valuetext` cho 2 thanh điểm nền trong `src/pages/DrlPage.tsx`. | Kiểm tra DOM thật trên trình duyệt 390 px: xác nhận `aria-label="Đóng hộp thoại công việc"` và 2 thanh trượt ĐRL đọc đúng `aria-label` + `aria-valuetext`. Chưa thử VoiceOver/TalkBack trên thiết bị thật (xem X12). |
+| **QA12** | P2 | **Đã sửa và xác minh** | Liên kết `Xem cả tuần`, `Xem tất cả` cao ~16 px; ô tìm việc 12 px, ô nhập task 14 px. | Mở rộng vùng chạm 42–44 px cho `Xem cả tuần →` và `Xem tất cả →` (`src/pages/DashboardPage.tsx`); nâng chữ nhập lên `text-base sm:text-sm` (16 px trên di động) kèm nút lưu cố định `min-h-[44px]` (`src/pages/TasksPage.tsx`, `src/components/TaskModal.tsx`). | Kiểm tra trình duyệt 390 px (`qa04_task_card_390.png`). Cần xác minh hành vi bàn phím iOS trên iPhone thật (xem X12). |
+| **QA13** | P3 | **Đã sửa và xác minh** | Thanh chủ đề hướng dẫn nằm ngang trên 390 px che các mục cuối (Sao lưu, Bảng màu). | Thêm dropdown chọn chủ đề `<select id="guide-section-select">` cho di động hiển thị đủ 7/7 mục, thêm chỉ báo mờ mép phải và `scrollIntoView` mục đang chọn (`src/components/UserGuideModal.tsx`). | Trình duyệt 390 px (`qa13_guide_mobile_390.png`): chọn mục 6/7 `Cài App, Sync & Backup` chuyển nội dung mượt. |
+| **QA14** | P3 | **Đã sửa và xác minh** | `SeasonalAmbientLayer` phủ `fixed inset-0` và `SeasonalScreenCornerTree` cố định góc dưới phải đè lên nút `Tìm lịch tối ưu` ở 1280×850. | Giới hạn hạt trang trí trong dải tiêu đề trên (`fixed top-0 left-0 right-0 h-28`) và gỡ lớp phủ cây cố định góc dưới phải; giữ nguyên trang trí trong vùng tiêu đề, tùy chọn tắt và `@media (prefers-reduced-motion: reduce)` (`src/components/SeasonalOverlay.tsx`). | Ảnh đối chiếu `before_manual_table_390.png` vs `after_manual_table_390.png` xác nhận không còn hạt đè giữa bảng/nội dung. |
+| **QA15** | P3 | **Đã sửa và xác minh** | Trạng thái trống Công việc nhắc "Thêm Công việc / ĐRL" dù nút di động là "Thêm việc", và thiếu nút tạo nhanh cho tab học tập/tất cả. | Đồng bộ tên nút theo từng kích thước màn hình ("Thêm việc" trên di động, "Thêm Công việc / ĐRL" trên máy tính) và bổ sung nút tạo trực tiếp trong trạng thái trống (`src/pages/TasksPage.tsx`). | Trình duyệt 390 px xác nhận trạng thái trống khớp chính xác nhãn nút và bấm tạo trực tiếp được. |
+
+---
+
+## 3. Đối chiếu Phần B & Phần D (25 phát hiện trước đó & Chuỗi chuyển kỳ B4)
+
+| Nhóm / Mã | Ưu tiên | Trạng thái | Nguồn dữ liệu & Bằng chứng kiểm thử |
+|---|---|---|---|
+| **B4 (9 bước chuyển kỳ + biến thể đảo thứ tự)** | P0 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaRegression.test.ts` (toàn bộ bộ `QA_OUMate/BangDiem`, `TKB`, `LichThi`, đồng hồ thử 29/12/2026 VN): Đạt 19/19. |
+| **G01–G10** (Điểm, GPA, học lại, thang điểm, tiêu đề kỳ) | P0–P1 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaRegression.test.ts`: bảo toàn môn kỳ cũ, không ghi đè điểm chốt, phát hiện xung đột cùng khóa, "Chưa có GPA" khi chưa có điểm, tách TC chờ từng kỳ, giả lập đúng 3.67/9 TC và bỏ tạm sau khi chốt 3.33/9 TC, khớp biểu đồ học lại, chặn điểm ngoài thang 12/10 và 5/4, cảnh báo tiêu đề kỳ lạ. |
+| **TKB01–TKB05** (Nạp bổ sung, đa kỳ, tháng 1, file 0 buổi, mẫu thử) | P0–P2 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaRegression.test.ts`: giữ đủ 6 buổi khi nạp bổ sung, tách nhóm đa kỳ, cảnh báo/đổi kỳ tháng 1, khóa lưu file 0 buổi; nút dữ liệu mẫu đã được gỡ từ commit `e4a2952`. |
+| **E01–E04** (Ngày Excel lịch thi, đổi phòng, dời ngày, xóa/hoàn tác) | P0–P1 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaRegression.test.ts`: bảo toàn ngày 05/01/2027 từ `thingay.xlsx`, cập nhật phòng `NB.B202` trên task liên kết, xử lý dời ngày, xóa và hoàn tác đồng bộ lịch thi + nhắc việc. |
+| **C01, C02** (Đồng bộ kỳ sang máy B, cách ly sau đăng xuất) | P1 | **Chỉ thử mô phỏng** (đạt trên mock Supabase) | `tests/qaRegression.test.ts` & `tests/qaSyncIntegration.test.ts`: máy B hội tụ `semesterKey=20262` với cùng cảnh báo lệch LMS `/261/`; đăng xuất chuyển vùng khách sạch và lưu thay đổi chưa sync vào vault riêng theo chủ sở hữu. Cần xác minh thêm trên staging thật. |
+| **C03** (Xác minh URL LMS ICS) | P2 | **Chỉ thử mô phỏng** (đạt trên logic + mock) | `tests/qaRegression.test.ts` & `tests/lmsLinkHealth.test.ts`: từ chối URL không hợp lệ (`abc`, `https://example.invalid/`), phân biệt đã lưu chưa xác minh với đã quét thành công. Cần xác minh thêm với link LMS thật (X05–X07). |
+| **K35 đảo kỳ vọng** (Không phát sinh `deleted_at` sai khi nạp kỳ mới) | P0 | **Chỉ thử mô phỏng** (đạt trên mock Supabase) | `tests/qaSyncIntegration.test.ts`: nạp `muon` + `k2` + `tkb2` gửi đúng `0` cờ `deleted_at` lên Cloud; cách ly nghi vấn xóa hàng loạt của bản cũ. |
+| **U01–U03** (Header 320 px, tách nhãn đọc file/sync Cloud, toast không che tab) | P2 | **Đã đạt từ trước** | Đã kiểm chứng trước đó trên `main` và kiểm tra giao diện 390 px không che thanh điều khiển. |
+
+---
+
+## 4. Đối chiếu Phần E (Import Bảng điểm FP-A..FP-D & PDF ĐRL DR01–DR17)
+
+| Mã | Ưu tiên | Trạng thái | Kết quả kiểm thử & Ghi chú trung thực |
+|---|---|---|---|
+| **FP-A** | P0 | **Chỉ thử mô phỏng** (đạt trên bộ `FP01–FP10` + mock 2 thiết bị) | `tests/qaImportDiemFp.test.ts`: FP05 → sync → offline FP01 → nối lại sync → máy B giữ đủ 47 bản ghi, 5 điểm HK1 đã chốt, GPA 3.77, 109 TC, 0 nhân đôi, 0 mất điểm. **Lưu ý chặn phát hành:** Cần xác minh thêm trên Supabase staging thật trước khi mở production. |
+| **FP-B** | P1 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaImportDiemFp.test.ts`: FP05 → FP01 và FP06 → FP09 bảo vệ GPA chính thức, tín chỉ tích lũy và biểu đồ tích lũy. |
+| **FP-C** | P1 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaImportDiemFp.test.ts`: FP05 → FP08 phát hiện chênh ĐRL 90→82 / 84→83 và yêu cầu xác nhận trước khi cập nhật; phân biệt 0, trống và lỗi đọc. |
+| **FP-D** | P1 | **Đã đạt từ trước** (hồi quy xanh) | `tests/qaImportDiemFp.test.ts`: FP01 → FP10 → FP09 → FP07 → FP07 cho đúng 8 kỳ, 50 bản ghi, 5 môn HK1 chốt, 3 môn HK2 chờ, tách kỳ trống dự kiến, đối chiếu đổi nhóm cùng kỳ. |
+| **DR01–DR17** | P0–P2 | **Đã đạt từ trước** + **QA02 Đã sửa và xác minh** | `tests/qaDrlImport.test.ts` (13/13 đạt với đủ bộ `R00_253.pdf`..`R10_261.pdf`, `FP07.xlsx`, `tkb2.xlsx`): 253 (37 MC/85đ), 261 (7 MC/15đ), lặp 0 ghi, chặn sai quy chế 253↔261, không tự gợi ý 271 (QA02), chống trùng dấu/tách từ `nghi ệp`, dự báo R02/R08/R09 = 55đ (không cộng đúp 80đ), bảo toàn ĐRL chính thức 90/84, đồng bộ 2 thiết bị mô phỏng 45→44 dòng sau soft-delete. |
+
+---
+
+## 5. Đối chiếu Phần F (ĐKMH DK01–DK13)
+
+- **Nguồn dữ liệu kiểm thử:** Hai tệp Excel thật `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx` không còn tồn tại trên máy tại `/Users/nphm_206/Downloads/`, vì vậy 2 ca phụ thuộc tệp gốc trong `tests/ouPlannerDkmhQa.test.ts` ở trạng thái `skipped` (**Chưa chạy trên 2 tệp Excel gốc trong đợt này**).
+- **Kiểm chứng thay thế theo mục G.9:** Đã dựng bộ fixture tổng hợp khớp chính xác đặc tả G.9 (4 môn `BADM2304`, `MISY3303`, `ITEC3406`, `ITEC4415`, 17 nhóm tổ, 1 dòng thiếu lịch cho `IM2401`, PA A = 39 ngày học, PA B = 44 ngày học, cùng 48 buổi, 210 tiết, 12 TC, trùng `IT2402` đúng 5 thứ Ba 23/02–23/03/2027 và trùng `IT2403` đúng 3 thứ Năm 18/02, 04/03, 18/03/2027).
+
+| Mã | Ưu tiên | Trạng thái | Kết quả |
+|---|---|---|---|
+| **DK01–DK06** | P0–P1 | **Đã đạt trên fixture tổng hợp G.9** (`Chưa chạy` lại trên 2 tệp Downloads gốc do thiếu tệp) | `tests/manualPlannerView.test.ts` & `tests/ouPlannerDkmhQa.test.ts`: sinh đúng 2 phương án 4 môn, 6 nhóm, 12 TC, 48 buổi, 210 tiết, 39/44 ngày học; đổi TH giữ LT; phát hiện trùng cả LT đi kèm; nhận diện 15 buổi tối và khóa cả ngày thứ Tư. |
+| **DK07–DK12** | P1–P2 | **Đã đạt từ trước** (hồi quy xanh) | `tests/ouPlannerDkmhQa.test.ts` & `tests/ouPlannerEngine.test.ts`: hủy kết quả cũ khi đổi bộ lọc, phát hiện đổi phòng/lệch kỳ khi gộp, tách Xóa kho khỏi xóa PA, reset chọn khi lọc loại môn, nhãn học lại tính theo điểm hiệu lực (F → 4.0 không báo Cải thiện F), file 0 lịch hợp lệ báo chưa nhập. |
+| **DK13** | P2 | **Đã sửa và xác minh** | Triển khai trọn vẹn qua `Dạng thẻ` (Phần G): đặt trạng thái trùng trực tiếp và trùng LT đi kèm ngay cạnh vùng chọn trên 390 px. |
+
+---
+
+## 6. Bàn giao Chi tiết Phần G (Bảng & Thẻ trong Xếp Thủ Công — G.11 & UI01–UI22)
+
+### 6.1 Kiến trúc & Nguồn trạng thái duy nhất
+
+- **Nguồn trạng thái lựa chọn chung:** `plans`, `activePlanId`, `catalog`, `manualSearch`, `manualCourseFilter`, `manualCampusFilter`, `manualNotice` giữ nguyên tại component cha ổn định `src/components/CoursePlannerPanel.tsx` (không unmount khi đổi chế độ, không đặt `key={manualViewMode}`).
+- **Hàm xử lý tick & đánh giá trạng thái dùng chung:** `handleToggleManualGroup` (gọi `toggleManualGroupSelection`, kèm đồng bộ `latestActivePlanGroupsRef` chống rơi click nhanh liên tiếp cho UI07) và `evaluateManualRowStatus` dùng chung cho cả `Dạng bảng` và `Dạng thẻ`.
+- **Tệp thêm / sửa cho Phần G (commit độc lập `d7e8e9d`):**
+  - `src/lib/manualPlannerView.ts`: helper thuần quản lý tùy chọn thiết bị và gom nhóm khóa học/LT+TH theo toàn bộ `fullCatalog` (không cắt cặp LT/TH ở ranh giới 120 dòng).
+  - `src/components/ManualCourseCardsView.tsx`: giao diện `Dạng thẻ` gọn gàng, vùng chạm >= 44 px, nút tick (`role="checkbox"`) tách hẳn nút copy mã và nút mở lịch chi tiết.
+  - `src/components/CoursePlannerPanel.tsx`: đặt bộ chuyển `Dạng bảng | Dạng thẻ` ngay dưới bộ lọc và **ngoài** khung cuộn ngang của bảng; giữ nguyên 100% 9 cột của bảng (`Chọn, Mã MH & Tên môn, Nhóm, Tổ, TC, Lớp, Trạng thái, Giảng viên, Thời khóa biểu • Phòng`).
+  - `tests/manualPlannerView.test.ts`: bộ kiểm thử tự động các bất biến UI01–UI22.
+- **Khóa tùy chọn hiển thị mới:** `oumate:dkmh:manual:view:v1` (chỉ lưu `'table'` hoặc `'cards'`, cục bộ trên thiết bị, loại khỏi JSON backup và Cloud Sync).
+- **Breakpoint mặc định:** `< 768 px` mặc định `cards`, `>= 768 px` mặc định `table` (`MANUAL_VIEW_MOBILE_BREAKPOINT = 768`).
+
+### 6.2 Bằng chứng Ảnh chụp (Lưu tại thư mục artifact cục bộ, không commit vào Git, 0 PII)
+
+Thư mục ảnh cục bộ của phiên kiểm thử: `qa_evidence/` (trong artifact directory của phiên làm việc):
+- So sánh Bảng trước/sau ở 1440 px: `before_manual_table_1440.png` vs `after_manual_table_1440.png` (9 cột giống hệt, cụm nút `Dạng bảng | Dạng thẻ` nằm gọn phía trên bảng).
+- So sánh Bảng trước/sau ở 390 px: `before_manual_table_390.png` vs `after_manual_table_390.png` (hai nút chia đều 1 hàng cao 44 px, nằm trọn trong 390 px bên ngoài khung cuộn ngang bảng).
+- Thẻ thu gọn 390 px: `cards_collapsed_390.png` (hiển thị đủ 4 môn, `ITEC3406` hiện `LT IM2402` + `Thiếu TH`).
+- Thẻ mở có 2 ca TH + trùng lịch 390 px: `cards_expanded_2th_conflict_390.png` (`Thực hành · Chọn 1 trong 2 ca`, `IT2401-01` đã chọn, `IT2401-02` hợp lệ, `IT2402` báo trùng `MISY3303 (23/02, Tiết 7–11 • 5b)` và `IT2402-01` báo `LT đi kèm (IT2402) trùng MISY3303`).
+- Chuỗi ảnh liên tiếp G.11 (Bảng PA A → Thẻ đổi TH → Bảng PA B): `seq_1_table_tick_pa_a.png` → `seq_2_cards_swap_th_to_b.png` → `seq_3_table_after_swap_b.png` (4 môn, 6 nhóm, 12 TC giữ nguyên, chỉ đổi `IT2401-01` → `IT2401-02`, giữ nguyên `LT IT2401` và 4 nhóm còn lại).
+
+### 6.3 Ma trận Kiểm thử UI01–UI22
+
+| Mã | Kết quả | Cách xác minh & Bằng chứng |
 |---|---|---|
-| **X01** | Đã giữ nguyên dữ liệu cục bộ khi phiên lỗi & báo lỗi rõ ràng qua `formatSupabaseAuthError`. | Đăng ký mới, xác nhận email thật, quên mật khẩu, phiên JWT hết hạn thật trên Supabase Staging. |
-| **X02** | **Đã sửa, mới thử mô phỏng** qua `profileIsolation.ts` + `tests/qaRegression.test.ts`. | Đăng xuất Tài khoản A thật → đăng nhập Tài khoản B thật trên cùng trình duyệt (kiểm tra nút Back, tab phụ & cache). |
-| **X03** | **Đã sửa, mới thử mô phỏng** (chặn pull bản trống đè điểm chốt, giữ `dirty` khi lỗi). | 2 thiết bị thật (VD: Mac + iPhone) sửa cùng môn/nạp file khác phiên bản khi 1 máy offline rồi online lại. |
-| **X04** | **Đã sửa, mới thử mô phỏng** (transaction cục bộ + giữ `dirty` khi bảng lỗi). | Cắt mạng thật giữa lúc đồng bộ Supabase Staging và kiểm tra khôi phục sau khi có mạng lại. |
-| **X05** | Đã bổ sung reset `sent_reminders: []` khi `due_at` đổi trong `api/lms-sync.ts`. | Quét cùng file `.ics` Moodle OU thật 2 lần, đổi hạn, hủy bài và mở lại bài. |
-| **X06** | Cảnh báo lệch kỳ + giữ nguyên task cũ không xóa khi đổi URL `/261/ → /262/`. | Đổi link LMS thật giữa 2 học kỳ khi còn bài HK1 chưa nộp trên staging. |
-| **X07** | **Đã sửa** ở `api/lms-sync.ts` & `gas/Code.gs` kiểm tra `BEGIN:VCALENDAR`, từ chối trang đăng nhập HTML, không xóa task cũ. | Thử link Moodle hết hạn thật & link trả về trang đăng nhập SSO trên Vercel Staging / GAS Staging. |
-| **X08** | Đã kiểm tra logic nhắc giờ VN trong `tests/gasReminder.test.ts` (8/8 PASS). | Gửi Web Push & Email thật lúc 21:00, hạn 23:59 & 00:00 trên nhiều thiết bị thật (iOS Safari PWA + Android + Desktop). |
-| **X09** | Đã giữ `google_event_id` khi giờ/phòng không đổi trong `syncEngine.ts`. | Đồng bộ Google Calendar thật qua GAS Staging với lịch đổi giờ, đổi phòng, hủy và nạp bổ sung. |
-| **X10** | Đã thử 22 file mẫu `BangDiem/`. | Nhập file Excel xuất trực tiếp từ `tienichsv.ou.edu.vn` thật (có ô gộp, học lại đổi nhóm, môn tương đương, bảo lưu, rút môn) và so từng kỳ với bảng điểm chính thức OU. |
-| **X11** | **Đã sửa** `importDrlActivitiesLocal` sang merge mặc định + xác minh test. | Nhập file minh chứng `renluyensv.ou.edu.vn` thật & file bảng điểm có ĐRL chốt theo cả 2 thứ tự. |
-| **X12** | Đã kiểm `320×640`, `390×844`, `1366×850` trên trình duyệt local. **Lưu ý:** `index.html` hiện vẫn giữ `maximum-scale=1.0, user-scalable=no` theo yêu cầu chống zoom bàn phím trước đó — cần chủ dự án quyết định có bỏ hạn chế pinch-zoom để tăng khả năng tiếp cận (accessibility) và chỉ dùng `font-size: 16px` cho input hay không. | Kiểm tra trên Safari iOS thật, Chrome Android thật, cài PWA, nâng cấp Service Worker khi offline, bàn phím ảo và thao tác phóng to. |
+| **UI01** | **Đạt** | `tests/manualPlannerView.test.ts` (`< 768` -> `cards`, `>= 768` -> `table`) + trình duyệt desktop 1440 px mặc định `Dạng bảng`, hai nút hoạt động ở cả 390 px & 1440 px. |
+| **UI02** | **Đạt** | `tests/manualPlannerView.test.ts` (lưu `'table'` trên mobile & `'cards'` trên desktop vào `oumate:dkmh:manual:view:v1`; loại trừ khỏi `backupRestore.ts` & sync). |
+| **UI03** | **Đạt** | `tests/manualPlannerView.test.ts` (giá trị khóa hỏng, `SecurityError` khi đọc, `QuotaExceededError` khi ghi -> không lỗi, chuyển trong bộ nhớ được, `ou-track-dkmh-planner-v1` nguyên vẹn). |
+| **UI04** | **Đạt** | Trình duyệt thật: xóa kho -> mở `Xếp Thủ Công` khi chưa nạp Excel -> trạng thái trống rõ ràng, nạp 2 file Excel không tự chọn nhóm. |
+| **UI05** | **Đạt** | `tests/manualPlannerView.test.ts` + trình duyệt: tick `ITEC3406 IM2402` ở Bảng -> sang Thẻ giữ nguyên tick, hiện `Thiếu TH` và `+ Chọn kèm TH IM2402-01`. |
+| **UI06** | **Đạt** | `tests/manualPlannerView.test.ts` (20 lần đổi liên tiếp giữ nguyên 6 ID & không ghi `ou-track-dkmh-planner-v1`) + trình duyệt (6 lần đổi liên tiếp giữ nguyên 6 nhóm, 12 TC). |
+| **UI07** | **Đạt** | `latestActivePlanGroupsRef` cập nhật đồng bộ trong `handleToggleManualGroup` + kiểm thử chuyển ngay không chờ debounce. |
+| **UI08** | **Đạt** | `tests/manualPlannerView.test.ts` (PA A 39 ngày ↔ PA B 44 ngày) + chuỗi ảnh trình duyệt `seq_1` → `seq_2` → `seq_3`. |
+| **UI09** | **Đạt** | Dùng chung `handleToggleManualGroup` trên một `activePlanGroups` duy nhất -> bỏ chọn ở một chế độ đồng nhất ngay ở chế độ kia. |
+| **UI10** | **Đạt** | `tests/manualPlannerView.test.ts`: bỏ `BADM2304\|IM2402` không ảnh hưởng `MISY3303\|IM2402` hay `ITEC3406\|IM2402` (khóa dùng `${courseCode}\|${groupCode}`). |
+| **UI11** | **Đạt** | `tests/manualPlannerView.test.ts`: lọc ẩn `ITEC3406`, tìm `IT2401-02`, đổi chế độ giữ nguyên bộ lọc, tín chỉ vẫn tính đủ 12 TC trên toàn phương án. |
+| **UI12** | **Đạt** | `tests/manualPlannerView.test.ts` + ảnh `cards_expanded_2th_conflict_390.png`: trùng trực tiếp `IT2402` (5 ngày Thứ 3 23/02–23/03), trùng LT đi kèm `IT2403-01` (3 buổi) và cùng tiết khác tuần (`IT2401-02` vs `IM2402-01`) hiển thị đồng nhất. |
+| **UI13** | **Đạt** | Nút mở/thu thẻ, nút copy mã và nút xem chi tiết lịch tách hẳn khỏi nút tick `role="checkbox"`; 1 lần chạm đổi trạng thái đúng 1 lần. |
+| **UI14** | **Đạt** | `tests/manualPlannerView.test.ts`: kho 130 nhóm (65 môn tách LT+TH), nhóm ở ranh giới 120 (`COUR0060`) và nhóm cuối (`COUR0065`) không bị cắt đôi cặp LT/TH và tìm thấy đầy đủ. |
+| **UI15** | **Đạt** | Lưu `scrollTop`/`scrollLeft` vào `manualTableScrollPosRef` khi rời Bảng và khôi phục bằng `requestAnimationFrame` khi quay lại Bảng. |
+| **UI16** | **Đạt** | `manualViewMode` chỉ khởi tạo một lần lúc mount, không có listener `resize` ghi đè; đổi viewport 1440 → 390 trên trình duyệt giữ nguyên chế độ đang chọn. |
+| **UI17** | **Đạt** | `tests/manualPlannerView.test.ts`: dữ liệu định dạng v1 cũ (`groupIds` chỉ có mảng ID, nhiều PA) nạp lại giữ đúng tên, thứ tự, ID và nhóm mà không cần migration. |
+| **UI18** | **Đạt** | `manualViewMode` không nằm trong dependency của effect ghi `PLANNER_STORAGE_KEY`; kiểm tra `tests/manualPlannerView.test.ts` & `tests/qaH2CombinedChain.test.ts` xác nhận đổi chế độ tạo 0 lần ghi vào `ou-track-dkmh-planner-v1`. |
+| **UI19** | **Đạt** | `tests/qaH2CombinedChain.test.ts` & trình duyệt: phương án lưu vào `Đã lưu` khôi phục đúng 6 nhóm sau tải lại / khôi phục JSON. |
+| **UI20** | **Chỉ thử mô phỏng** | Cơ chế cách ly khách/tài khoản giữ nguyên trong `src/lib/profileIsolation.ts` (`tests/qaRegression.test.ts` C02 & X02 đạt trên mock); cần thử thêm 2 tài khoản thật trên staging. |
+| **UI21** | **Đạt** | Toàn bộ 34 file test hồi quy (TKB chính, GPA, ĐRL, Task, Lịch thi, Backup, LMS logic) đạt xanh; không phát sinh ghi ra hệ thống ngoài. |
+| **UI22** | **Đạt** | `ou-track-dkmh-planner-v1` giữ nguyên định dạng v1; bản cũ bỏ qua khóa `oumate:dkmh:manual:view:v1` và đọc lại kho/PA bình thường. |
 
 ---
 
-## 6. Kế hoạch Phát hành Theo Giai đoạn & Rollback An toàn (Mục 9 #6)
+## 7. Đối chiếu Phần H (Chuỗi cuối H2 & Nhóm X01–X12)
 
-> **Điều kiện dừng phát hành (chưa đủ điều kiện đẩy Production ngay):** Các ca đồng bộ/LMS/Auth đa thiết bị (`C01`, `C02`, `C03`, `X01`–`X12`) mới được kiểm chứng bằng mock cục bộ. Cần chủ dự án phê duyệt và chạy checklist trên Staging trước khi phát hành Production.
+### 7.1 Chuỗi tích hợp cuối H2 (`tests/qaH2CombinedChain.test.ts`)
 
-### Thứ tự cập nhật đề xuất
-1. **Bước 1 — Audit chỉ đọc trên Supabase (An toàn 100%):** Chạy Phần 1 của [`supabase/qa_protection_staging.sql`](supabase/qa_protection_staging.sql) trên SQL Editor để thống kê xem đã có tài khoản nào bị bản client cũ gắn `deleted_at` hàng loạt hay chưa. Không sửa hàng loạt — chỉ phục hồi chọn lọc theo từng user nếu phát hiện.
-2. **Bước 2 — Triển khai Backend & Guard lên Staging trước:**
-   - Cập nhật `/api/lms-sync.ts` (kiểm tra `BEGIN:VCALENDAR` & reset `sent_reminders` khi đổi hạn).
-   - Xem xét và duyệt chạy Phần 2 của [`supabase/qa_protection_staging.sql`](supabase/qa_protection_staging.sql) trên Staging để trigger `trg_guard_grade_records_preservation` chặn client PWA cũ (chưa kịp reload Service Worker) đẩy cờ xóa mềm `deleted_at` hoặc xóa trắng điểm chốt lên `grade_records`.
-3. **Bước 3 — Triển khai Frontend & PWA lên Preview/Staging:**
-   - Xác minh toàn bộ checklist `X01–X12` trên bản Preview URL với tài khoản thử.
-   - Giám sát trên bảng `sync_logs` và `grade_records`: thiết lập truy vấn giám sát phát hiện đột biến `deleted_at` (≥ 2 bản ghi cùng `user_id` bị gắn `deleted_at` trong 1 phút).
-4. **Bước 4 — Phát hành Production & Giám sát Client Cũ:**
-   - Deploy nhánh sau khi chủ dự án duyệt merge vào `main`.
-   - Service Worker mới (`dist/sw.js`) sẽ tự kích hoạt cho người dùng mở app; trong giai đoạn chuyển tiếp khi còn thiết bị chạy bản cũ, trigger bảo vệ ở Bước 2 ngăn chặn mọi cờ xóa ngoài ý muốn.
-   - Nếu phát hiện bất thường ghi dữ liệu: có thể tạm dừng ghi từ client bằng cách bật biến chặn hoặc thu hồi quyền `UPDATE` xóa mềm qua trigger mà vẫn giữ 100% chế độ Offline trên máy người dùng.
+- **Trạng thái:** **Đã sửa và xác minh** (chạy tự động bằng dữ liệu thật `FP01.xlsx`, `FP07.xlsx`, `tkb2.xlsx`, `R00_253.pdf`, `R02_261.pdf` + fixture G.9; hoàn tất trong 417 ms):
+  1. Tạo PA dở (`ITEC3406|IM2402`), đổi `cards` ↔ `table` xác nhận `ou-track-dkmh-planner-v1` bất biến (0 byte thay đổi).
+  2. Hoàn thiện PA 6 nhóm (12 TC, swap TH `IT2401-01` → `IT2401-02`) kèm màu `Warm Latte`.
+  3. Nạp `FP01.xlsx` (261 chờ điểm) + `tkb2.xlsx` (3 buổi HK2), tiếp theo nạp `FP07.xlsx` (chốt 261: 50 bản ghi, GPA 3.77, 109 TC).
+  4. Nạp `R00_253.pdf` (37 MC/85đ), nạp `R02_261.pdf` dưới tên `InKetQuaRenLuyen.pdf` khi đang ở 253 -> chặn xung đột, gợi ý `261` đầu tiên, **không sinh `271`**, sau khi xác nhận 261 lưu đúng 7 MC/15đ.
+  5. Nạp lại file cũ `FP01.xlsx` -> GPA vẫn 3.77, 109 TC, ĐRL 253=85 / 261=15, TKB vẫn đúng 3 buổi, PA H2 nguyên vẹn.
+  6. Xuất JSON (xác nhận không chứa `oumate:dkmh:manual:view:v1`) -> khôi phục trên hồ sơ trống mới -> khôi phục đúng 3 buổi TKB, 50 bản điểm, 44 minh chứng ĐRL, 7 nhóm kho, 1 PA đủ 6 nhóm và màu `Warm Latte`.
+  7. Kiểm tra cập nhật PWA khi đang ở bản mới nhất -> `up_to_date`, `workbox-precache-*` giữ nguyên vẹn cho tải offline.
 
-### Phương án Rollback không làm mất dữ liệu mới phát sinh sau nâng cấp
-- **Frontend/PWA:** Rollback triển khai trên Vercel về commit trước **CHỈ** sau khi đã kích hoạt trigger bảo vệ `grade_records` phía Supabase (nếu không, bản cũ có thể tái kích hoạt lỗi `G01`/`G02`).
-- **Dữ liệu người dùng:** Tuyệt đối **không** dùng bản snapshot cũ ghi đè toàn bộ bảng database (sẽ làm mất điểm/TKB/task người dùng vừa tạo sau khi nâng cấp). Vì mọi thay đổi schema ở đợt này là **100% cộng thêm và tương thích ngược** (không đổi tên DB `OUStudyTrackDB`, không xóa bảng/cột), người dùng luôn giữ nguyên toàn bộ dữ liệu cũ lẫn dữ liệu mới phát sinh kể cả khi đổi phiên bản giao diện.
+### 7.2 Checklist X01–X12 (Phân tách rõ phần đã kiểm và phần cần Staging / Thiết bị thật)
+
+| Mã | Trạng thái | Ghi chú & Checklist Staging cần chủ dự án duyệt trước khi đẩy production |
+|---|---|---|
+| **X01** | **Chưa chạy** (cần Supabase Auth staging) | Cần thử đăng ký, xác nhận email, quên mật khẩu, hết phiên thật trên môi trường staging. |
+| **X02** | **Chỉ thử mô phỏng** | Đạt trong `tests/qaRegression.test.ts` (Account A → Account B cách ly hoàn toàn trên mock); cần xác nhận lại với 2 tài khoản thử trên staging. |
+| **X03** | **Chỉ thử mô phỏng** | Đạt trong `tests/qaSyncIntegration.test.ts` & `tests/qaImportDiemFp.test.ts` (FP-A 2 thiết bị trên mock); **điều kiện chặn phát hành:** cần xác nhận lại 2 thiết bị thật qua Supabase staging. |
+| **X04** | **Chỉ thử mô phỏng** | Đạt trong `tests/qaSyncIntegration.test.ts` & `tests/qaDrlImport.test.ts` (giữ `dirty` khi lỗi 1 bảng, retry hội tụ); cần chạy lại trên staging khi ngắt mạng thật. |
+| **X05–X07** | **Chỉ thử mô phỏng** | Logic parser ICS & phân loại trạng thái URL LMS đã test trong `tests/icsParser.test.ts` & `tests/lmsLinkHealth.test.ts`; chưa gọi URL LMS OU thật theo quy định an toàn. |
+| **X08** | **Chỉ thử mô phỏng** | Logic nhắc giờ, báo cáo tối 21h, hạn 00:00 VN & tắt thời tiết khi không học tại phòng đã test trong `tests/eveningReport.test.ts`, `tests/notifications.test.ts`, `tests/gasReminder.test.ts`; không gửi Push/Email thật. |
+| **X09** | **Chưa chạy** (cần Google Calendar OAuth staging) | Không gọi Google Calendar API thật trong đợt thử này. |
+| **X10** | **Chỉ thử mô phỏng** | Đã kiểm với bộ tổng hợp `QA_OUMate` & `FP01–FP10` (môn miễn, không tính GPA, học lại, dòng lỗi); chưa kiểm trên file xuất thật có dòng bảo lưu/rút môn phức tạp mới nhất của OU. |
+| **X11** | **Đã đạt trên mẫu thử PDF + Excel** | `tests/qaDrlImport.test.ts` (DR16) & `tests/qaH2CombinedChain.test.ts` kiểm chứng cả 2 thứ tự PDF ↔ bảng điểm trên mẫu `R00–R10` và `FP07`. |
+| **X12** | **Chỉ thử mô phỏng** (Chromium desktop/mobile) | Đã gỡ khóa zoom viewport, nâng input 16 px và xác nhận PWA update trên preview Chromium; cần thử trực tiếp trên Safari iOS & Chrome Android máy thật trước khi mở diện rộng. |
+
+---
+
+## 8. Đánh giá Điều kiện Chặn Phát hành & Rủi ro còn lại
+
+- **Các điều kiện đã đạt hoàn toàn trên nhánh thử `qa/consolidated-fixes-and-cards-view`:**
+  - Không mất tick khi chuyển `Dạng bảng` ↔ `Dạng thẻ`, không sửa bảng gốc ngoài yêu cầu, không ghi `ou-track-dkmh-planner-v1` khi đổi chế độ.
+  - Không tự xóa dữ liệu cũ, không làm lùi điểm chốt, không gợi ý sai năm `271`, khôi phục JSON đầy đủ cả phương án & màu ĐKMH mà không rò rỉ token hay khóa UI cục bộ.
+  - Cập nhật PWA không còn xóa bộ nhớ đệm ngoại tuyến trước khi có bản mới.
+  - Không tạo migration DB không thể hoàn tác.
+- **Điều kiện còn cần chủ dự án xác nhận trước khi merge lên `main` / deploy production:**
+  1. **Xác minh Staging 2 thiết bị thật cho FP-A / X03 / X04** qua Supabase staging (vì trong môi trường này không được chạm backend/tài khoản thật).
+  2. **Kiểm tra lại trên 2 tệp Excel gốc `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx`** khi có tệp trong môi trường máy chủ dự án (`npx vitest run tests/ouPlannerDkmhQa.test.ts`).
+  3. **Kiểm tra nhanh trên iPhone Safari & Android Chrome máy thật (X12):** thao tác phóng to 200%, bàn phím ảo trong `TaskModal` & tải offline sau khi bấm kiểm tra bản mới.
