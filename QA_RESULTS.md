@@ -6,7 +6,7 @@
 - **Lệnh kiểm chứng thực tế đã chạy:**
   - `npm run typecheck` (`tsc -b --noEmit`): Đạt (0 lỗi)
   - `npx tsc -p tsconfig.api.json --noEmit`: Đạt (0 lỗi)
-  - `QA_OUMATE_DIR=... QA_IMPORT_DIEM_DIR=... QA_DRL_DIR=... npm test` (`vitest run`): **34/34 file test đạt (173 test đạt, 2 test bỏ qua do máy không còn 2 tệp gốc `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx` trong thư mục Downloads)**
+  - `QA_OUMATE_DIR=... QA_IMPORT_DIEM_DIR=... QA_DRL_DIR=... npm test` (`vitest run`): **34/34 file test đạt (175/175 test đạt, 0 lỗi, 0 bỏ qua — bao gồm cả 2 tệp Excel gốc `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx`)**
   - **Kiểm chứng 2 thiết bị thật trên Supabase Postgres + RLS (2 tài khoản thử tạm thời, tự xóa sạch sau chạy):** Đạt 100% trong 13,9 giây (`FP-A`, `C01`, `C02`, `X02`, `X03`, `DR16`, `K35` đảo).
   - `npm run build` (`tsc -b && vite build` + `vite-plugin-pwa` injectManifest): Đạt (`dist/sw.js` precache 23 entries, 4003.90 KiB)
   - Kiểm thử trình duyệt thực tế (Playwright Chromium mô phỏng): `http://localhost:5180/` (dev) và `http://localhost:5181/` (production preview có Service Worker thật) tại 390×844 và 1440×900, cả giao diện Sáng và Tối.
@@ -87,12 +87,12 @@ Mỗi nhóm thay đổi được tách thành commit độc lập trên nhánh `
 
 ## 5. Đối chiếu Phần F (ĐKMH DK01–DK13)
 
-- **Nguồn dữ liệu kiểm thử:** Hai tệp Excel thật `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx` không còn tồn tại trên máy tại `/Users/nphm_206/Downloads/`, vì vậy 2 ca phụ thuộc tệp gốc trong `tests/ouPlannerDkmhQa.test.ts` ở trạng thái `skipped` (**Chưa chạy trên 2 tệp Excel gốc trong đợt này**).
-- **Kiểm chứng thay thế theo mục G.9:** Đã dựng bộ fixture tổng hợp khớp chính xác đặc tả G.9 (4 môn `BADM2304`, `MISY3303`, `ITEC3406`, `ITEC4415`, 17 nhóm tổ, 1 dòng thiếu lịch cho `IM2401`, PA A = 39 ngày học, PA B = 44 ngày học, cùng 48 buổi, 210 tiết, 12 TC, trùng `IT2402` đúng 5 thứ Ba 23/02–23/03/2027 và trùng `IT2403` đúng 3 thứ Năm 18/02, 04/03, 18/03/2027).
+- **Nguồn dữ liệu kiểm thử:** Đã xác minh trên **cả 2 tệp Excel gốc** `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx` lẫn bộ fixture tổng hợp G.9 trong `tests/ouPlannerDkmhQa.test.ts` (7/7 đạt, 0 skip) và `tests/manualPlannerView.test.ts` (3/3 đạt).
+- **Kết quả đo trên 2 tệp gốc:** Đúng 4 môn, 17 nhóm tổ, 114 lượt nhóm theo ngày, bỏ qua dòng 21 trống lịch của `ITEC4415|IM2401` nhưng giữ đủ 6 buổi hợp lệ còn lại; sinh chính xác 2 phương án hợp lệ (6 nhóm ĐKMH, 4 môn, 12 TC, 48 buổi, 210 tiết, 39 và 44 ngày học, 15 buổi tối).
 
 | Mã | Ưu tiên | Trạng thái | Kết quả |
 |---|---|---|---|
-| **DK01–DK06** | P0–P1 | **Đã đạt trên fixture tổng hợp G.9** (`Chưa chạy` lại trên 2 tệp Downloads gốc do thiếu tệp) | `tests/manualPlannerView.test.ts` & `tests/ouPlannerDkmhQa.test.ts`: sinh đúng 2 phương án 4 môn, 6 nhóm, 12 TC, 48 buổi, 210 tiết, 39/44 ngày học; đổi TH giữ LT; phát hiện trùng cả LT đi kèm; nhận diện 15 buổi tối và khóa cả ngày thứ Tư. |
+| **DK01–DK06** | P0–P1 | **Đã đạt từ trước (xác minh trên 2 tệp gốc + G.9)** | `tests/ouPlannerDkmhQa.test.ts` (7/7 đạt, 0 skip) & `tests/manualPlannerView.test.ts`: sinh đúng 2 phương án 4 môn, 6 nhóm, 12 TC, 48 buổi, 210 tiết, 39/44 ngày học; đổi TH giữ LT; phát hiện trùng cả LT đi kèm (`IT2403-01` trùng `MISY3303` đúng 18/02, 04/03, 18/03); nhận diện 15 buổi tối và khóa cả ngày thứ Tư. |
 | **DK07–DK12** | P1–P2 | **Đã đạt từ trước** (hồi quy xanh) | `tests/ouPlannerDkmhQa.test.ts` & `tests/ouPlannerEngine.test.ts`: hủy kết quả cũ khi đổi bộ lọc, phát hiện đổi phòng/lệch kỳ khi gộp, tách Xóa kho khỏi xóa PA, reset chọn khi lọc loại môn, nhãn học lại tính theo điểm hiệu lực (F → 4.0 không báo Cải thiện F), file 0 lịch hợp lệ báo chưa nhập. |
 | **DK13** | P2 | **Đã sửa và xác minh** | Triển khai trọn vẹn qua `Dạng thẻ` (Phần G): đặt trạng thái trùng trực tiếp và trùng LT đi kèm ngay cạnh vùng chọn trên 390 px. |
 
@@ -188,5 +188,5 @@ Thư mục ảnh cục bộ của phiên kiểm thử: `qa_evidence/` (trong art
   - Cập nhật PWA không còn xóa bộ nhớ đệm ngoại tuyến trước khi có bản mới.
   - Không tạo migration DB không thể hoàn tác.
 - **Điều kiện còn cần chủ dự án xác nhận trước khi merge lên `main` / deploy production:**
-  1. **Chạy lại 2 ca phụ thuộc 2 tệp Excel gốc `Export_TKB (1).xlsx` và `Export_TKB (2).xlsx`** khi chủ dự án đặt lại 2 tệp vào `~/Downloads` hoặc truyền `DKMH_FILE_1`/`DKMH_FILE_2` (`npx vitest run tests/ouPlannerDkmhQa.test.ts`). Hiện toàn bộ tiêu chí `DK01–DK06` đã chạy xanh bằng bộ fixture tổng hợp G.9 luôn chạy trong `ouPlannerDkmhQa.test.ts`.
-  2. **Kiểm tra nhanh trên iPhone Safari & Android Chrome máy thật (X12):** thao tác phóng to 200%, bàn phím ảo trong `TaskModal` & tải offline sau khi bấm kiểm tra bản mới.
+  1. **Kiểm tra nhanh trên iPhone Safari & Android Chrome máy thật (X12):** thao tác phóng to 200%, bàn phím ảo trong `TaskModal` & tải offline sau khi bấm kiểm tra bản mới.
+  2. (Tùy chọn theo phạm vi staging ngoài): Thử lại trên link LMS thật (`X05–X07`), Google Calendar OAuth (`X09`) và Push/Email thật (`X08`) sau khi phát hành bản preview.
