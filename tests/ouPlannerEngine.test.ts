@@ -4,6 +4,7 @@ import {
   extractRoomAndMeet,
   findFirstConflict,
   generateOptimalSchedules,
+  getSwappableCourseCodes,
   mergeCatalogGroups,
   parseOuCatalogRows,
   SAMPLE_OU_CATALOG_ROWS,
@@ -96,5 +97,35 @@ describe('ouPlannerEngine (OU Multi-Excel Catalog & Optimal Scheduler)', () => {
         expect(g.campuses.every((c) => c === 'nha_be' || c === 'online')).toBe(true);
       }
     }
+  });
+
+  it('hides swap eligibility for 1/1 single courses and 1/1 LT+TH pairs, enabling only >= 2 valid units', () => {
+    const rows: unknown[][] = [
+      ['Mã MH', 'Tên môn học', 'Nhóm tổ', 'Số tín chỉ', 'Lớp', 'Thứ', 'Tiết bắt đầu', 'Số tiết', 'Phòng', 'Giảng viên', 'Thời gian học'],
+      // Single course with only 1 group -> NOT swappable (1/1)
+      ['BADM2304', 'Quản trị marketing', 'IM2402', 3, 'DH24IM02', 7, 1, 5, 'NB.B201', 'GV A', '16/01/27 đến 20/02/27'],
+      // Split LT + TH with 1 LT and 1 TH -> 2 catalog rows but ONLY 1/1 valid registration pair -> NOT swappable!
+      ['ITEC3406', 'Phát triển HTTTQL', 'IM2402', 3, 'DH24IM02', 6, 1, 5, 'NB.A101', 'GV B', '15/01/27 đến 19/02/27'],
+      ['ITEC3406', 'Phát triển HTTTQL', 'IM2402-01', 3, 'DH24IM02', 6, 7, 4, 'NB.PMA408', 'GV B', '15/01/27 đến 19/02/27'],
+      // Split LT + TH with 1 LT and 2 TH -> 2/2 valid pairs -> YES swappable!
+      ['ITEC4415', 'Thiết kế Web', 'IM2402', 3, 'DH24IM02', 3, 1, 5, 'NB.A102', 'GV C', '12/01/27 đến 16/02/27'],
+      ['ITEC4415', 'Thiết kế Web', 'IM2402-01', 3, 'DH24IM02', 4, 1, 4, 'NB.PMA405', 'GV C', '13/01/27 đến 17/02/27'],
+      ['ITEC4415', 'Thiết kế Web', 'IM2402-02', 3, 'DH24IM02', 4, 7, 4, 'NB.PMA405', 'GV C', '13/01/27 đến 17/02/27'],
+      // Split LT + TH with 2 TH where 1 TH conflicts internally with its own LT -> only 1 valid unit -> NOT swappable!
+      ['ITEC9999', 'Môn kiểm thử nội bộ', 'IM2402', 3, 'DH24IM02', 2, 1, 5, 'NB.A103', 'GV D', '11/01/27 đến 15/02/27'],
+      ['ITEC9999', 'Môn kiểm thử nội bộ', 'IM2402-01', 3, 'DH24IM02', 2, 1, 4, 'NB.PMA401', 'GV D', '11/01/27 đến 15/02/27'],
+      ['ITEC9999', 'Môn kiểm thử nội bộ', 'IM2402-02', 3, 'DH24IM02', 2, 7, 4, 'NB.PMA401', 'GV D', '11/01/27 đến 15/02/27'],
+      // Single course with 2 groups -> YES swappable!
+      ['GLAW1315', 'Pháp luật đại cương', 'IM2401', 3, 'DH24IM01', 5, 1, 5, 'NB.B301', 'GV E', '14/01/27 đến 18/02/27'],
+      ['GLAW1315', 'Pháp luật đại cương', 'IM2402', 3, 'DH24IM02', 5, 7, 5, 'NB.B302', 'GV E', '14/01/27 đến 18/02/27'],
+    ];
+    const catalog = parseOuCatalogRows(rows).groups;
+    const swappable = getSwappableCourseCodes(catalog);
+
+    expect(swappable.has('BADM2304')).toBe(false);
+    expect(swappable.has('ITEC3406')).toBe(false);
+    expect(swappable.has('ITEC9999')).toBe(false);
+    expect(swappable.has('ITEC4415')).toBe(true);
+    expect(swappable.has('GLAW1315')).toBe(true);
   });
 });

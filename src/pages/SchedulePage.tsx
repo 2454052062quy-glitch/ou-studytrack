@@ -1296,12 +1296,12 @@ export function SchedulePage({
           {/* OU Timetable Grid Table */}
           <div
             ref={tkbGridScrollRef}
-            className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll shadow-sm"
+            className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto overflow-y-hidden ou-table-scroll max-md:snap-x max-md:snap-proximity scroll-pl-12 shadow-sm"
           >
             <table className="w-full min-w-[820px] border-collapse table-fixed text-xs">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/70">
-                  <th className="w-12 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800">
+                  <th className="w-12 py-2.5 px-1 text-center font-bold text-slate-400 border-r border-slate-800 sticky left-0 z-20 bg-slate-950 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)]">
                     <button
                       type="button"
                       onClick={() => shiftWeek(-1)}
@@ -1315,7 +1315,7 @@ export function SchedulePage({
                     <th
                       key={day.dateKey}
                       ref={day.isToday ? tkbTodayColRef : undefined}
-                      className={`py-2.5 px-1.5 text-center border-r border-slate-800 ${
+                      className={`py-2.5 px-1.5 text-center border-r border-slate-800 max-md:snap-start ${
                         day.isToday ? 'bg-sky-500/15 text-sky-300' : 'text-slate-200'
                       }`}
                     >
@@ -1349,7 +1349,7 @@ export function SchedulePage({
                     }`}
                   >
                     {/* Left Period Label (OU Blue style) */}
-                    <td className="ou-period-cell h-11 bg-sky-600 text-white font-semibold text-center px-1 border-r border-slate-800/60 select-none text-[11px] whitespace-nowrap">
+                    <td className="ou-period-cell h-11 bg-sky-600 text-white font-semibold text-center px-1 border-r border-slate-800/60 select-none text-[11px] whitespace-nowrap sticky left-0 z-10 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)]">
                       Tiết {period}
                     </td>
 
@@ -1507,7 +1507,7 @@ export function SchedulePage({
 
               <tfoot>
                 <tr className="border-t border-slate-800 bg-slate-950/70">
-                  <th className="py-2 text-center text-slate-400 border-r border-slate-800">
+                  <th className="py-2 text-center text-slate-400 border-r border-slate-800 sticky left-0 z-20 bg-slate-950 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)]">
                     <button
                       type="button"
                       onClick={() => shiftWeek(-1)}

@@ -59,6 +59,7 @@ import {
   findAllConflictsBetweenGroups,
   formatPeriodList,
   generateOptimalSchedules,
+  getSwappableCourseCodes,
   groupCatalogByCourse,
   inferSemesterSpan,
   mergeCatalogGroups,
@@ -239,91 +240,8 @@ function stepPlannerWeek(
   }
   const idx = weeks.findIndex((w) => w.monday === current);
   if (idx === -1) return weeks[0].monday;
-  const nextIdx = idx + delta;
-  if (nextIdx < 0 || nextIdx >= weeks.length) return 'all';
+  const nextIdx = Math.max(0, Math.min(weeks.length - 1, idx + delta));
   return weeks[nextIdx].monday;
-}
-
-function PlannerWeekNav({
-  value,
-  weeks,
-  onChange,
-}: {
-  value: string;
-  weeks: { monday: string; label: string }[];
-  onChange: (next: string) => void;
-}) {
-  const isAll = value === 'all';
-  const hasWeeks = weeks.length > 0;
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-      {/* Clear 2-mode segmented toggle: Tổng hợp cả kỳ vs Xem từng tuần */}
-      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-950 border border-slate-800">
-        <button
-          type="button"
-          onClick={() => onChange('all')}
-          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition cursor-pointer ${
-            isAll
-              ? 'bg-sky-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Tổng hợp cả kỳ
-        </button>
-        <button
-          type="button"
-          disabled={!hasWeeks}
-          onClick={() => {
-            if (isAll && hasWeeks) onChange(weeks[0].monday);
-          }}
-          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-40 ${
-            !isAll
-              ? 'bg-sky-600 text-white shadow-sm'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Xem từng tuần
-        </button>
-      </div>
-
-      {/* Week stepper appears when in per-week mode (or quick jump arrows) */}
-      {!isAll && hasWeeks && (
-        <div className="inline-flex items-center gap-1 max-w-full">
-          <button
-            type="button"
-            onClick={() => onChange(stepPlannerWeek(value, weeks, -1))}
-            title="Tuần trước"
-            aria-label="Tuần trước"
-            className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 cursor-pointer shrink-0"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <select
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            aria-label="Chọn tuần xem lịch dự kiến"
-            className="min-w-0 max-w-[175px] sm:max-w-none px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
-          >
-            {weeks.map((w) => (
-              <option key={w.monday} value={w.monday}>
-                {w.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => onChange(stepPlannerWeek(value, weeks, 1))}
-            title="Tuần sau"
-            aria-label="Tuần sau"
-            className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 cursor-pointer shrink-0"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 interface GridBlock {
@@ -362,10 +280,13 @@ function PlannerTimetableGrid({
   customHours,
   customCampuses,
   showEvening,
+  onToggleShowEvening,
+  eveningSessionCount = 0,
   selectedWeekMonday,
   availableWeeks = [],
   onChangeWeek,
   onSwapCourse,
+  swappableCourseCodes,
   timetablePalette,
 }: {
   groups: PlannerCourseGroup[];
@@ -374,10 +295,13 @@ function PlannerTimetableGrid({
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
   showEvening: boolean;
+  onToggleShowEvening?: (checked: boolean) => void;
+  eveningSessionCount?: number;
   selectedWeekMonday: string; // 'all' or YYYY-MM-DD (Monday)
   availableWeeks?: { monday: string; label: string }[];
   onChangeWeek?: (nextWeek: string) => void;
   onSwapCourse?: (courseCode: string) => void;
+  swappableCourseCodes?: Set<string>;
   timetablePalette?: TimetablePalette;
 }) {
   const safePalette = useMemo(
@@ -576,10 +500,32 @@ function PlannerTimetableGrid({
     () => blocks.some((b) => b.dayOfWeek === 8),
     [blocks],
   );
-  const activeWeekObj =
+  const activeWeekIdx =
     selectedWeekMonday !== 'all'
-      ? availableWeeks.find((w) => w.monday === selectedWeekMonday)
-      : null;
+      ? availableWeeks.findIndex((w) => w.monday === selectedWeekMonday)
+      : -1;
+  const isFirstWeek = selectedWeekMonday !== 'all' && activeWeekIdx <= 0;
+  const isLastWeek =
+    selectedWeekMonday !== 'all' &&
+    activeWeekIdx >= 0 &&
+    activeWeekIdx >= availableWeeks.length - 1;
+
+  const canSwapCourse = (courseCode: string) =>
+    Boolean(
+      onSwapCourse &&
+        (!swappableCourseCodes || swappableCourseCodes.has(courseCode)),
+    );
+
+  const hasAnySwappableBlock = useMemo(
+    () =>
+      blocks.some((b) =>
+        Boolean(
+          onSwapCourse &&
+            (!swappableCourseCodes || swappableCourseCodes.has(b.courseCode)),
+        ),
+      ),
+    [blocks, onSwapCourse, swappableCourseCodes],
+  );
 
   // QA06: Offer quick by-day view on mobile alongside full-week grid on demand
   const [gridDisplayMode, setGridDisplayMode] = useState<'day' | 'grid'>(() =>
@@ -602,128 +548,197 @@ function PlannerTimetableGrid({
   }, [blocks]);
 
   return (
-    <div className="space-y-2">
-      {/* QA06: Quick By-Day vs Full-Week Grid toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="group"
-          aria-label="Kiểu xem lịch phương án"
-          className="grid grid-cols-2 sm:inline-flex gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800 w-full sm:w-auto"
-        >
-          <button
-            type="button"
-            aria-pressed={gridDisplayMode === 'day'}
-            onClick={() => setGridDisplayMode('day')}
-            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-              gridDisplayMode === 'day'
-                ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
-                : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
-            }`}
-          >
-            <LayoutList className="w-3.5 h-3.5 shrink-0" />
-            <span>Theo ngày</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={gridDisplayMode === 'grid'}
-            onClick={() => setGridDisplayMode('grid')}
-            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-              gridDisplayMode === 'grid'
-                ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
-                : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
-            }`}
-          >
-            <Table2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Lưới cả tuần</span>
-          </button>
-        </div>
-        {gridDisplayMode === 'grid' && (
-          <span className="sm:hidden text-[11px] text-slate-400">
-            Vuốt ngang bảng để xem Thứ 2 – Chủ Nhật
-          </span>
-        )}
-      </div>
+    <div className="space-y-2.5">
+      {/* Unified, zero-jump view controls: Layout Mode + Time Scope + Week Stepper + Compact Legend */}
+      <div className="rounded-xl bg-slate-950/65 border border-slate-800/90 p-2 sm:p-2.5 space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            {/* Control A: Theo ngày | Lưới tuần (fixed geometry, never shifts) */}
+            <div
+              role="group"
+              aria-label="Kiểu xem lịch phương án"
+              className="grid grid-cols-2 sm:inline-grid gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 w-full sm:w-auto"
+            >
+              <button
+                type="button"
+                aria-pressed={gridDisplayMode === 'day'}
+                onClick={() => setGridDisplayMode('day')}
+                className={`min-h-[36px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  gridDisplayMode === 'day'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <LayoutList className="w-3.5 h-3.5 shrink-0" />
+                <span>Theo ngày</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={gridDisplayMode === 'grid'}
+                onClick={() => setGridDisplayMode('grid')}
+                className={`min-h-[36px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  gridDisplayMode === 'grid'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Lưới tuần</span>
+              </button>
+            </div>
 
-      {/* Clear View-Mode Banner so students immediately understand Tổng hợp cả kỳ vs Từng tuần */}
-      {canStepWeek && (
-        <div className="px-3 py-2 rounded-xl bg-slate-950/75 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          {selectedWeekMonday === 'all' ? (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
-                <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 font-bold text-[10.5px] whitespace-nowrap">
-                  Lịch tổng hợp cả kỳ
-                </span>
-                <span>
-                  Đang gộp toàn bộ các tuần học lên cùng 1 bảng.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onChangeWeek?.(availableWeeks[0].monday)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/35 text-sky-300 font-bold text-[11px] whitespace-nowrap cursor-pointer"
+            {/* Control B: Cả học kỳ | Theo tuần (fixed geometry, never shifts) */}
+            {canStepWeek && (
+              <div
+                role="group"
+                aria-label="Phạm vi thời gian xem lịch"
+                className="grid grid-cols-2 sm:inline-grid gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 w-full sm:w-auto"
               >
-                <span>Chuyển sang xem từng tuần</span>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
-                <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-bold text-[10.5px] whitespace-nowrap">
-                  Xem theo từng tuần
-                </span>
-                <strong className="text-white">
-                  {activeWeekObj?.label ?? selectedWeekMonday}
-                </strong>
-                <span className="text-slate-400">
-                  (dùng mũi tên ‹ › ở góc bảng để chuyển tuần)
-                </span>
+                <button
+                  type="button"
+                  aria-pressed={selectedWeekMonday === 'all'}
+                  onClick={() => onChangeWeek?.('all')}
+                  className={`min-h-[36px] sm:min-h-[32px] inline-flex items-center justify-center px-3 py-1 rounded-md text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    selectedWeekMonday === 'all'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Cả học kỳ
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedWeekMonday !== 'all'}
+                  onClick={() => {
+                    if (selectedWeekMonday === 'all' && availableWeeks.length > 0) {
+                      onChangeWeek?.(availableWeeks[0].monday);
+                    }
+                  }}
+                  className={`min-h-[36px] sm:min-h-[32px] inline-flex items-center justify-center px-3 py-1 rounded-md text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    selectedWeekMonday !== 'all'
+                      ? 'bg-sky-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Theo tuần
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onChangeWeek?.('all')}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] whitespace-nowrap cursor-pointer"
-              >
-                Về Tổng hợp cả kỳ
-              </button>
-            </>
+            )}
+          </div>
+
+          {onToggleShowEvening && (
+            <label className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[11.5px] font-medium text-slate-300 whitespace-nowrap shrink-0 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showEvening}
+                onChange={(e) => onToggleShowEvening(e.target.checked)}
+                className="rounded accent-sky-600"
+              />
+              <span>Tiết tối</span>
+              {!showEvening && eveningSessionCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold leading-none">
+                  {eveningSessionCount}
+                </span>
+              )}
+            </label>
           )}
         </div>
-      )}
 
-      {/* Compact Color Legend + Quick Swap Hint */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 px-0.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              style={buildCustomSlotStyle(
-                isCustomPalette ? safePalette.courses[0] : null,
-              )}
-              className={`w-3 h-3 rounded ${isCustomPalette ? '' : 'ou-course-0'} inline-block`}
-            />
-            Lý thuyết (LT)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              style={buildCustomSlotStyle(isCustomPalette ? safePalette.lab : null)}
-              className={`w-3 h-3 rounded ${isCustomPalette ? '' : 'ou-slot-lab'} inline-block`}
-            />
-            Thực hành / Lab (TH)
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              style={buildCustomSlotStyle(isCustomPalette ? safePalette.online : null)}
-              className={`w-3 h-3 rounded ${isCustomPalette ? '' : 'ou-slot-online'} inline-block`}
-            />
-            Online
-          </span>
-        </div>
-        {onSwapCourse && (
-          <span className="text-[11px] text-sky-400/90 inline-flex items-center gap-1">
-            <ArrowLeftRight className="w-3 h-3 shrink-0" />
-            Chạm ô môn học để đổi riêng nhóm môn đó
-          </span>
+        {/* Dedicated Week Stepper Row: unfolds cleanly below Row 1 when "Theo tuần" is active so controls above NEVER jump */}
+        {canStepWeek && selectedWeekMonday !== 'all' && (
+          <div className="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
+            <button
+              type="button"
+              disabled={isFirstWeek}
+              onClick={() =>
+                onChangeWeek?.(stepPlannerWeek(selectedWeekMonday, availableWeeks, -1))
+              }
+              title="Tuần trước"
+              aria-label="Tuần trước"
+              className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-35 border border-slate-800 text-slate-200 cursor-pointer shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <select
+              value={selectedWeekMonday}
+              onChange={(e) => onChangeWeek?.(e.target.value)}
+              aria-label="Chọn tuần xem lịch dự kiến"
+              className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs font-semibold text-slate-100 cursor-pointer"
+            >
+              {availableWeeks.map((w) => (
+                <option key={w.monday} value={w.monday}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={isLastWeek}
+              onClick={() =>
+                onChangeWeek?.(stepPlannerWeek(selectedWeekMonday, availableWeeks, 1))
+              }
+              title="Tuần sau"
+              aria-label="Tuần sau"
+              className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-35 border border-slate-800 text-slate-200 cursor-pointer shrink-0"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         )}
+
+        {/* Compact Color Legend + Mobile Evening toggle (fixed calm utility strip) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-1.5 border-t border-slate-800/70 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                style={buildCustomSlotStyle(
+                  isCustomPalette ? safePalette.courses[0] : null,
+                )}
+                className={`w-2.5 h-2.5 rounded-sm ${isCustomPalette ? '' : 'ou-course-0'} inline-block`}
+              />
+              LT
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                style={buildCustomSlotStyle(isCustomPalette ? safePalette.lab : null)}
+                className={`w-2.5 h-2.5 rounded-sm ${isCustomPalette ? '' : 'ou-slot-lab'} inline-block`}
+              />
+              TH / Lab
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                style={buildCustomSlotStyle(isCustomPalette ? safePalette.online : null)}
+                className={`w-2.5 h-2.5 rounded-sm ${isCustomPalette ? '' : 'ou-slot-online'} inline-block`}
+              />
+              Online
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {hasAnySwappableBlock && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-sky-400/90">
+                <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                Chạm môn có nhiều nhóm để đổi
+              </span>
+            )}
+            {onToggleShowEvening && (
+              <label className="sm:hidden inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-300 whitespace-nowrap cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showEvening}
+                  onChange={(e) => onToggleShowEvening(e.target.checked)}
+                  className="rounded accent-sky-600"
+                />
+                <span>Tiết tối</span>
+                {!showEvening && eveningSessionCount > 0 && (
+                  <span className="px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold leading-none">
+                    {eveningSessionCount}
+                  </span>
+                )}
+              </label>
+            )}
+          </div>
+        </div>
       </div>
 
       {gridDisplayMode === 'day' ? (
@@ -807,11 +822,11 @@ function PlannerTimetableGrid({
                               {b.lecturer ? ` • ${b.lecturer}` : ''}
                             </div>
                           </div>
-                          {onSwapCourse && (
+                          {canSwapCourse(b.courseCode) && (
                             <button
                               type="button"
-                              onClick={() => onSwapCourse(b.courseCode)}
-                              className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                              onClick={() => onSwapCourse?.(b.courseCode)}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               Đổi nhóm
                             </button>
@@ -826,14 +841,15 @@ function PlannerTimetableGrid({
           )}
         </div>
       ) : (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto overflow-y-hidden ou-table-scroll max-md:snap-x max-md:snap-proximity scroll-pl-11">
         <table className="w-full min-w-[920px] border-collapse table-fixed text-xs font-sans tabular-nums">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/70">
-              <th className="w-11 py-2 px-1 text-center font-bold text-slate-400 border-r border-slate-800 whitespace-nowrap">
+              <th className="w-11 py-2 px-1 text-center font-bold text-slate-400 border-r border-slate-800 whitespace-nowrap sticky left-0 z-20 bg-slate-950 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)]">
                 {canStepWeek ? (
                   <button
                     type="button"
+                    disabled={isFirstWeek}
                     onClick={() =>
                       onChangeWeek?.(
                         stepPlannerWeek(selectedWeekMonday, availableWeeks, -1),
@@ -843,7 +859,7 @@ function PlannerTimetableGrid({
                       selectedWeekMonday === 'all' ? 'Xem tuần cuối kỳ' : 'Tuần trước'
                     }
                     aria-label="Tuần trước"
-                    className="p-1 rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                    className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 hover:text-white cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4 mx-auto" />
                   </button>
@@ -860,7 +876,7 @@ function PlannerTimetableGrid({
                 return (
                   <th
                     key={day}
-                    className={`py-2 px-1 text-center border-r border-slate-800 text-slate-200 ${
+                    className={`py-2 px-1 text-center border-r border-slate-800 text-slate-200 max-md:snap-start ${
                       narrowSunday ? 'w-[68px]' : ''
                     }`}
                   >
@@ -879,6 +895,7 @@ function PlannerTimetableGrid({
                 {canStepWeek ? (
                   <button
                     type="button"
+                    disabled={isLastWeek}
                     onClick={() =>
                       onChangeWeek?.(
                         stepPlannerWeek(selectedWeekMonday, availableWeeks, 1),
@@ -888,7 +905,7 @@ function PlannerTimetableGrid({
                       selectedWeekMonday === 'all' ? 'Xem từ Tuần 1' : 'Tuần sau'
                     }
                     aria-label="Tuần sau"
-                    className="p-1 rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                    className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 hover:text-white cursor-pointer"
                   >
                     <ChevronRight className="w-4 h-4 mx-auto" />
                   </button>
@@ -907,7 +924,7 @@ function PlannerTimetableGrid({
                 }`}
               >
                 <td
-                  className={`ou-period-cell h-11 text-white font-semibold text-center px-1 border-r border-slate-800/60 select-none text-[11px] whitespace-nowrap ${
+                  className={`ou-period-cell h-11 text-white font-semibold text-center px-1 border-r border-slate-800/60 select-none text-[11px] whitespace-nowrap sticky left-0 z-10 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)] ${
                     period >= 12 ? 'bg-indigo-700' : 'bg-sky-600'
                   }`}
                 >
@@ -957,35 +974,36 @@ function PlannerTimetableGrid({
                           const roomSummary = b.rooms.join(', ');
                           const compactRoom = formatCompactRooms(b.rooms);
                           const periodLabel = `T${b.startPeriod}–${b.startPeriod + b.periodCount - 1}`;
+                          const swappable = canSwapCourse(b.courseCode);
 
                           return (
                             <div
                               key={b.key}
-                              role={onSwapCourse ? 'button' : undefined}
-                              tabIndex={onSwapCourse ? 0 : undefined}
+                              role={swappable ? 'button' : undefined}
+                              tabIndex={swappable ? 0 : undefined}
                               onClick={
-                                onSwapCourse
-                                  ? () => onSwapCourse(b.courseCode)
+                                swappable
+                                  ? () => onSwapCourse?.(b.courseCode)
                                   : undefined
                               }
                               onKeyDown={
-                                onSwapCourse
+                                swappable
                                   ? (e) => {
                                       if (e.key === 'Enter' || e.key === ' ') {
                                         e.preventDefault();
-                                        onSwapCourse(b.courseCode);
+                                        onSwapCourse?.(b.courseCode);
                                       }
                                     }
                                   : undefined
                               }
                               title={
-                                onSwapCourse
+                                swappable
                                   ? `Chạm để đổi nhóm khác cho ${b.courseName} (${b.courseCode})`
                                   : `${b.courseName} (${b.courseCode})`
                               }
                               style={buildCustomSlotStyle(customHex)}
                               className={`flex-1 min-w-0 rounded-lg p-1.5 flex flex-col justify-between gap-1 text-[10.5px] leading-snug ${slotClass} ${
-                                onSwapCourse
+                                swappable
                                   ? 'cursor-pointer hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 transition'
                                   : ''
                               }`}
@@ -1093,15 +1111,16 @@ function PlannerTimetableGrid({
           {canStepWeek && (
             <tfoot>
               <tr className="border-t border-slate-800 bg-slate-950/70">
-                <th className="py-2 text-center text-slate-400 border-r border-slate-800">
+                <th className="py-2 text-center text-slate-400 border-r border-slate-800 sticky left-0 z-20 bg-slate-950 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.28)]">
                   <button
                     type="button"
+                    disabled={isFirstWeek}
                     onClick={() =>
                       onChangeWeek?.(
                         stepPlannerWeek(selectedWeekMonday, availableWeeks, -1),
                       )
                     }
-                    className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                    className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
                     aria-label="Tuần trước"
                   >
                     <ChevronLeft className="w-4 h-4 mx-auto" />
@@ -1126,12 +1145,13 @@ function PlannerTimetableGrid({
                 <th className="py-2 text-center text-slate-400">
                   <button
                     type="button"
+                    disabled={isLastWeek}
                     onClick={() =>
                       onChangeWeek?.(
                         stepPlannerWeek(selectedWeekMonday, availableWeeks, 1),
                       )
                     }
-                    className="p-1 rounded hover:bg-slate-800 cursor-pointer"
+                    className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 cursor-pointer"
                     aria-label="Tuần sau"
                   >
                     <ChevronRight className="w-4 h-4 mx-auto" />
@@ -1333,6 +1353,12 @@ export function CoursePlannerPanel({
     for (const g of activePlanGroups) combined.set(g.id, g);
     return analyzeCourseGroupStructures(Array.from(combined.values()));
   }, [catalog, activePlanGroups]);
+
+  // Courses with >= 2 valid registration units in the loaded catalog (hides dead "Đổi nhóm" on 1/1 courses)
+  const swappableCourseCodes = useMemo(
+    () => getSwappableCourseCodes(catalog, structureMap),
+    [catalog, structureMap],
+  );
 
   const activePlanReport = useMemo(
     () => validatePlanReadiness(activePlanGroups, catalog),
@@ -2422,7 +2448,7 @@ export function CoursePlannerPanel({
                 onChange={(e) => setCatalogSemesterLabel(e.target.value)}
                 placeholder="VD: HK2 2026–2027"
                 aria-label="Tên học kỳ dự kiến"
-                className="bg-transparent text-sky-300 font-semibold w-44 focus:outline-none"
+                className="bg-transparent text-sky-300 font-semibold w-36 sm:w-44 focus:outline-none"
               />
             </label>
             {sources.map((src) => (
@@ -3073,7 +3099,7 @@ export function CoursePlannerPanel({
                       </div>
                     )}
 
-                    <div className="overflow-x-auto no-scrollbar">
+                    <div className="overflow-x-auto overflow-y-hidden no-scrollbar">
                       <table className="w-full min-w-[300px] border-collapse text-[11px]">
                         <thead>
                           <tr>
@@ -3227,8 +3253,8 @@ export function CoursePlannerPanel({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                        <div className="flex items-center gap-2 w-full sm:w-auto">
+                          <div className="inline-flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
                             <button
                               type="button"
                               disabled={resultIdx === 0}
@@ -3241,7 +3267,7 @@ export function CoursePlannerPanel({
                             >
                               <ChevronLeft className="w-4 h-4" />
                             </button>
-                            <span className="px-2 font-mono text-xs font-bold text-white">
+                            <span className="px-2 font-mono text-xs font-bold text-white tabular-nums">
                               {resultIdx + 1} / {solvedOutput.results.length}
                             </span>
                             <button
@@ -3260,24 +3286,6 @@ export function CoursePlannerPanel({
                             </button>
                           </div>
 
-                          <label className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={effectiveSolverShowEvening}
-                              onChange={(e) =>
-                                setSolverShowEveningOverride(e.target.checked)
-                              }
-                              className="rounded accent-sky-600"
-                            />
-                            Tiết tối
-                          </label>
-
-                          <PlannerWeekNav
-                            value={resultWeek}
-                            weeks={availableWeeks}
-                            onChange={setResultWeek}
-                          />
-
                           <button
                             type="button"
                             disabled={
@@ -3290,18 +3298,21 @@ export function CoursePlannerPanel({
                               )
                             }
                             title="Lưu lịch này vào tab Phương án đã lưu để làm phương án chính hoặc dự phòng và lấy bảng mã đối chiếu lên dkmh.ou.edu.vn"
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white whitespace-nowrap cursor-pointer"
+                            className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white whitespace-nowrap cursor-pointer"
                           >
                             <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-                            Lưu làm phương án đăng ký
+                            <span className="sm:hidden">Lưu phương án</span>
+                            <span className="hidden sm:inline">
+                              Lưu làm phương án đăng ký
+                            </span>
                           </button>
                         </div>
                       </div>
 
                       <p className="text-[11.5px] text-slate-400 leading-relaxed">
-                        Đây là bản xem trước các lịch không trùng máy vừa ghép. Nếu ưng ý, bấm{' '}
-                        <strong className="text-sky-300">Lưu làm phương án đăng ký</strong> để cất vào tab{' '}
-                        <strong>Phương án đã lưu</strong> (có thể lưu nhiều PA dự phòng phòng trường hợp hết slot và mở bảng mã đối chiếu trực tiếp lên <code>dkmh.ou.edu.vn</code>).
+                        Bấm <strong className="text-sky-300">Lưu phương án</strong> để cất lịch này vào tab{' '}
+                        <strong>Đã lưu</strong> (lưu sẵn nhiều PA dự phòng hết slot &amp; copy mã lên{' '}
+                        <code>dkmh.ou.edu.vn</code>).
                       </p>
 
                       {!displayedSolverReport.isReadyToRegister && (
@@ -3318,64 +3329,69 @@ export function CoursePlannerPanel({
                         </div>
                       )}
 
-                      {/* Registration group summary cards with 1-click per-course Đổi nhóm */}
+                      {/* Registration group summary cards with 1-click per-course Đổi nhóm (only shown when >= 2 valid units exist) */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        {currentResultCourseSummaries.map((item) => (
-                          <div
-                            key={item.courseCode}
-                            className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="font-mono font-bold text-sky-300">
-                                {item.courseCode}
-                              </span>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[10px] font-mono text-slate-400">
-                                  {item.credits} TC
+                        {currentResultCourseSummaries.map((item) => {
+                          const canSwap = swappableCourseCodes.has(item.courseCode);
+                          return (
+                            <div
+                              key={item.courseCode}
+                              className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="font-mono font-bold text-sky-300">
+                                  {item.courseCode}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSwapTarget({
-                                      scope: 'solver',
-                                      courseCode: item.courseCode,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[10px] font-bold whitespace-nowrap cursor-pointer"
-                                  title={`Đổi sang nhóm khác cho môn ${item.courseName}`}
-                                >
-                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                  Đổi nhóm
-                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    {item.credits} TC
+                                  </span>
+                                  {canSwap && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSwapTarget({
+                                          scope: 'solver',
+                                          courseCode: item.courseCode,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+                                      title={`Đổi sang nhóm khác cho môn ${item.courseName}`}
+                                    >
+                                      <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                      Đổi nhóm
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-slate-300 truncate" title={item.courseName}>
+                                {item.courseName}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                {item.groups.map((g) => {
+                                  const role = structureMap.get(g.id)?.role ?? 'single';
+                                  return (
+                                    <span
+                                      key={g.id}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono font-bold text-[10.5px] ${
+                                        role === 'th'
+                                          ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                          : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                                      }`}
+                                    >
+                                      {role === 'lt'
+                                        ? 'LT '
+                                        : role === 'th'
+                                          ? 'TH '
+                                          : ''}
+                                      {g.groupCode}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             </div>
-                            <div className="text-slate-300 truncate" title={item.courseName}>
-                              {item.courseName}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                              {item.groups.map((g) => {
-                                const role = structureMap.get(g.id)?.role ?? 'single';
-                                return (
-                                  <span
-                                    key={g.id}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono font-bold text-[10.5px] ${
-                                      role === 'th'
-                                        ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-                                        : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                                    }`}
-                                  >
-                                    {role === 'lt'
-                                      ? 'LT '
-                                      : role === 'th'
-                                        ? 'TH '
-                                        : ''}
-                                    {g.groupCode}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
 
                       {!effectiveSolverShowEvening &&
@@ -3401,12 +3417,17 @@ export function CoursePlannerPanel({
                         customHours={customHours}
                         customCampuses={customCampuses}
                         showEvening={effectiveSolverShowEvening}
+                        onToggleShowEvening={(checked) =>
+                          setSolverShowEveningOverride(checked)
+                        }
+                        eveningSessionCount={displayedSolverReport.eveningSessionCount}
                         selectedWeekMonday={resultWeek}
                         availableWeeks={availableWeeks}
                         onChangeWeek={setResultWeek}
                         onSwapCourse={(courseCode) =>
                           setSwapTarget({ scope: 'solver', courseCode })
                         }
+                        swappableCourseCodes={swappableCourseCodes}
                         timetablePalette={timetablePalette}
                       />
                     </>
@@ -3578,15 +3599,15 @@ export function CoursePlannerPanel({
                 </div>
               ) : (
                 <>
-                  {/* Unified Manual Class Groups Table matching dkmh.ou.edu.vn column order with clean uniform typography (100% preserved per G.3) */}
+                  {/* Unified Manual Class Groups Table matching dkmh.ou.edu.vn column order (1D locked horizontal scroll on mobile, sticky box on desktop) */}
                   <div
                     ref={manualTableScrollRef}
-                    className="max-h-[28rem] overflow-auto ou-table-scroll rounded-xl border border-slate-800"
+                    className="overflow-x-auto overflow-y-hidden md:max-h-[28rem] md:overflow-auto ou-table-scroll rounded-xl border border-slate-800"
                   >
                     <table className="w-full min-w-[840px] text-left text-xs font-sans tabular-nums">
                       <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10 text-[11px]">
                         <tr>
-                          <th className="py-2.5 px-2.5 w-11 text-center font-semibold whitespace-nowrap">Chọn</th>
+                          <th className="py-2.5 px-2.5 w-11 text-center font-semibold whitespace-nowrap max-md:sticky max-md:left-0 max-md:z-20 max-md:bg-slate-950 max-md:border-r max-md:border-slate-800/70">Chọn</th>
                           <th className="py-2.5 px-2.5 min-w-[190px] font-semibold whitespace-nowrap">Mã MH &amp; Tên môn</th>
                           <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Nhóm</th>
                           <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">Tổ</th>
@@ -3623,7 +3644,7 @@ export function CoursePlannerPanel({
                                       : 'hover:bg-slate-800/40'
                               }`}
                             >
-                              <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                              <td className="py-2.5 px-2.5 text-center whitespace-nowrap max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-slate-900 max-md:border-r max-md:border-slate-800/60">
                                 <input
                                   type="checkbox"
                                   checked={isPicked}
@@ -3822,28 +3843,16 @@ export function CoursePlannerPanel({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={effectivePlanShowEvening}
-                  onChange={(e) => handleSetPlanShowEvening(e.target.checked)}
-                  className="rounded accent-sky-600"
-                />
-                Tiết tối
-              </label>
-
-              <PlannerWeekNav
-                value={planWeek}
-                weeks={availableWeeks}
-                onChange={setPlanWeek}
-              />
-
+            <div
+              className={`${
+                activePlanGroups.length > 0 ? 'grid grid-cols-2' : 'flex'
+              } sm:inline-flex items-center gap-2 w-full sm:w-auto`}
+            >
               {activePlanGroups.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClickCopyPlan}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer ${
                     activePlanReport.isReadyToRegister
                       ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                       : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/40'
@@ -3851,17 +3860,17 @@ export function CoursePlannerPanel({
                 >
                   {copiedPlan === 'clean' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       Đã copy!
                     </>
                   ) : copiedPlan === 'draft' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-amber-300" />
+                      <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                       Đã copy bản nháp!
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
                       Copy mã ĐKMH
                     </>
                   )}
@@ -3872,11 +3881,12 @@ export function CoursePlannerPanel({
                 href={DKMH_PORTAL_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap transition"
+                className="min-h-[36px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap transition"
                 title="Mở cổng đăng ký môn học mới của OU (dkmh.ou.edu.vn)"
               >
                 <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                Mở dkmh.ou.edu.vn
+                <span className="sm:hidden">Mở cổng ĐKMH</span>
+                <span className="hidden sm:inline">Mở dkmh.ou.edu.vn</span>
               </a>
             </div>
           </div>
@@ -3987,6 +3997,8 @@ export function CoursePlannerPanel({
                 customHours={customHours}
                 customCampuses={customCampuses}
                 showEvening={effectivePlanShowEvening}
+                onToggleShowEvening={handleSetPlanShowEvening}
+                eveningSessionCount={activePlanReport.eveningSessionCount}
                 selectedWeekMonday={planWeek}
                 availableWeeks={availableWeeks}
                 onChangeWeek={setPlanWeek}
@@ -3995,6 +4007,7 @@ export function CoursePlannerPanel({
                     ? (courseCode) => setSwapTarget({ scope: 'plan', courseCode })
                     : undefined
                 }
+                swappableCourseCodes={swappableCourseCodes}
                 timetablePalette={timetablePalette}
               />
 
@@ -4023,7 +4036,7 @@ export function CoursePlannerPanel({
                         {' '}(chạm vào Mã MH để copy dán nhanh vào ô lọc).
                       </span>
                     </div>
-                    <div className="overflow-x-auto ou-table-scroll rounded-xl border border-slate-800">
+                    <div className="overflow-x-auto overflow-y-hidden ou-table-scroll rounded-xl border border-slate-800">
                       <table className="w-full min-w-[780px] md:min-w-full text-left text-xs font-sans tabular-nums border-collapse">
                         <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 text-[11px]">
                           <tr>
@@ -4047,8 +4060,7 @@ export function CoursePlannerPanel({
                             const { nhom, to } = splitOuNhomAndTo(g.groupCode, info);
                             const showCredits = !seenDesktopCredits.has(g.courseCode);
                             seenDesktopCredits.add(g.courseCode);
-                            const hasAlternatives =
-                              catalog.filter((cg) => cg.courseCode === g.courseCode).length > 1;
+                            const hasAlternatives = swappableCourseCodes.has(g.courseCode);
                             const isCopied = copiedCodeKey === g.id;
                             return (
                               <tr key={g.id} className="hover:bg-slate-800/30">

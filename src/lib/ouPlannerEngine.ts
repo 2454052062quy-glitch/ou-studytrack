@@ -1478,6 +1478,28 @@ export function groupCatalogByCourse(
 }
 
 /**
+ * Returns the set of courseCodes that genuinely have at least 2 internally conflict-free
+ * registration units in the loaded catalog (so 1/1 single-group courses and 1/1 LT+TH pairs
+ * never display a dead "Đổi nhóm" button).
+ */
+export function getSwappableCourseCodes(
+  groups: PlannerCourseGroup[],
+  structureMap?: Map<string, CourseGroupStructureInfo>,
+): Set<string> {
+  const structures = structureMap ?? analyzeCourseGroupStructures(groups);
+  const distinctCodes = new Set(groups.map((g) => g.courseCode));
+  const swappable = new Set<string>();
+  for (const code of distinctCodes) {
+    const { units } = buildCourseRegistrationUnits(groups, code, structures);
+    const validCount = units.filter((u) => !u.hasInternalConflict).length;
+    if (validCount > 1) {
+      swappable.add(code);
+    }
+  }
+  return swappable;
+}
+
+/**
  * Exact date + period conflict check between two OU course groups.
  * Crucially supports OU sequential half-semester courses ("học cuốn chiếu"):
  * Same weekday & periods on DIFFERENT calendar dates will NOT conflict!

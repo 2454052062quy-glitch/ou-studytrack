@@ -655,6 +655,8 @@ input[type="range"].progress-slider {
 /* Smooth touch-friendly horizontal table scrolling on mobile & desktop */
 .ou-table-scroll {
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
 }
