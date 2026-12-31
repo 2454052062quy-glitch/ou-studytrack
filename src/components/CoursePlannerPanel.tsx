@@ -12,11 +12,13 @@ import {
   FileSpreadsheet,
   Filter,
   Info,
+  LayoutList,
   Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Table2,
   Trash2,
   Upload,
   Wand2,
@@ -41,6 +43,14 @@ import {
   type PersistedPlannerState,
   type SavedPlan,
 } from '../lib/plannerStorage';
+import {
+  getInitialAutoExpandedCourses,
+  groupManualCoursesForCards,
+  resolveInitialManualViewMode,
+  saveManualViewPreference,
+  type ManualPlannerViewMode,
+} from '../lib/manualPlannerView';
+import { ManualCourseCardsView } from './ManualCourseCardsView';
 import {
   analyzeCatalogMerge,
   analyzeCourseGroupStructures,
@@ -1050,10 +1060,21 @@ export function CoursePlannerPanel({
     courseCode: string;
   } | null>(null);
 
-  // Manual mode search, filters & companion notice (DK02)
+  // Manual mode search, filters, view mode & companion notice (DK02, QA05, DK13 / Part G)
   const [manualSearch, setManualSearch] = useState('');
   const [manualCourseFilter, setManualCourseFilter] = useState('');
   const [manualCampusFilter, setManualCampusFilter] = useState<OuCampusId | 'all'>('all');
+  const [manualViewMode, setManualViewMode] = useState<ManualPlannerViewMode>(
+    () => resolveInitialManualViewMode().mode,
+  );
+  const [manualViewPersistFailed, setManualViewPersistFailed] = useState(false);
+  const [expandedManualCourses, setExpandedManualCourses] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const hasAutoExpandedCardsRef = useRef(false);
+  const manualTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const manualTableScrollPosRef = useRef<{ top: number; left: number }>({ top: 0, left: 0 });
+  const latestActivePlanGroupsRef = useRef<PlannerCourseGroup[]>([]);
   const [manualNotice, setManualNotice] = useState<{
     type: 'info' | 'warning';
     text: string;
@@ -1749,14 +1770,19 @@ export function CoursePlannerPanel({
     setSwapTarget(null);
   };
 
+  // Keep synchronous ref of latest active plan groups so rapid consecutive ticks across Table<->Cards never drop an update (UI07)
+  latestActivePlanGroupsRef.current = activePlanGroups;
+
   // DK02: Manual toggle a group directly on activePlan (preserving LT when switching TH!)
   const handleToggleManualGroup = (group: PlannerCourseGroup) => {
     if (!activePlan) return;
+    const currentGroups = latestActivePlanGroupsRef.current;
     const { nextGroups, notice } = toggleManualGroupSelection(
-      activePlanGroups,
+      currentGroups,
       group,
       catalog,
     );
+    latestActivePlanGroupsRef.current = nextGroups;
     setManualNotice(notice);
 
     setPlans((prev) =>
@@ -1772,6 +1798,73 @@ export function CoursePlannerPanel({
           : p,
       ),
     );
+  };
+
+  // Part G.4 & G.6: Switching Table <-> Cards ONLY changes local view presentation + device-local preference key.
+  // NEVER touches `plans`, `activePlanId`, `catalog`, `ou-track-dkmh-planner-v1`, IndexedDB, or Cloud!
+  const handleChangeManualViewMode = (nextMode: ManualPlannerViewMode) => {
+    if (nextMode === manualViewMode) return;
+    if (manualViewMode === 'table' && manualTableScrollRef.current) {
+      manualTableScrollPosRef.current = {
+        top: manualTableScrollRef.current.scrollTop,
+        left: manualTableScrollRef.current.scrollLeft,
+      };
+    }
+    setManualViewMode(nextMode);
+    const saved = saveManualViewPreference(nextMode);
+    setManualViewPersistFailed(!saved);
+  };
+
+  // Restore Table scroll position when returning from Cards -> Table (UI15)
+  useEffect(() => {
+    if (manualViewMode !== 'table' || plannerMode !== 'manual') return;
+    const { top, left } = manualTableScrollPosRef.current;
+    if (top === 0 && left === 0) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (manualTableScrollRef.current) {
+        manualTableScrollRef.current.scrollTop = top;
+        manualTableScrollRef.current.scrollLeft = left;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [manualViewMode, plannerMode]);
+
+  const handleToggleManualCourseExpanded = (courseCode: string) => {
+    setExpandedManualCourses((prev) => {
+      const next = new Set(prev);
+      if (next.has(courseCode)) next.delete(courseCode);
+      else next.add(courseCode);
+      return next;
+    });
+  };
+
+  const handleClearManualFilters = () => {
+    setManualSearch('');
+    setManualCourseFilter('');
+    setManualCampusFilter('all');
+  };
+
+  const handleFocusSingleManualCourse = (courseCode: string) => {
+    setManualSearch('');
+    setManualCampusFilter('all');
+    setManualCourseFilter(courseCode);
+    setExpandedManualCourses((prev) => {
+      const next = new Set(prev);
+      next.add(courseCode);
+      return next;
+    });
+  };
+
+  const handleCopyManualCardCode = (
+    group: PlannerCourseGroup,
+    info?: CourseGroupStructureInfo | null,
+  ) => {
+    const { nhom, to } = splitOuNhomAndTo(group.groupCode, info);
+    const copyText =
+      to !== '-'
+        ? `${group.courseCode} | Nhóm ${nhom} | Tổ ${to}`
+        : `${group.courseCode} | Nhóm ${nhom}`;
+    void handleQuickCopyCourseCode(copyText, `card-${group.id}`);
   };
 
   const handleSetPlanShowEvening = (checked: boolean) => {
@@ -1932,6 +2025,59 @@ export function CoursePlannerPanel({
 
     return { isPicked, info, role, directConflicts, companionConflict };
   };
+
+  // Part G.5: Grouped course cards computed directly from the single source of truth (`manualGroups`, `catalog`, `activePlanGroups`)
+  const manualCourseCards = useMemo(
+    () =>
+      groupManualCoursesForCards({
+        filteredGroups: manualGroups,
+        fullCatalog: catalog,
+        structureMap,
+        activePlanGroups,
+        evaluateRowStatus: evaluateManualRowStatus,
+        searchQuery: manualSearch,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [manualGroups, catalog, structureMap, activePlanGroups, manualSearch],
+  );
+
+  // First time opening Cards view in session: auto-expand first in-progress course (if any) without mutating selection (G.5.1)
+  useEffect(() => {
+    if (plannerMode !== 'manual' || manualViewMode !== 'cards') return;
+    if (manualCourseCards.length === 0) return;
+
+    const matchedByQuery = manualSearch.trim()
+      ? manualCourseCards.filter((c) => c.matchedGroupIds.length > 0).map((c) => c.courseCode)
+      : [];
+
+    if (matchedByQuery.length > 0) {
+      setExpandedManualCourses((prev) => {
+        const missing = matchedByQuery.filter((code) => !prev.has(code));
+        if (missing.length === 0) return prev;
+        const next = new Set(prev);
+        for (const code of missing) next.add(code);
+        return next;
+      });
+      hasAutoExpandedCardsRef.current = true;
+      return;
+    }
+
+    if (!hasAutoExpandedCardsRef.current) {
+      hasAutoExpandedCardsRef.current = true;
+      const initialOpen = getInitialAutoExpandedCourses(manualCourseCards);
+      if (initialOpen.length > 0) {
+        setExpandedManualCourses((prev) => {
+          if (prev.size > 0) return prev;
+          return new Set(initialOpen);
+        });
+      }
+    }
+  }, [plannerMode, manualViewMode, manualCourseCards, manualSearch]);
+
+  const hasActiveManualFilters =
+    Boolean(manualSearch.trim()) ||
+    Boolean(manualCourseFilter) ||
+    manualCampusFilter !== 'all';
 
   const nonEmptySavedPlanCount = useMemo(
     () => plans.filter((p) => resolvePlanGroups(p, groupMap).length > 0).length,
@@ -2136,8 +2282,7 @@ export function CoursePlannerPanel({
       </div>
 
       {/* 2. Clear 3-Tab Workspace Switcher: Auto Solver | Manual Picker | Saved Backup Plans (never stacks 2 timetable grids!) */}
-      {(catalog.length > 0 || hasAnySavedPlanContent) && (
-        <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800">
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 border border-slate-800">
           <button
             type="button"
             disabled={catalog.length === 0}
@@ -2156,12 +2301,11 @@ export function CoursePlannerPanel({
           </button>
           <button
             type="button"
-            disabled={catalog.length === 0}
             onClick={() => {
               setSavedPlanNotice(null);
               setPlannerMode('manual');
             }}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-sm font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-40 ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-[11.5px] sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
               plannerMode === 'manual'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
@@ -2195,7 +2339,6 @@ export function CoursePlannerPanel({
             )}
           </button>
         </div>
-      )}
 
       {catalog.length > 0 && plannerMode === 'auto' && (
             <div className="space-y-4">
@@ -3013,8 +3156,8 @@ export function CoursePlannerPanel({
             </div>
           )}
 
-          {/* MODE B: MANUAL GROUP PICKER (DK02, DK03, DK04, DK13) */}
-          {catalog.length > 0 && plannerMode === 'manual' && (
+          {/* MODE B: MANUAL GROUP PICKER (DK02, DK03, DK04, DK13, QA05 / Part G) */}
+          {plannerMode === 'manual' && (
             <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -3073,12 +3216,14 @@ export function CoursePlannerPanel({
                     value={manualSearch}
                     onChange={(e) => setManualSearch(e.target.value)}
                     placeholder="Tìm mã môn, tên, nhóm, GV..."
+                    aria-label="Tìm mã môn, tên, nhóm, giảng viên"
                     className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500"
                   />
                 </div>
                 <select
                   value={manualCourseFilter}
                   onChange={(e) => setManualCourseFilter(e.target.value)}
+                  aria-label="Lọc theo môn học"
                   className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                 >
                   <option value="">-- Tất cả môn ({catalogByCourse.length}) --</option>
@@ -3093,6 +3238,7 @@ export function CoursePlannerPanel({
                   onChange={(e) =>
                     setManualCampusFilter(e.target.value as OuCampusId | 'all')
                   }
+                  aria-label="Lọc theo cơ sở"
                   className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
                 >
                   <option value="all">-- Tất cả cơ sở --</option>
@@ -3104,133 +3250,206 @@ export function CoursePlannerPanel({
                 </select>
               </div>
 
-              {/* Unified Manual Class Groups Table matching dkmh.ou.edu.vn column order with clean uniform typography */}
-              <div className="max-h-[28rem] overflow-auto ou-table-scroll rounded-xl border border-slate-800">
-                <table className="w-full min-w-[840px] text-left text-xs font-sans tabular-nums">
-                  <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10 text-[11px]">
-                    <tr>
-                      <th className="py-2.5 px-2.5 w-11 text-center font-semibold whitespace-nowrap">Chọn</th>
-                      <th className="py-2.5 px-2.5 min-w-[190px] font-semibold whitespace-nowrap">Mã MH &amp; Tên môn</th>
-                      <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Nhóm</th>
-                      <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">Tổ</th>
-                      <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">TC</th>
-                      <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Lớp</th>
-                      <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Trạng thái</th>
-                      <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Giảng viên</th>
-                      <th className="py-2.5 px-2.5 min-w-[210px] font-semibold whitespace-nowrap">Thời khóa biểu • Phòng</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/70 bg-slate-950/30 text-xs">
-                    {manualGroups.slice(0, 120).map((g) => {
-                      const {
-                        isPicked,
-                        info,
-                        role,
-                        directConflicts,
-                        companionConflict,
-                      } = evaluateManualRowStatus(g);
-                      const firstDirect = directConflicts[0] ?? null;
-                      const { nhom, to } = splitOuNhomAndTo(g.groupCode, info);
+              {/* Part G.3: Table | Cards View Switcher — OUTSIDE horizontal scroll wrapper so both buttons stay visible on all viewports */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Chế độ hiển thị danh sách nhóm tổ"
+                  className="grid grid-cols-2 sm:inline-flex gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-slate-800 w-full sm:w-auto"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={manualViewMode === 'table'}
+                    onClick={() => handleChangeManualViewMode('table')}
+                    className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold leading-tight text-center border transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      manualViewMode === 'table'
+                        ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
+                        : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
+                    }`}
+                  >
+                    <Table2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Dạng bảng</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={manualViewMode === 'cards'}
+                    onClick={() => handleChangeManualViewMode('cards')}
+                    className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold leading-tight text-center border transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      manualViewMode === 'cards'
+                        ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
+                        : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
+                    }`}
+                  >
+                    <LayoutList className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Dạng thẻ</span>
+                  </button>
+                </div>
 
-                      return (
-                        <tr
-                          key={g.id}
-                          onClick={() => handleToggleManualGroup(g)}
-                          className={`cursor-pointer transition ${
-                            isPicked && firstDirect
-                              ? 'bg-rose-500/15 hover:bg-rose-500/20'
-                              : isPicked
-                                ? 'bg-sky-500/12'
-                                : firstDirect || companionConflict
-                                  ? 'bg-rose-500/[0.06] hover:bg-rose-500/10'
-                                  : 'hover:bg-slate-800/40'
-                          }`}
-                        >
-                          <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                            <input
-                              type="checkbox"
-                              checked={isPicked}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => handleToggleManualGroup(g)}
-                              aria-label={`Chọn ${g.courseCode} ${g.groupCode}`}
-                              className="rounded accent-sky-600 cursor-pointer"
-                            />
-                          </td>
-                          <td className="py-2.5 px-2.5 min-w-[190px]">
-                            <div className="font-medium text-slate-100 leading-snug">
-                              {g.courseName}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
-                              <RoleBadge role={role} />
-                              <span className="font-semibold text-sky-400 whitespace-nowrap">{g.courseCode}</span>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2.5 font-semibold text-slate-100 whitespace-nowrap">
-                            {nhom}
-                          </td>
-                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                            {to !== '-' ? (
-                              <span className="inline-flex items-center px-1.5 py-[1px] rounded bg-rose-500/15 text-rose-300 font-semibold text-[11px]">
-                                {to}
-                              </span>
-                            ) : (
-                              <span className="text-slate-500">-</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-2 text-center text-slate-300 whitespace-nowrap">
-                            {g.credits}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
-                            {g.className || <span className="text-slate-500">-</span>}
-                          </td>
-                          <td className="py-2.5 px-2.5 whitespace-nowrap">
-                            {isPicked && firstDirect ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-200 text-[11px] font-semibold">
-                                Đã chọn • Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
-                              </span>
-                            ) : isPicked ? (
-                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[11px] font-semibold">
-                                Đã chọn
-                              </span>
-                            ) : firstDirect ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[11px] font-medium">
-                                Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
-                              </span>
-                            ) : companionConflict ? (
-                              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[11px] font-medium">
-                                LT đi kèm ({companionConflict.companionGroup.groupCode}) trùng {companionConflict.detail.groupB.courseCode} ({formatYmdShort(companionConflict.detail.firstDate)} • {companionConflict.detail.totalConflictCount}b)
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium">
-                                Hợp lệ
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
-                            {g.lecturers.join(', ') || '-'}
-                          </td>
-                          <td className="py-2.5 px-2.5 space-y-0.5">
-                            {g.patterns.map((p, idx) => (
-                              <div
-                                key={idx}
-                                className="text-[11.5px] text-slate-300 whitespace-nowrap"
-                              >
-                                {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
-                                {p.startPeriod + p.periodCount - 1} • {p.room} (
-                                {p.dateRangeRaw})
-                              </div>
-                            ))}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                {manualViewPersistFailed && (
+                  <p className="text-[11px] text-amber-300">
+                    Đang chuyển chế độ tạm trong phiên này (trình duyệt không cho lưu tùy chọn cục bộ).
+                  </p>
+                )}
               </div>
-              {manualGroups.length > 120 && (
-                <p className="text-[11px] text-slate-500">
-                  Đang hiển thị 120/{manualGroups.length} nhóm đầu tiên, hãy chọn môn hoặc nhập từ khóa để lọc nhanh hơn.
-                </p>
+
+              {manualViewMode === 'cards' ? (
+                <ManualCourseCardsView
+                  cards={manualCourseCards}
+                  catalogLength={catalog.length}
+                  hasActiveFilters={hasActiveManualFilters}
+                  expandedCourses={expandedManualCourses}
+                  onToggleCourseExpanded={handleToggleManualCourseExpanded}
+                  onToggleGroup={handleToggleManualGroup}
+                  evaluateRowStatus={evaluateManualRowStatus}
+                  splitNhomAndTo={splitOuNhomAndTo}
+                  onClearFilters={handleClearManualFilters}
+                  onFocusSingleCourse={handleFocusSingleManualCourse}
+                  onCopyGroupCode={handleCopyManualCardCode}
+                  copiedCodeKey={copiedCodeKey}
+                />
+              ) : catalog.length === 0 ? (
+                <div className="p-5 rounded-xl border border-dashed border-slate-700 bg-slate-950/40 text-center space-y-1.5">
+                  <p className="text-sm font-semibold text-slate-200">
+                    Chưa nạp kho môn học mở từ file Excel
+                  </p>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Hãy nạp file Excel danh sách môn mở ở khung <strong>Kho môn học mở</strong> phía trên để hiển thị bảng nhóm tổ.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Unified Manual Class Groups Table matching dkmh.ou.edu.vn column order with clean uniform typography (100% preserved per G.3) */}
+                  <div
+                    ref={manualTableScrollRef}
+                    className="max-h-[28rem] overflow-auto ou-table-scroll rounded-xl border border-slate-800"
+                  >
+                    <table className="w-full min-w-[840px] text-left text-xs font-sans tabular-nums">
+                      <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800 z-10 text-[11px]">
+                        <tr>
+                          <th className="py-2.5 px-2.5 w-11 text-center font-semibold whitespace-nowrap">Chọn</th>
+                          <th className="py-2.5 px-2.5 min-w-[190px] font-semibold whitespace-nowrap">Mã MH &amp; Tên môn</th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Nhóm</th>
+                          <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">Tổ</th>
+                          <th className="py-2.5 px-2 text-center font-semibold whitespace-nowrap">TC</th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Lớp</th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Trạng thái</th>
+                          <th className="py-2.5 px-2.5 font-semibold whitespace-nowrap">Giảng viên</th>
+                          <th className="py-2.5 px-2.5 min-w-[210px] font-semibold whitespace-nowrap">Thời khóa biểu • Phòng</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70 bg-slate-950/30 text-xs">
+                        {manualGroups.slice(0, 120).map((g) => {
+                          const {
+                            isPicked,
+                            info,
+                            role,
+                            directConflicts,
+                            companionConflict,
+                          } = evaluateManualRowStatus(g);
+                          const firstDirect = directConflicts[0] ?? null;
+                          const { nhom, to } = splitOuNhomAndTo(g.groupCode, info);
+
+                          return (
+                            <tr
+                              key={g.id}
+                              onClick={() => handleToggleManualGroup(g)}
+                              className={`cursor-pointer transition ${
+                                isPicked && firstDirect
+                                  ? 'bg-rose-500/15 hover:bg-rose-500/20'
+                                  : isPicked
+                                    ? 'bg-sky-500/12'
+                                    : firstDirect || companionConflict
+                                      ? 'bg-rose-500/[0.06] hover:bg-rose-500/10'
+                                      : 'hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                                <input
+                                  type="checkbox"
+                                  checked={isPicked}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={() => handleToggleManualGroup(g)}
+                                  aria-label={`Chọn ${g.courseCode} ${g.groupCode}`}
+                                  className="rounded accent-sky-600 cursor-pointer"
+                                />
+                              </td>
+                              <td className="py-2.5 px-2.5 min-w-[190px]">
+                                <div className="font-medium text-slate-100 leading-snug">
+                                  {g.courseName}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
+                                  <RoleBadge role={role} />
+                                  <span className="font-semibold text-sky-400 whitespace-nowrap">{g.courseCode}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-semibold text-slate-100 whitespace-nowrap">
+                                {nhom}
+                              </td>
+                              <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                                {to !== '-' ? (
+                                  <span className="inline-flex items-center px-1.5 py-[1px] rounded bg-rose-500/15 text-rose-300 font-semibold text-[11px]">
+                                    {to}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500">-</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 text-center text-slate-300 whitespace-nowrap">
+                                {g.credits}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                {g.className || <span className="text-slate-500">-</span>}
+                              </td>
+                              <td className="py-2.5 px-2.5 whitespace-nowrap">
+                                {isPicked && firstDirect ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-200 text-[11px] font-semibold">
+                                    Đã chọn • Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                                  </span>
+                                ) : isPicked ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[11px] font-semibold">
+                                    Đã chọn
+                                  </span>
+                                ) : firstDirect ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[11px] font-medium">
+                                    Trùng {firstDirect.groupB.courseCode} ({formatYmdShort(firstDirect.firstDate)}, {formatPeriodList(firstDirect.firstOverlappingPeriods)} • {firstDirect.totalConflictCount}b)
+                                  </span>
+                                ) : companionConflict ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 text-[11px] font-medium">
+                                    LT đi kèm ({companionConflict.companionGroup.groupCode}) trùng {companionConflict.detail.groupB.courseCode} ({formatYmdShort(companionConflict.detail.firstDate)} • {companionConflict.detail.totalConflictCount}b)
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium">
+                                    Hợp lệ
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-slate-300 whitespace-nowrap">
+                                {g.lecturers.join(', ') || '-'}
+                              </td>
+                              <td className="py-2.5 px-2.5 space-y-0.5">
+                                {g.patterns.map((p, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="text-[11.5px] text-slate-300 whitespace-nowrap"
+                                  >
+                                    {DAY_SHORT[p.dayOfWeek]} T{p.startPeriod}–
+                                    {p.startPeriod + p.periodCount - 1} • {p.room} (
+                                    {p.dateRangeRaw})
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {manualGroups.length > 120 && (
+                    <p className="text-[11px] text-slate-500">
+                      Đang hiển thị 120/{manualGroups.length} nhóm đầu tiên, hãy chọn môn hoặc nhập từ khóa để lọc nhanh hơn.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           )}
