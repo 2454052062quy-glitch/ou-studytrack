@@ -77,6 +77,9 @@ export function buildInAppNotifications(params: {
   lmsIcsUrl?: string;
   lmsUrlUpdatedAt?: string;
   semesterKey?: string;
+  isLoggedIn?: boolean;
+  pushActiveOnDevice?: boolean;
+  isIosBrowser?: boolean;
   now?: Date;
 }): InAppNotificationItem[] {
   const {
@@ -89,10 +92,21 @@ export function buildInAppNotifications(params: {
     lmsIcsUrl,
     lmsUrlUpdatedAt,
     semesterKey,
+    isLoggedIn = true,
+    pushActiveOnDevice = true,
+    isIosBrowser = false,
     now = new Date(),
   } = params;
   const nowMs = now.getTime();
   const todayKey = toLocalDateKey(now);
+  const tomorrowKey = toLocalDateKey(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+  );
+  const hasTomorrowInPersonClass = sessions.some(
+    (s) => !s.deletedAt && s.date === tomorrowKey && !s.isOnline,
+  );
+  const hasTomorrowExam = exams.some((ex) => ex.examDate === tomorrowKey);
+  const hasTomorrowCampusTrip = hasTomorrowInPersonClass || hasTomorrowExam;
   const items: InAppNotificationItem[] = [];
 
   // -1. Admin reply / status notice for feedback submitted by this user (last 30 days)
@@ -116,6 +130,35 @@ export function buildInAppNotifications(params: {
       actionTab: 'dashboard',
       actionLabel: 'Đã hiểu',
       sortWeight: 3,
+    });
+  }
+
+  // -0.5. Activation nudge for users who haven't signed up or enabled Web Push on this device
+  if (!isLoggedIn) {
+    items.push({
+      id: 'setup-account-push-nudge',
+      category: 'briefing',
+      severity: 'warn',
+      title: 'Chưa đăng ký tài khoản & bật thông báo Push',
+      body: 'Thêm OUMate ra màn hình chính, tạo tài khoản miễn phí và bật Push để đồng bộ giữa các thiết bị và nhận nhắc giờ học, deadline LMS, lịch thi tự động!',
+      badge: 'Kích hoạt Push',
+      actionTab: 'settings',
+      actionLabel: 'Mở hướng dẫn bật ngay',
+      sortWeight: 14,
+    });
+  } else if (!pushActiveOnDevice) {
+    items.push({
+      id: 'setup-push-only-nudge',
+      category: 'briefing',
+      severity: 'warn',
+      title: 'Thiết bị này chưa bật thông báo Push',
+      body: isIosBrowser
+        ? 'Thêm OUMate ra màn hình chính (Chia sẻ → Thêm vào MH chính) rồi mở app để bật Push nhận nhắc lịch học, hạn nộp LMS và báo cáo tối.'
+        : 'Bật Push 1 chạm để OUMate nhắc trước giờ học, hạn nộp bài LMS, lịch thi và cảnh báo mưa ngay trên màn hình khóa.',
+      badge: 'Chưa bật Push',
+      actionTab: 'settings',
+      actionLabel: 'Bật Push ngay',
+      sortWeight: 14,
     });
   }
 
@@ -161,27 +204,45 @@ export function buildInAppNotifications(params: {
     }
   }
 
-  // 1. Campus Weather & Commute advisories (Rain / Heat / Cold / Rush-hour)
+  // 1. Campus Weather & Commute advisories: ONLY notify when the student actually goes to campus!
+  //    - Today's alerts only appear when there is an in-person class today (never spam on a free morning).
+  //    - Tomorrow's weather/clothing forecast appears ONLY when tomorrow has an in-person class or exam.
   if (weather) {
-    const mapActionLabel =
-      weather.recommendedDirection === 'to_home'
-        ? weather.hasSavedHomeAddress
-          ? 'Đường về nhà'
-          : 'Kẹt xe quanh trường'
-        : 'Kẹt xe tới trường';
-    for (const adv of weather.advisories) {
+    if (weather.hasInPersonClassToday) {
+      const mapActionLabel =
+        weather.recommendedDirection === 'to_home'
+          ? weather.hasSavedHomeAddress
+            ? 'Đường về nhà'
+            : 'Kẹt xe quanh trường'
+          : 'Kẹt xe tới trường';
+      for (const adv of weather.advisories) {
+        items.push({
+          id: adv.id,
+          category: 'weather',
+          severity: adv.severity === 'alert' ? 'critical' : adv.severity === 'warn' ? 'warn' : 'info',
+          title: adv.title,
+          body: adv.detail,
+          badge: `${weather.campus.shortName} • ${adv.badge}`,
+          actionTab: 'dashboard',
+          actionLabel: 'Xem thời tiết',
+          externalUrl: adv.kind === 'commute' || adv.kind === 'rain' ? weather.trafficUrl : undefined,
+          externalLabel: adv.kind === 'commute' || adv.kind === 'rain' ? mapActionLabel : undefined,
+          sortWeight: adv.severity === 'alert' ? 10 : adv.severity === 'warn' ? 25 : 55,
+        });
+      }
+    }
+
+    if (hasTomorrowCampusTrip && weather.tomorrowSummary) {
       items.push({
-        id: adv.id,
+        id: `weather-tomorrow-${tomorrowKey}`,
         category: 'weather',
-        severity: adv.severity === 'alert' ? 'critical' : adv.severity === 'warn' ? 'warn' : 'info',
-        title: adv.title,
-        body: adv.detail,
-        badge: `${weather.campus.shortName} • ${adv.badge}`,
+        severity: 'info',
+        title: 'Dự báo thời tiết ngày mai (có lịch đến trường)',
+        body: weather.tomorrowSummary,
+        badge: `${weather.campus.shortName} • Ngày mai`,
         actionTab: 'dashboard',
         actionLabel: 'Xem thời tiết',
-        externalUrl: adv.kind === 'commute' || adv.kind === 'rain' ? weather.trafficUrl : undefined,
-        externalLabel: adv.kind === 'commute' || adv.kind === 'rain' ? mapActionLabel : undefined,
-        sortWeight: adv.severity === 'alert' ? 10 : adv.severity === 'warn' ? 25 : 55,
+        sortWeight: 56,
       });
     }
   }
@@ -385,7 +446,12 @@ export function buildInAppNotifications(params: {
   // so brand-new users never get a misleading "Trống lịch học" unread notification!
   const hasImportedSchedule = sessions.some((s) => !s.deletedAt);
   if (now.getHours() >= 17) {
-    const evening = buildEveningReport(tasks, sessions, now, weather?.tomorrowSummary ?? undefined);
+    const evening = buildEveningReport(
+      tasks,
+      sessions,
+      now,
+      hasTomorrowCampusTrip ? (weather?.tomorrowSummary ?? undefined) : undefined,
+    );
     const hasBriefingContext =
       hasImportedSchedule ||
       evening.doneToday.length > 0 ||

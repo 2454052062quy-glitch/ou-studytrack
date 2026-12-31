@@ -96,8 +96,8 @@ export function DrlEventModal({
           <div className="grid grid-cols-2 gap-2">
             {(
               [
-                ['upcoming', 'Sắp mở đăng ký (Săn slot)'],
-                ['earned', 'Đã tham gia (+Điểm ngay)'],
+                ['upcoming', 'Sắp mở (Săn slot)'],
+                ['earned', 'Đã tham gia (+ĐRL)'],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -107,7 +107,7 @@ export function DrlEventModal({
                   setStatus(val);
                   setCreateReminderTask(val === 'upcoming');
                 }}
-                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                className={`py-2 px-2.5 rounded-xl text-[11.5px] sm:text-xs font-semibold border whitespace-nowrap transition cursor-pointer ${
                   status === val
                     ? 'bg-violet-500/20 border-violet-500/50 text-violet-200'
                     : 'bg-slate-950 border-slate-800 text-slate-400'
@@ -132,7 +132,7 @@ export function DrlEventModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
                 Thuộc Điều (Quy chế OU)

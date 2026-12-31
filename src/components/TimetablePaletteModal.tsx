@@ -302,16 +302,16 @@ export function TimetablePaletteModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm">
       <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-800 flex items-start justify-between gap-2.5 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0 mt-0.5">
               <Palette className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-white">
-                {scopeTitle || 'Tùy chỉnh bảng màu Thời khóa biểu'}
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                {scopeTitle || 'Tùy chỉnh bảng màu TKB'}
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
                 {scopeSubtitle ||
                   'Mặc định chuẩn cổng OU (Xanh dương Lý thuyết, Đỏ Thực hành, Xanh ngọc Online). Bạn vẫn có thể chọn preset, dán mã #HEX hoặc gán màu riêng từng môn.'}
               </p>
@@ -321,7 +321,7 @@ export function TimetablePaletteModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng bảng màu"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -705,22 +705,23 @@ export function TimetablePaletteModal({
           </div>
         )}
 
-        {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-900">
+        {/* Footer (always single clean row on 360px+ mobile) */}
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-900">
           <button
             type="button"
             onClick={handleResetDefault}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Khôi phục mặc định
+            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Mặc định</span>
+            <span className="hidden sm:inline">Khôi phục mặc định</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+              className="px-3 sm:px-3.5 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white whitespace-nowrap cursor-pointer"
             >
               Hủy
             </button>
@@ -728,9 +729,9 @@ export function TimetablePaletteModal({
               type="button"
               disabled={saving}
               onClick={() => void handleSubmit()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5" />
+              <Check className="w-3.5 h-3.5 shrink-0" />
               {saving ? 'Đang lưu...' : 'Lưu bảng màu'}
             </button>
           </div>

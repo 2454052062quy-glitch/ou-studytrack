@@ -137,7 +137,17 @@ import { SeasonalAmbientLayer } from './components/SeasonalOverlay';
 import { SeasonalSplashModal } from './components/SeasonalSplashModal';
 import { NightOwlBot } from './components/NightOwlBot';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
+import { SetupReminderModal } from './components/SetupReminderModal';
 import { ExamImportModal, type ConfirmExamOptions } from './components/ExamImportModal';
+import {
+  hasLocalPushSubscription,
+  isIosNeedsInstallForPush,
+} from './lib/pushClient';
+import {
+  isSetupReminderDismissedThisSession,
+  isSetupReminderMuted,
+  shouldAutoShowSetupReminder,
+} from './lib/setupReminder';
 import { FocusModeModal } from './components/FocusModeModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { SchedulePage, type ScheduleSectionTab } from './pages/SchedulePage';
@@ -296,11 +306,6 @@ export function App() {
   const [drlBatches, setDrlBatches] = useState<DrlImportBatchRecord[]>(() =>
     loadDrlImportBatches(),
   );
-  // T05: Non-destructive in-memory sample TKB preview (never overwrites user's IndexedDB schedule!)
-  const [samplePreview, setSamplePreview] = useState<{
-    sessions: ClassSession[];
-    semesterKey: string;
-  } | null>(null);
   const [hasVisitedBefore] = useState<boolean>(() => readHasVisitedBefore());
   const [editingCourseLink, setEditingCourseLink] = useState<{
     courseCode: string;
@@ -314,13 +319,16 @@ export function App() {
   );
   const [splashAutoOpen, setSplashAutoOpen] = useState(false);
   const [splashPreviewTheme, setSplashPreviewTheme] = useState<SeasonalThemeSpec | null>(null);
+  const [setupReminderOpen, setSetupReminderOpen] = useState(false);
+  const [pushActiveOnDevice, setPushActiveOnDevice] = useState(false);
+  const [pushChecked, setPushChecked] = useState(false);
 
   const rawTasks = useLiveQuery(() => db.tasks.toArray(), []);
   const rawSessions = useLiveQuery(() => db.classSessions.toArray(), []);
   const dataReady = rawTasks !== undefined && rawSessions !== undefined;
   const tasks = rawTasks ?? EMPTY_TASKS;
   const sessions = rawSessions ?? EMPTY_SESSIONS;
-  const displayedSessions = samplePreview ? samplePreview.sessions : sessions;
+  const displayedSessions = sessions;
   const isLoggedInForUi = Boolean(user) || (!authReady && cachedAuthHint);
   const gradeRecords = useLiveQuery(() => db.gradeRecords.toArray(), [], []);
   const semesterSummaries = useLiveQuery(() => db.semesterSummaries.toArray(), [], []);
@@ -541,6 +549,41 @@ export function App() {
     setSettingsSectionTrigger((v) => v + 1);
     navigateTab('settings');
   }, [navigateTab]);
+
+  const handleOpenPushSettings = useCallback(() => {
+    setSettingsSection('notifications');
+    setSettingsSectionTrigger((v) => v + 1);
+    navigateTab('settings');
+  }, [navigateTab]);
+
+  const refreshPushActiveStatus = useCallback(async () => {
+    try {
+      const active = await hasLocalPushSubscription();
+      setPushActiveOnDevice(active);
+    } catch {
+      setPushActiveOnDevice(false);
+    } finally {
+      setPushChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPushActiveStatus();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshPushActiveStatus();
+      }
+    };
+    const onPushChanged = () => {
+      void refreshPushActiveStatus();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('ou-push-status-changed', onPushChanged);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('ou-push-status-changed', onPushChanged);
+    };
+  }, [refreshPushActiveStatus, user?.id, settings.pushEnabled]);
 
   const handleSyncNow = useCallback(async () => {
     // Check live Supabase session directly so calling onSyncNow() right after signIn/signUp never hits a stale `user === null` closure!
@@ -789,6 +832,37 @@ export function App() {
     setSplashAutoOpen(false);
   }, [splashPreviewTheme, seasonalTheme]);
 
+  // Auto-open Push & Account activation checklist on entry for guests or devices without Push
+  useEffect(() => {
+    const seasonalSplashOpen = Boolean(
+      splashPreviewTheme || (splashAutoOpen && seasonalTheme),
+    );
+    const eligible = shouldAutoShowSetupReminder({
+      authReady,
+      dataReady,
+      pushChecked,
+      isLoggedIn: Boolean(user),
+      pushActiveOnDevice,
+      mutedPermanently: isSetupReminderMuted(),
+      dismissedThisSession: isSetupReminderDismissedThisSession(),
+      seasonalSplashOpen,
+    });
+    if (!eligible) return;
+    const timer = window.setTimeout(() => {
+      setSetupReminderOpen(true);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    dataReady,
+    pushChecked,
+    user,
+    pushActiveOnDevice,
+    splashPreviewTheme,
+    splashAutoOpen,
+    seasonalTheme,
+  ]);
+
   // Check if Admin replied / updated status on any feedback submitted by this user -> show toast & Bell notice!
   useEffect(() => {
     if (!authReady || !isOnline) return;
@@ -845,7 +919,10 @@ export function App() {
         resolvedFeedbacks,
         lmsIcsUrl: settings.lmsIcsUrl,
         lmsUrlUpdatedAt,
-        semesterKey: samplePreview?.semesterKey || settings.semesterKey,
+        semesterKey: settings.semesterKey,
+        isLoggedIn: authReady ? Boolean(user) : true,
+        pushActiveOnDevice: pushChecked ? pushActiveOnDevice : true,
+        isIosBrowser: isIosNeedsInstallForPush(),
         now,
       }),
     [
@@ -857,8 +934,11 @@ export function App() {
       resolvedFeedbacks,
       settings.lmsIcsUrl,
       lmsUrlUpdatedAt,
-      samplePreview?.semesterKey,
       settings.semesterKey,
+      authReady,
+      user,
+      pushChecked,
+      pushActiveOnDevice,
       now,
     ],
   );
@@ -1238,9 +1318,6 @@ export function App() {
       return;
     }
 
-    // Exit sample preview when importing real schedule
-    setSamplePreview(null);
-
     const { inserted, updated, unchanged, archivedOld } =
       await importSemesterSessionsLocal(result.semesterKey, result.sessions, { mode });
 
@@ -1287,21 +1364,6 @@ export function App() {
     );
     navigateTab('schedule', 'official');
     if (navigator.onLine) void syncWithCloud();
-  };
-
-  const handlePreviewSampleSchedule = (
-    result: ParsedOuExcelResult,
-    _preset: CampusPresetId,
-  ) => {
-    setSamplePreview({
-      sessions: result.sessions,
-      semesterKey: result.semesterKey || '20261',
-    });
-    setSelectedScheduleSemester(result.semesterKey || '20261');
-    showToast(
-      'Đang mở chế độ xem thử TKB mẫu HK 20261, lịch cá nhân của bạn vẫn được giữ nguyên!',
-    );
-    navigateTab('schedule', 'official');
   };
 
   const handleConfirmTranscriptImport = async (
@@ -1571,26 +1633,6 @@ export function App() {
         onOpenGuide={() => setGuideOpen(true)}
         onOpenFeedback={handleOpenFeedback}
         onSyncNow={() => void handleSyncNow()}
-        topBanner={
-          samplePreview ? (
-            <div className="px-3.5 py-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                <strong>Chế độ xem thử TKB mẫu HK {samplePreview.semesterKey}:</strong> Dữ liệu lịch học cá nhân của bạn đang được bảo toàn nguyên vẹn.
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSamplePreview(null);
-                  setSelectedScheduleSemester(null);
-                  showToast('Đã thoát chế độ xem thử, khôi phục lịch học cá nhân.');
-                }}
-                className="px-3 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
-              >
-                Thoát xem thử
-              </button>
-            </div>
-          ) : undefined
-        }
       >
         {activeTab === 'dashboard' && (
           <DashboardPage
@@ -1601,12 +1643,14 @@ export function App() {
             sessionMarkers={sessionMarkers}
             seasonalTheme={seasonalTheme}
             isSeasonalPreview={isSeasonalPreview}
-            semesterKey={samplePreview?.semesterKey || settings.semesterKey || '20261'}
+            semesterKey={settings.semesterKey || '20261'}
             courseLinks={settings.courseLinks ?? {}}
             lastSyncedAt={settings.lastSyncedAt}
             isLoggedIn={isLoggedInForUi}
             authReady={authReady}
             dataReady={dataReady}
+            pushChecked={pushChecked}
+            pushActiveOnDevice={pushActiveOnDevice}
             hasGrades={gradeRecords.length > 0}
             activeCampus={activeCampus}
             homeAddress={homeAddress}
@@ -1624,6 +1668,7 @@ export function App() {
             onOpenTranscriptImport={() => setTranscriptModalOpen(true)}
             onOpenAuth={handleOpenAuth}
             onOpenGuide={() => setGuideOpen(true)}
+            onOpenSetupReminder={() => setSetupReminderOpen(true)}
             onGoSchedule={() => navigateTab('schedule', 'official')}
             onGoExams={() => navigateTab('schedule', 'exams')}
             onGoTasks={() => navigateTab('tasks')}
@@ -1653,7 +1698,7 @@ export function App() {
             campusPreset={settings.campusPreset}
             customHours={settings.customHours}
             customCampuses={settings.customCampuses ?? []}
-            semesterKey={samplePreview?.semesterKey || settings.semesterKey || '20261'}
+            semesterKey={settings.semesterKey || '20261'}
             selectedSemester={selectedScheduleSemester}
             onSelectSemester={setSelectedScheduleSemester}
             courseLinks={settings.courseLinks ?? {}}
@@ -1771,7 +1816,22 @@ export function App() {
         onMarkAllRead={handleMarkAllNotifsRead}
         onNavigateTab={navigateTab}
         onOpenImport={() => setImportModalOpen(true)}
+        onOpenSetupReminder={() => setSetupReminderOpen(true)}
         onClose={() => setNotifOpen(false)}
+      />
+
+      <SetupReminderModal
+        open={setupReminderOpen}
+        isLoggedIn={Boolean(user)}
+        pushActiveOnDevice={pushActiveOnDevice}
+        onOpenAuth={handleOpenAuth}
+        onOpenPushSettings={handleOpenPushSettings}
+        onPushActivated={() => {
+          setPushActiveOnDevice(true);
+          setPushChecked(true);
+          showToast('Đã bật thông báo Push thành công trên thiết bị này!');
+        }}
+        onClose={() => setSetupReminderOpen(false)}
       />
 
       <ExamImportModal
@@ -1814,7 +1874,6 @@ export function App() {
           customHours={settings.customHours}
           customCampuses={settings.customCampuses ?? []}
           onConfirmImport={handleConfirmExcelImport}
-          onPreviewSample={handlePreviewSampleSchedule}
           onClose={() => setImportModalOpen(false)}
         />
       )}

@@ -104,7 +104,7 @@ import {
 import { notifyNewAccountSignup } from '../lib/usageClient';
 
 export type SettingsAuthMode = 'login' | 'signup';
-export type SettingsFocusSection = 'cloud' | 'feedback' | 'stats';
+export type SettingsFocusSection = 'cloud' | 'notifications' | 'feedback' | 'stats';
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -258,6 +258,7 @@ export function SettingsPage({
   const [activeSection, setActiveSection] = useState<SettingsAccordionKey | null>(() => {
     if (initialSection === 'feedback') return 'feedback';
     if (initialSection === 'stats') return 'stats';
+    if (initialSection === 'notifications') return 'notifications';
     if (initialSection === 'cloud') return 'cloud';
     return null;
   });
@@ -299,6 +300,9 @@ export function SettingsPage({
     }
     if (initialSection === 'cloud') {
       setActiveSection('cloud');
+    }
+    if (initialSection === 'notifications') {
+      setActiveSection('notifications');
     }
     return undefined;
   }, [initialSection, sectionTrigger]);
@@ -759,7 +763,7 @@ export function SettingsPage({
             Cài đặt &amp; Đồng bộ
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Chạm từng mục bên dưới để tùy chỉnh.
+            Chạm từng mục để tùy chỉnh.
           </p>
         </div>
         <button

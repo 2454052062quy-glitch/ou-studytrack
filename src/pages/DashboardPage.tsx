@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BellRing,
   BookOpen,
   Building2,
   Calculator,
@@ -75,6 +76,8 @@ interface DashboardPageProps {
   isLoggedIn: boolean;
   authReady: boolean;
   dataReady: boolean;
+  pushChecked?: boolean;
+  pushActiveOnDevice?: boolean;
   hasGrades: boolean;
   activeCampus: CampusLocation;
   homeAddress: string;
@@ -88,6 +91,7 @@ interface DashboardPageProps {
   onOpenTranscriptImport: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
   onOpenGuide: () => void;
+  onOpenSetupReminder?: () => void;
   onGoSchedule: () => void;
   onGoExams: () => void;
   onGoTasks: () => void;
@@ -124,6 +128,8 @@ export function DashboardPage({
   isLoggedIn,
   authReady,
   dataReady,
+  pushChecked = true,
+  pushActiveOnDevice = true,
   hasGrades,
   activeCampus,
   homeAddress,
@@ -137,6 +143,7 @@ export function DashboardPage({
   onOpenTranscriptImport,
   onOpenAuth,
   onOpenGuide,
+  onOpenSetupReminder,
   onGoSchedule,
   onGoExams,
   onGoTasks,
@@ -598,6 +605,42 @@ export function DashboardPage({
         doneTodayCount={eveningReport.doneToday.length}
       />
 
+      {/* Compact Persistent Push & Account Activation Bar (shown when user hasn't finished Account + Push, even after dismissing Onboarding) */}
+      {dataReady &&
+        authReady &&
+        pushChecked &&
+        (!isLoggedIn || !pushActiveOnDevice) &&
+        !showOnboardingCard &&
+        onOpenSetupReminder && (
+          <section className="px-3.5 sm:px-4 py-3 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                <BellRing className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-bold text-white leading-snug">
+                  {!isLoggedIn
+                    ? 'Thêm ra màn hình chính & tạo tài khoản để bật Push'
+                    : 'Thiết bị này chưa bật thông báo Push'}
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug mt-0.5">
+                  {!isLoggedIn
+                    ? 'Đồng bộ giữa các máy và nhận nhắc giờ học, deadline LMS, lịch thi tự động trên màn hình khóa.'
+                    : 'Bật Push 1 chạm để nhận nhắc trước giờ học, hạn nộp LMS, lịch thi và báo cáo mỗi tối.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenSetupReminder}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
+              {!isLoggedIn ? 'Xem checklist 3 bước' : 'Bật Push ngay'}
+            </button>
+          </section>
+        )}
+
       {/* First-Time Student Onboarding & Sign-Up Navigator (auto-hides once set up or dismissed) */}
       {showOnboardingCard && (
         <section className="p-4 sm:p-5 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-3.5">
@@ -626,12 +669,12 @@ export function DashboardPage({
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-2.5">
-            {/* Step 1: Account / Cloud Sync */}
+            {/* Step 1: Account / Cloud Sync & Push */}
             <div className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 flex flex-col justify-between gap-2.5">
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-bold text-white">1. Tài khoản đồng bộ</span>
-                  {isLoggedIn && (
+                  <span className="text-xs font-bold text-white">1. Thêm App, Tài khoản &amp; Push</span>
+                  {isLoggedIn && pushActiveOnDevice && (
                     <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Đã xong
@@ -639,12 +682,14 @@ export function DashboardPage({
                   )}
                 </div>
                 <p className="text-[11px] text-slate-400 leading-snug">
-                  {isLoggedIn
-                    ? 'Tài khoản đã kết nối Cloud Sync và tách biệt dữ liệu riêng tư bằng RLS.'
-                    : 'Đồng bộ TKB, Lịch thi, GPA, ĐRL & nhận Thông báo Push trên mọi máy.'}
+                  {isLoggedIn && pushActiveOnDevice
+                    ? 'Tài khoản đã đồng bộ Cloud Sync và bật Push thành công trên máy này.'
+                    : isLoggedIn
+                      ? 'Bạn đã đăng nhập! Hãy thêm ra màn hình chính và bật Push để nhận nhắc tự động.'
+                      : 'Thêm OUMate ra màn hình chính, tạo tài khoản & bật Push để đồng bộ và nhận nhắc tự động.'}
                 </p>
               </div>
-              {!isLoggedIn && (
+              {!isLoggedIn ? (
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -663,7 +708,16 @@ export function DashboardPage({
                     Đăng nhập
                   </button>
                 </div>
-              )}
+              ) : !pushActiveOnDevice && onOpenSetupReminder ? (
+                <button
+                  type="button"
+                  onClick={onOpenSetupReminder}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap transition cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  Bật Push &amp; Thêm ra MH chính
+                </button>
+              ) : null}
             </div>
 
             {/* Step 2: Import TKB & Grades */}
@@ -973,9 +1027,10 @@ export function DashboardPage({
       {/* Urgent & Upcoming Deadlines */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0">
+          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
             <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="truncate">Deadline sắp tới &amp; Công việc</span>
+            <span className="sm:hidden truncate">Deadline &amp; Công việc</span>
+            <span className="hidden sm:inline truncate">Deadline sắp tới &amp; Công việc</span>
           </h3>
           <button
             type="button"

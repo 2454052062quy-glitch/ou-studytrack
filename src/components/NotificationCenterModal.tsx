@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   Calculator,
   CalendarDays,
   CheckCheck,
@@ -32,6 +33,7 @@ interface NotificationCenterModalProps {
   onMarkAllRead: () => void;
   onNavigateTab: (tab: NavTab, subTab?: string) => void;
   onOpenImport?: () => void;
+  onOpenSetupReminder?: () => void;
   onClose: () => void;
 }
 
@@ -46,6 +48,7 @@ export function NotificationCenterModal({
   onMarkAllRead,
   onNavigateTab,
   onOpenImport,
+  onOpenSetupReminder,
   onClose,
 }: NotificationCenterModalProps) {
   const [filter, setFilter] = useState<NotifFilter>('all');
@@ -75,6 +78,9 @@ export function NotificationCenterModal({
   });
 
   const renderCategoryIcon = (item: InAppNotificationItem) => {
+    if (item.id.startsWith('setup-')) {
+      return <BellRing className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />;
+    }
     if (item.id.startsWith('feedback-resolved-')) {
       return <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />;
     }
@@ -167,7 +173,7 @@ export function NotificationCenterModal({
         </div>
 
         {/* Filter Chips */}
-        <div className="px-4 py-2.5 border-b border-slate-800/80 flex items-center gap-1.5 bg-slate-950/40">
+        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-950/40">
           {(
             [
               ['all', `Tất cả (${items.length})`],
@@ -185,7 +191,7 @@ export function NotificationCenterModal({
               key={val}
               type="button"
               onClick={() => setFilter(val)}
-              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
                 filter === val
                   ? 'bg-sky-600 text-white'
                   : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
@@ -295,13 +301,20 @@ export function NotificationCenterModal({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onMarkRead(item.id);
+                                if (item.id.startsWith('setup-') && onOpenSetupReminder) {
+                                  onClose();
+                                  onOpenSetupReminder();
+                                  return;
+                                }
                                 onNavigateTab(item.actionTab!, item.actionSubTab);
                                 onClose();
                               }}
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
                                 isPostExam
                                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                  : 'bg-slate-800 hover:bg-slate-700 text-sky-300'
+                                  : item.id.startsWith('setup-')
+                                    ? 'bg-sky-600 hover:bg-sky-500 text-white'
+                                    : 'bg-slate-800 hover:bg-slate-700 text-sky-300'
                               }`}
                             >
                               {item.actionSubTab === 'simulator' && (

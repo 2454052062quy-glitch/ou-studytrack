@@ -49,8 +49,6 @@ import {
   mergeCatalogGroups,
   OU_CAMPUS_LABELS,
   parseOuCatalogExcelFile,
-  parseOuCatalogRows,
-  SAMPLE_OU_CATALOG_ROWS,
   toggleManualGroupSelection,
   validatePlanReadiness,
   type CatalogMergeAnalysis,
@@ -1537,18 +1535,6 @@ export function CoursePlannerPanel({
     setPendingMerge(null);
   };
 
-  const handleLoadSampleCatalog = () => {
-    const parsed = parseOuCatalogRows(SAMPLE_OU_CATALOG_ROWS, 'Dữ liệu mẫu OU');
-    const merged = mergeCatalogGroups(catalog, parsed.groups, 'append_non_conflicting');
-    finalizeCatalogImport(
-      merged,
-      ['Dữ liệu mẫu OU (HK2)'],
-      parsed.groups.length,
-      parsed.skippedRows,
-      [],
-    );
-  };
-
   // DK09: Safe clear catalog preserving saved plans by default + Undo!
   const handleConfirmClearCatalog = () => {
     const snapshot: UndoClearSnapshot = {
@@ -2109,17 +2095,6 @@ export function CoursePlannerPanel({
                 ? 'Nạp thêm file .xlsx'
                 : 'Chọn file .xlsx (nhiều file)'}
           </button>
-
-          {catalog.length === 0 && (
-            <button
-              type="button"
-              onClick={handleLoadSampleCatalog}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 whitespace-nowrap cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              Dùng dữ liệu mẫu thử nghiệm
-            </button>
-          )}
 
           {catalog.length > 0 && (
             <button

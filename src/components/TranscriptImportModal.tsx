@@ -304,7 +304,7 @@ export function TranscriptImportModal({
               {fileName ?? 'Nhấn để chọn file Bảng điểm (.xlsx) từ tienichsv.ou.edu.vn'}
             </div>
             <p className="text-xs text-slate-500 text-center">
-              Xử lý 100% riêng tư ngay tại trình duyệt (hoạt động cả khi Offline)
+              Xử lý 100% cục bộ trên máy, chạy cả khi Offline
             </p>
             <input
               type="file"
@@ -787,11 +787,11 @@ export function TranscriptImportModal({
         </div>
 
         {/* Sticky footer so action buttons always stay visible on narrow screens */}
-        <div className="shrink-0 flex justify-end gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
+        <div className="shrink-0 flex justify-end gap-2 sm:gap-2.5 px-4 sm:px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
             Hủy
           </button>
@@ -799,9 +799,9 @@ export function TranscriptImportModal({
             type="button"
             disabled={!canConfirm}
             onClick={handleConfirm}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
           >
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             {saving ? 'Đang lưu...' : 'Cập nhật bổ sung'}
           </button>
         </div>

@@ -131,6 +131,26 @@ describe('eveningReport (Daily Evening Briefing Builder)', () => {
     expect(report.pushTitle).toContain('Trống lịch học');
     expect(report.pushBody).not.toContain('Hôm nay đã xong');
     expect(report.pushBody).toContain('Không có tiết học');
+
+    // Never include tomorrow weather line when tomorrow has no in-person classes or exams
+    const reportWithWeather = buildEveningReport(
+      [],
+      [otherDaySession],
+      baseNow,
+      'CS Nhà Bè (22–31°C): Sáng sớm hơi mát, nên mang thêm áo khoác nhẹ.',
+    );
+    expect(reportWithWeather.tomorrowWeatherLine).toBeUndefined();
+    expect(reportWithWeather.pushBody).not.toContain('Thời tiết ngày mai');
+
+    // Include tomorrow weather line when tomorrow DOES have an in-person class
+    const reportWithClass = buildEveningReport(
+      [],
+      sampleSessions,
+      baseNow,
+      'CS Nhà Bè (22–31°C): Sáng sớm hơi mát, nên mang thêm áo khoác nhẹ.',
+    );
+    expect(reportWithClass.tomorrowWeatherLine).toContain('áo khoác nhẹ');
+    expect(reportWithClass.pushBody).toContain('Thời tiết ngày mai');
   });
 
   it('never claims "Trống lịch học" or "Không có tiết học" for brand-new users who have not imported a timetable', () => {

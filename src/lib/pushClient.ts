@@ -230,6 +230,11 @@ export async function subscribeWebPush(): Promise<{ ok: boolean; message: string
     }
 
     await updateSettings({ pushEnabled: true });
+    try {
+      window.dispatchEvent(new Event('ou-push-status-changed'));
+    } catch {
+      // Ignore non-browser environments
+    }
 
     return {
       ok: true,

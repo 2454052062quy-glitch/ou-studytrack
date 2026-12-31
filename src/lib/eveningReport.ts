@@ -266,8 +266,15 @@ export function buildEveningReport(
     );
   }
 
-  if (tomorrowWeatherLine) {
-    bodyLines.push(`🌦️ Thời tiết ngày mai: ${tomorrowWeatherLine}`);
+  // Only include tomorrow's weather & clothing advice when tomorrow actually has an in-person class or final exam
+  const hasTomorrowCampusTrip =
+    tomorrowClasses.some((s) => !s.isOnline) || tomorrowFinalExams.length > 0;
+  const effectiveTomorrowWeather = hasTomorrowCampusTrip
+    ? tomorrowWeatherLine
+    : undefined;
+
+  if (effectiveTomorrowWeather) {
+    bodyLines.push(`🌦️ Thời tiết ngày mai: ${effectiveTomorrowWeather}`);
   }
 
   if (tomorrowFinalExams.length > 0) {
@@ -300,7 +307,7 @@ export function buildEveningReport(
     doneToday,
     tomorrowClasses,
     tomorrowDeadlines,
-    tomorrowWeatherLine,
+    tomorrowWeatherLine: effectiveTomorrowWeather,
     pushTitle,
     pushBody: bodyLines.join('\n'),
     emailHtml: buildEveningReportEmailHtml({
@@ -309,7 +316,7 @@ export function buildEveningReport(
       doneToday,
       tomorrowClasses,
       tomorrowDeadlines,
-      tomorrowWeatherLine,
+      tomorrowWeatherLine: effectiveTomorrowWeather,
       appUrl: appOrigin,
       hasImportedSchedule,
     }),

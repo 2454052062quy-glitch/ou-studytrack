@@ -603,12 +603,12 @@ export function SchedulePage({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-2xl font-bold text-white tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
             {sectionTab === 'official'
               ? 'Thời khóa biểu & Chuyên cần'
               : sectionTab === 'exams'
                 ? 'Lịch thi & Đếm ngược (OU)'
-                : 'Xếp lịch Đăng ký môn học (ĐKMH)'}
+                : 'Xếp lịch Đăng ký môn học'}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {sectionTab === 'planner'
@@ -794,10 +794,10 @@ export function SchedulePage({
               <button
                 type="button"
                 onClick={onOpenExamImport}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold ou-exam-btn cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold ou-exam-btn whitespace-nowrap cursor-pointer"
               >
-                <FileSpreadsheet className="w-4 h-4" />
-                Import file Excel Lịch thi (.xlsx)
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                Import file Lịch thi (.xlsx)
               </button>
             </div>
           ) : (() => {
@@ -2133,7 +2133,7 @@ export function SchedulePage({
         scopeTitle={
           paletteModalScope === 'planner'
             ? 'Tùy chỉnh bảng màu Xếp ĐKMH'
-            : 'Tùy chỉnh bảng màu Thời khóa biểu'
+            : 'Tùy chỉnh bảng màu TKB'
         }
         scopeSubtitle={
           paletteModalScope === 'planner'

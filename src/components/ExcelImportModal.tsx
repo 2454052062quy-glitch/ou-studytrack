@@ -3,10 +3,8 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
-  Eye,
   FileSpreadsheet,
   ShieldCheck,
-  Sparkles,
   Upload,
   Wifi,
   X,
@@ -23,7 +21,6 @@ import {
   parseOuScheduleRows,
   planScheduleMerge,
 } from '../lib/ouExcelParser';
-import { SAMPLE_OU_TKB_ROWS } from '../lib/sampleOuData';
 import { formatDateShortVN, formatTimeHHMM } from '../lib/dateUtils';
 
 interface ExcelImportModalProps {
@@ -36,7 +33,6 @@ interface ExcelImportModalProps {
     preset: CampusPresetId,
     mode: 'merge' | 'replace_semester',
   ) => Promise<void>;
-  onPreviewSample: (result: ParsedOuExcelResult, preset: CampusPresetId) => void;
   onClose: () => void;
 }
 
@@ -55,13 +51,11 @@ export function ExcelImportModal({
   customHours,
   customCampuses = [],
   onConfirmImport,
-  onPreviewSample,
   onClose,
 }: ExcelImportModalProps) {
   const [preset, setPreset] = useState<CampusPresetId>(defaultPreset);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<unknown[][] | null>(null);
-  const [isSampleMode, setIsSampleMode] = useState(false);
   const [groupOverrides, setGroupOverrides] = useState<Record<string, string>>({});
   const [importMode, setImportMode] = useState<'merge' | 'replace_semester'>('merge');
   const [confirmReplaceChecked, setConfirmReplaceChecked] = useState(false);
@@ -86,9 +80,9 @@ export function ExcelImportModal({
   }, [rawRows, preset, customHours, customCampuses, groupOverrides]);
 
   const schedulePlan = useMemo(() => {
-    if (!preview || preview.sessions.length === 0 || isSampleMode) return null;
+    if (!preview || preview.sessions.length === 0) return null;
     return planScheduleMerge(existingSessions, preview.sessions, importMode);
-  }, [existingSessions, preview, importMode, isSampleMode]);
+  }, [existingSessions, preview, importMode]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
@@ -97,7 +91,6 @@ export function ExcelImportModal({
 
     const reqId = ++parseReqRef.current;
     setFileName(file.name);
-    setIsSampleMode(false);
     setGroupOverrides({});
     setImportMode('merge');
     setConfirmReplaceChecked(false);
@@ -129,23 +122,11 @@ export function ExcelImportModal({
     }
   };
 
-  const handleLoadSample = () => {
-    parseReqRef.current += 1;
-    setFileName(null);
-    setIsSampleMode(true);
-    setGroupOverrides({});
-    setImportMode('merge');
-    setConfirmReplaceChecked(false);
-    setError(null);
-    setRawRows(SAMPLE_OU_TKB_ROWS);
-  };
-
   const hasValidSessions = Boolean(preview && preview.sessions.length > 0);
   const canReplaceSemester = Boolean(
-    preview && hasValidSessions && !preview.hasRowErrors && !isSampleMode,
+    preview && hasValidSessions && !preview.hasRowErrors,
   );
   const needsReplaceConfirm =
-    !isSampleMode &&
     importMode === 'replace_semester' &&
     Boolean(schedulePlan && schedulePlan.removedSessions.length > 0);
 
@@ -156,13 +137,6 @@ export function ExcelImportModal({
 
   const handleConfirm = async () => {
     if (!canConfirm || !preview || preview.sessions.length === 0 || importingRef.current) {
-      return;
-    }
-
-    // T05: Sample mode opens a safe non-destructive in-memory preview without overwriting user's real schedule!
-    if (isSampleMode) {
-      onPreviewSample(preview, preset);
-      onClose();
       return;
     }
 
@@ -200,11 +174,11 @@ export function ExcelImportModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 sm:space-y-5">
           {/* Step 1: Campus Time Preset */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-              1. Chọn cơ sở áp dụng khung giờ tiết học
+              1. Chọn khung giờ cơ sở OU
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {(['nha_be', 'ly_thuong_kiet'] as const).map((id) => {
@@ -278,31 +252,19 @@ export function ExcelImportModal({
 
           {/* Step 2: Upload .xlsx */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                2. Chọn file TKB xuất từ cổng OU (.xlsx)
-              </label>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Xem thử TKB mẫu HK 20261
-              </button>
-            </div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              2. Chọn file TKB Excel OU (.xlsx)
+            </label>
 
-            <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-500/60 bg-slate-950/60 cursor-pointer transition">
+            <label className="flex flex-col items-center justify-center gap-2 p-4 sm:p-5 rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-500/60 bg-slate-950/60 cursor-pointer transition">
               <Upload className="w-6 h-6 text-sky-400" />
-              <div className="text-sm font-medium text-slate-200 text-center">
+              <div className="text-sm font-medium text-slate-200 text-center leading-snug">
                 {fileName
                   ? fileName
-                  : isSampleMode
-                    ? 'Đang xem thử dữ liệu mẫu HK 20261 (không ghi đè lịch thật)'
-                    : 'Nhấn để chọn file TKB (.xlsx) xuất từ tienichsv.ou.edu.vn'}
+                  : 'Nhấn để chọn file Excel TKB (.xlsx) từ tienichsv.ou.edu.vn'}
               </div>
               <p className="text-xs text-slate-500 text-center">
-                Xử lý 100% cục bộ trên máy (hoạt động cả khi Offline)
+                Xử lý 100% cục bộ, chạy cả khi Offline
               </p>
               <input
                 type="file"
@@ -314,7 +276,7 @@ export function ExcelImportModal({
 
             <details className="mt-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-hidden">
               <summary className="px-3.5 py-2.5 font-semibold text-sky-400 hover:bg-slate-900/70 cursor-pointer select-none">
-                Chưa biết cách xuất file Excel? Xem ảnh hướng dẫn từng bước
+                Xem ảnh hướng dẫn xuất file Excel TKB
               </summary>
               <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/80">
                 <p className="text-slate-400 leading-relaxed">
@@ -345,17 +307,6 @@ export function ExcelImportModal({
             <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs sm:text-sm text-rose-200 flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
               <span>{error}</span>
-            </div>
-          )}
-
-          {/* T05: Non-destructive sample preview notice */}
-          {isSampleMode && hasValidSessions && (
-            <div className="p-3.5 rounded-xl bg-sky-500/12 border border-sky-500/35 text-xs text-sky-200 flex items-start gap-2">
-              <Eye className="w-4 h-4 shrink-0 mt-0.5 text-sky-400" />
-              <div>
-                <strong>Chế độ xem thử an toàn:</strong> Dữ liệu mẫu HK 20261 chỉ hiển thị tạm thời để bạn trải nghiệm giao diện &amp; báo cáo. Lịch cá nhân đã lưu của bạn sẽ{' '}
-                <strong>không bị xóa hay ẩn mất</strong> và có thể thoát xem thử bất kỳ lúc nào.
-              </div>
             </div>
           )}
 
@@ -390,7 +341,7 @@ export function ExcelImportModal({
               </div>
 
               {/* T02 & T03: Editable Semester Group Assignment */}
-              {!isSampleMode && semesterGroups.length > 0 && (
+              {semesterGroups.length > 0 && (
                 <div
                   className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
                     hasMultiSemesters || hasJanAmbiguity
@@ -462,7 +413,7 @@ export function ExcelImportModal({
               )}
 
               {/* T01: Merge Summary & Safe Default Mode */}
-              {schedulePlan && !isSampleMode && (
+              {schedulePlan && (
                 <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 space-y-2">
                   <div className="font-semibold text-emerald-300 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -649,11 +600,11 @@ export function ExcelImportModal({
         </div>
 
         {/* Sticky Footer actions */}
-        <div className="shrink-0 flex justify-end gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
+        <div className="shrink-0 flex justify-end gap-2 sm:gap-2.5 px-4 sm:px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
             Hủy
           </button>
@@ -661,23 +612,14 @@ export function ExcelImportModal({
             type="button"
             disabled={!canConfirm}
             onClick={handleConfirm}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
           >
-            {isSampleMode ? (
-              <>
-                <Eye className="w-4 h-4" />
-                Mở chế độ xem thử ({preview?.sessions.length ?? 0} buổi)
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                {importing
-                  ? 'Đang nhập...'
-                  : importMode === 'replace_semester'
-                    ? `Thay lịch kỳ (${preview?.sessions.length ?? 0} buổi)`
-                    : `Cập nhật bổ sung (${preview?.sessions.length ?? 0} buổi)`}
-              </>
-            )}
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {importing
+              ? 'Đang nhập...'
+              : importMode === 'replace_semester'
+                ? `Thay lịch kỳ (${preview?.sessions.length ?? 0} buổi)`
+                : `Cập nhật bổ sung (${preview?.sessions.length ?? 0} buổi)`}
           </button>
         </div>
       </div>

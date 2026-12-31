@@ -2208,21 +2208,31 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
     );
   }
 
-  // 4. Lấy dự báo thời tiết ngày mai theo đúng cơ sở OU (có cache theo tọa độ giữa các user)
+  // 4. Chỉ gửi dự báo thời tiết ngày mai (mưa / áo khoác) khi ngày mai có buổi học tại phòng hoặc lịch thi
+  var hasTomorrowInPerson = false;
+  for (var tcIdx = 0; tcIdx < tomorrowClasses.length; tcIdx++) {
+    if (!tomorrowClasses[tcIdx].is_online) {
+      hasTomorrowInPerson = true;
+      break;
+    }
+  }
+  var hasTomorrowCampusTrip = hasTomorrowInPerson || tomorrowFinalExams.length > 0;
   var tomorrowWeatherLine = '';
-  try {
-    var tomGeo = resolveCampusGeoForSessions_(tomorrowClasses, defaultCampusPreset);
-    var cacheKey = tomGeo.lat + ',' + tomGeo.lon;
-    var tomMeteo = weatherCache[cacheKey];
-    if (!tomMeteo) {
-      tomMeteo = fetchCampusWeatherOpenMeteo_(tomGeo.lat, tomGeo.lon);
-      if (tomMeteo) weatherCache[cacheKey] = tomMeteo;
+  if (hasTomorrowCampusTrip) {
+    try {
+      var tomGeo = resolveCampusGeoForSessions_(tomorrowClasses, defaultCampusPreset);
+      var cacheKey = tomGeo.lat + ',' + tomGeo.lon;
+      var tomMeteo = weatherCache[cacheKey];
+      if (!tomMeteo) {
+        tomMeteo = fetchCampusWeatherOpenMeteo_(tomGeo.lat, tomGeo.lon);
+        if (tomMeteo) weatherCache[cacheKey] = tomMeteo;
+      }
+      if (tomMeteo) {
+        tomorrowWeatherLine = buildTomorrowWeatherSummaryGas_(tomMeteo, tomGeo.shortName, tomorrowYmd);
+      }
+    } catch (wErr) {
+      Logger.log('Evening weather fetch skipped: ' + wErr.message);
     }
-    if (tomMeteo) {
-      tomorrowWeatherLine = buildTomorrowWeatherSummaryGas_(tomMeteo, tomGeo.shortName, tomorrowYmd);
-    }
-  } catch (wErr) {
-    Logger.log('Evening weather fetch skipped: ' + wErr.message);
   }
 
   if (tomorrowWeatherLine) {

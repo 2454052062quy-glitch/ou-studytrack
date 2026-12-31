@@ -304,7 +304,7 @@ export function TaskModal({
           {category === 'study' && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Đánh dấu màu ưu tiên (tự đổi màu thẻ &amp; nâng ưu tiên Cao)
+                Nhãn sự kiện nổi bật (tự nâng ưu tiên Cao)
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {STUDY_EVENT_CHIPS.map((ch) => {
@@ -329,24 +329,24 @@ export function TaskModal({
           )}
 
           {category === 'study' ? (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-2 gap-3 items-end">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Phân loại nguồn
                 </label>
                 <select
                   value={source}
                   onChange={(e) => setSource(e.target.value as TaskSource)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 >
-                  <option value="manual">Tự tạo (Học tập)</option>
-                  <option value="drl">Điểm rèn luyện (ĐRL)</option>
+                  <option value="manual">Tự tạo</option>
+                  <option value="drl">Điểm rèn luyện</option>
                   <option value="lms">LMS OU</option>
                   <option value="mail">Mail trường</option>
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Mã môn (tùy chọn)
                 </label>
@@ -356,7 +356,7 @@ export function TaskModal({
                   value={courseCode}
                   onChange={(e) => setCourseCode(e.target.value)}
                   placeholder="VD: ITEC2303"
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
+                  className="block w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-sm text-white leading-5 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
                 />
                 <datalist id="course-codes-list">
                   {courseOptions.map((c) => (

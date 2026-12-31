@@ -264,7 +264,7 @@ export function ExamImportModal({
                   {fileName ?? 'Nhấn để chọn file Excel Lịch thi (.xlsx)'}
                 </div>
                 <p className="text-xs text-slate-500 text-center">
-                  Xử lý 100% cục bộ trên máy, hoạt động cả khi Offline
+                  Xử lý 100% cục bộ, chạy cả khi Offline
                 </p>
                 <input
                   type="file"
