@@ -581,8 +581,69 @@ function PlannerTimetableGrid({
       ? availableWeeks.find((w) => w.monday === selectedWeekMonday)
       : null;
 
+  // QA06: Offer quick by-day view on mobile alongside full-week grid on demand
+  const [gridDisplayMode, setGridDisplayMode] = useState<'day' | 'grid'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'day' : 'grid',
+  );
+
+  const blocksByDay = useMemo(() => {
+    const grouped: { day: number; items: GridBlock[] }[] = [];
+    for (let day = 2; day <= 8; day++) {
+      const items = blocks
+        .filter((b) => b.dayOfWeek === day)
+        .sort(
+          (a, b) =>
+            a.startPeriod - b.startPeriod ||
+            a.firstDateSort.localeCompare(b.firstDateSort),
+        );
+      if (items.length > 0) grouped.push({ day, items });
+    }
+    return grouped;
+  }, [blocks]);
+
   return (
     <div className="space-y-2">
+      {/* QA06: Quick By-Day vs Full-Week Grid toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label="Kiểu xem lịch phương án"
+          className="grid grid-cols-2 sm:inline-flex gap-1 p-1 rounded-xl bg-slate-950/90 border border-slate-800 w-full sm:w-auto"
+        >
+          <button
+            type="button"
+            aria-pressed={gridDisplayMode === 'day'}
+            onClick={() => setGridDisplayMode('day')}
+            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              gridDisplayMode === 'day'
+                ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
+                : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
+            }`}
+          >
+            <LayoutList className="w-3.5 h-3.5 shrink-0" />
+            <span>Theo ngày</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={gridDisplayMode === 'grid'}
+            onClick={() => setGridDisplayMode('grid')}
+            className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+              gridDisplayMode === 'grid'
+                ? 'bg-sky-700 text-white border-sky-500 shadow-sm'
+                : 'bg-transparent text-slate-300 border-transparent hover:bg-slate-800/70 hover:text-white'
+            }`}
+          >
+            <Table2 className="w-3.5 h-3.5 shrink-0" />
+            <span>Lưới cả tuần</span>
+          </button>
+        </div>
+        {gridDisplayMode === 'grid' && (
+          <span className="sm:hidden text-[11px] text-slate-400">
+            Vuốt ngang bảng để xem Thứ 2 – Chủ Nhật
+          </span>
+        )}
+      </div>
+
       {/* Clear View-Mode Banner so students immediately understand Tổng hợp cả kỳ vs Từng tuần */}
       {canStepWeek && (
         <div className="px-3 py-2 rounded-xl bg-slate-950/75 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
@@ -665,6 +726,106 @@ function PlannerTimetableGrid({
         )}
       </div>
 
+      {gridDisplayMode === 'day' ? (
+        <div className="space-y-2.5">
+          {blocksByDay.length === 0 ? (
+            <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/40 text-center text-xs text-slate-400">
+              Không có buổi học nào trong khoảng tuần đang chọn.
+            </div>
+          ) : (
+            blocksByDay.map(({ day, items }) => {
+              const dateCol =
+                selectedWeekMonday !== 'all'
+                  ? ` (${formatYmdShort(addDaysYmd(selectedWeekMonday, day - 2))})`
+                  : '';
+              return (
+                <div
+                  key={`day-list-${day}`}
+                  className="rounded-xl border border-slate-800 bg-slate-950/45 overflow-hidden"
+                >
+                  <div className="px-3 py-2 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between text-xs font-bold text-white">
+                    <span>
+                      {DAY_LABELS[day]}
+                      {dateCol}
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-400">
+                      {items.length} khung buổi
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-800/70">
+                    {items.map((b) => {
+                      const periodLabel = `T${b.startPeriod}–${b.startPeriod + b.periodCount - 1}`;
+                      const timeRange = resolvePeriodTimeRange(
+                        b.startPeriod,
+                        b.periodCount,
+                        campusPreset,
+                        customHours,
+                        customCampuses,
+                      );
+                      return (
+                        <div
+                          key={`day-item-${b.key}`}
+                          className="p-3 flex items-start justify-between gap-2.5 text-xs"
+                        >
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {b.role === 'lt' && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/35">
+                                  LT
+                                </span>
+                              )}
+                              {b.role === 'th' && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                                  TH
+                                </span>
+                              )}
+                              {b.isOnline && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-500/15 text-teal-300 border border-teal-500/35">
+                                  Online
+                                </span>
+                              )}
+                              <span className="font-mono font-bold text-sky-300">
+                                {b.courseCode}
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-300">
+                                {b.groupCode}
+                              </span>
+                            </div>
+                            <div className="font-semibold text-white leading-snug break-words">
+                              {b.courseName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] text-slate-300">
+                              <span className="font-semibold text-emerald-300">
+                                {periodLabel} ({timeRange.start}–{timeRange.end})
+                              </span>
+                              <span>• {b.rooms.join(', ') || 'Chưa có phòng'}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {selectedWeekMonday === 'all' && b.sessionCount > 1
+                                ? `${b.sessionCount} buổi • ${b.dateRangeShort}`
+                                : b.dateRangeShort}
+                              {b.lecturer ? ` • ${b.lecturer}` : ''}
+                            </div>
+                          </div>
+                          {onSwapCourse && (
+                            <button
+                              type="button"
+                              onClick={() => onSwapCourse(b.courseCode)}
+                              className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Đổi nhóm
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
       <div className="rounded-2xl border border-slate-800 bg-slate-900/80 overflow-x-auto ou-table-scroll">
         <table className="w-full min-w-[920px] border-collapse table-fixed text-xs font-sans tabular-nums">
           <thead>
@@ -981,6 +1142,7 @@ function PlannerTimetableGrid({
           )}
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -1019,6 +1181,17 @@ export function CoursePlannerPanel({
     text: string;
     details?: string[];
   } | null>(null);
+  // QA06: Auto-collapse 3-step onboarding guide once catalog is loaded
+  const [showCatalogGuide, setShowCatalogGuide] = useState<boolean>(
+    () => initial.catalog.length === 0,
+  );
+  const prevCatalogLenRef = useRef(initial.catalog.length);
+  useEffect(() => {
+    if (prevCatalogLenRef.current === 0 && catalog.length > 0) {
+      setShowCatalogGuide(false);
+    }
+    prevCatalogLenRef.current = catalog.length;
+  }, [catalog.length]);
 
   // DK08: Safe Merge Diff Dialog
   const [pendingMerge, setPendingMerge] = useState<PendingMergePayload | null>(null);
@@ -2108,39 +2281,27 @@ export function CoursePlannerPanel({
 
   return (
     <div className="space-y-5">
-      {/* 1. Multi-Excel Catalog Loader Card (Full-width guidance on top, clean action bar underneath) */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3.5">
-        <div className="space-y-1.5">
+      {/* 1. Multi-Excel Catalog Loader Card (Auto-collapses 3-step guide once catalog is loaded per QA06) */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>Kho môn mở học kỳ (Nạp 1 hoặc nhiều file .xlsx OU)</span>
           </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Xuất danh sách môn mở từ{' '}
-            <a
-              href={TIENICH_TKB_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-sky-400 hover:underline font-mono font-semibold"
+          {catalog.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={showCatalogGuide}
+              onClick={() => setShowCatalogGuide((v) => !v)}
+              className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11.5px] font-semibold text-sky-300 whitespace-nowrap cursor-pointer"
             >
-              tienichsv.ou.edu.vn
-            </a>{' '}
-            → <strong>Thời khóa biểu dạng học kỳ</strong> → chọn{' '}
-            <strong>TKB khoa quản lý sinh viên</strong> (có thể nạp thêm{' '}
-            <strong>TKB môn học</strong> cho môn đại cương, học vượt hoặc cải thiện), sau đó để OUMate xếp lịch không trùng và lưu thành các phương án đối chiếu trực tiếp trên{' '}
-            <a
-              href={DKMH_PORTAL_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="text-sky-400 hover:underline font-mono font-semibold"
-            >
-              dkmh.ou.edu.vn
-            </a>
-            .
-          </p>
+              <Info className="w-3.5 h-3.5 shrink-0" />
+              <span>{showCatalogGuide ? 'Thu gọn hướng dẫn' : 'Hướng dẫn 3 bước'}</span>
+            </button>
+          )}
         </div>
 
-        {/* Full-width Action Bar positioned cleanly below the instructions */}
+        {/* Full-width Action Bar */}
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
@@ -2154,7 +2315,7 @@ export function CoursePlannerPanel({
             type="button"
             disabled={importBusy}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white whitespace-nowrap cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 shrink-0" />
             {importBusy
@@ -2171,7 +2332,7 @@ export function CoursePlannerPanel({
                 setClearPlansToo(false);
                 setShowClearConfirm(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-rose-500/10 text-slate-300 hover:text-rose-300 border border-slate-800 whitespace-nowrap cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-rose-500/10 text-slate-300 hover:text-rose-300 border border-slate-800 whitespace-nowrap cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               Xóa kho
@@ -2179,46 +2340,74 @@ export function CoursePlannerPanel({
           )}
         </div>
 
-        {/* Plain 3-step workflow strip so first-time students immediately understand Auto Solver vs Saved Plans */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-0.5">
-          <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
-            <span className="font-bold text-emerald-400">Bước 1: Nạp môn mở</span>
-            <p className="text-slate-400 mt-0.5">
-              Tải 1 hoặc nhiều file <code>.xlsx</code> các lớp mở trong kỳ tới lên kho.
+        {showCatalogGuide && (
+          <div className="space-y-3 pt-1">
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Xuất danh sách môn mở từ{' '}
+              <a
+                href={TIENICH_TKB_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-400 hover:underline font-mono font-semibold"
+              >
+                tienichsv.ou.edu.vn
+              </a>{' '}
+              → <strong>Thời khóa biểu dạng học kỳ</strong> → chọn{' '}
+              <strong>TKB khoa quản lý sinh viên</strong> (có thể nạp thêm{' '}
+              <strong>TKB môn học</strong> cho môn đại cương, học vượt hoặc cải thiện), sau đó để OUMate xếp lịch không trùng và lưu thành các phương án đối chiếu trực tiếp trên{' '}
+              <a
+                href={DKMH_PORTAL_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-400 hover:underline font-mono font-semibold"
+              >
+                dkmh.ou.edu.vn
+              </a>
+              .
             </p>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
-            <span className="font-bold text-sky-400">Bước 2: Ghép lịch thử</span>
-            <p className="text-slate-400 mt-0.5">
-              Chọn môn ở <strong>Xếp Tự Động</strong> (máy tự ghép đủ LT+TH, né giờ bận) hoặc tự chọn bên <strong>Xếp Thủ Công</strong>.
-            </p>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
-            <span className="font-bold text-violet-300">Bước 3: Lưu phương án</span>
-            <p className="text-slate-400 mt-0.5">
-              Lưu 1–3 lịch ưng ý thành <strong>PA 1, PA 2</strong> dự phòng hết slot, mở ra đối chiếu &amp; copy mã lên <code>dkmh.ou.edu.vn</code>.
-            </p>
-          </div>
-        </div>
 
-        {/* Collapsible visual guide screenshot for exporting Excel from tienichsv */}
-        <details className="rounded-xl border border-slate-800 bg-slate-950/50 text-xs">
-          <summary className="px-3 py-2 cursor-pointer select-none font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 shrink-0" />
-            Xem ảnh minh họa cách xuất file Excel môn mở từ tienichsv.ou.edu.vn
-          </summary>
-          <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-slate-800/80">
-            <p className="text-[11.5px] text-slate-400 leading-relaxed">
-              Vào <strong>Thời khóa biểu dạng học kỳ</strong> (1) → chọn học kỳ tới → đổi mục (2) sang <strong>Thời khóa biểu khoa quản lý sinh viên</strong> (hoặc <strong>Thời khóa biểu môn học</strong>) → bấm <strong>Xuất Excel</strong> (3).
-            </p>
-            <img
-              src="/guides/guide-tkb-export.jpg"
-              alt="Minh họa xuất file Excel môn mở từ tienichsv.ou.edu.vn"
-              loading="lazy"
-              className="w-full rounded-lg border border-slate-800 block"
-            />
+            {/* Plain 3-step workflow strip so first-time students immediately understand Auto Solver vs Saved Plans */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-0.5">
+              <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
+                <span className="font-bold text-emerald-400">Bước 1: Nạp môn mở</span>
+                <p className="text-slate-400 mt-0.5">
+                  Tải 1 hoặc nhiều file <code>.xlsx</code> các lớp mở trong kỳ tới lên kho.
+                </p>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
+                <span className="font-bold text-sky-400">Bước 2: Ghép lịch thử</span>
+                <p className="text-slate-400 mt-0.5">
+                  Chọn môn ở <strong>Xếp Tự Động</strong> (máy tự ghép đủ LT+TH, né giờ bận) hoặc tự chọn bên <strong>Xếp Thủ Công</strong>.
+                </p>
+              </div>
+              <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800/90 text-[11.5px] leading-snug">
+                <span className="font-bold text-violet-300">Bước 3: Lưu phương án</span>
+                <p className="text-slate-400 mt-0.5">
+                  Lưu 1–3 lịch ưng ý thành <strong>PA 1, PA 2</strong> dự phòng hết slot, mở ra đối chiếu &amp; copy mã lên <code>dkmh.ou.edu.vn</code>.
+                </p>
+              </div>
+            </div>
+
+            {/* Collapsible visual guide screenshot for exporting Excel from tienichsv */}
+            <details className="rounded-xl border border-slate-800 bg-slate-950/50 text-xs">
+              <summary className="px-3 py-2 cursor-pointer select-none font-semibold text-sky-400 hover:text-sky-300 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0" />
+                Xem ảnh minh họa cách xuất file Excel môn mở từ tienichsv.ou.edu.vn
+              </summary>
+              <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-slate-800/80">
+                <p className="text-[11.5px] text-slate-400 leading-relaxed">
+                  Vào <strong>Thời khóa biểu dạng học kỳ</strong> (1) → chọn học kỳ tới → đổi mục (2) sang <strong>Thời khóa biểu khoa quản lý sinh viên</strong> (hoặc <strong>Thời khóa biểu môn học</strong>) → bấm <strong>Xuất Excel</strong> (3).
+                </p>
+                <img
+                  src="/guides/guide-tkb-export.jpg"
+                  alt="Minh họa xuất file Excel môn mở từ tienichsv.ou.edu.vn"
+                  loading="lazy"
+                  className="w-full rounded-lg border border-slate-800 block"
+                />
+              </div>
+            </details>
           </div>
-        </details>
+        )}
 
         {catalog.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -2472,9 +2661,79 @@ export function CoursePlannerPanel({
                   </p>
                 )}
 
-                {/* Unified 5-column Selected Courses Table (mobile + desktop, crisp columns & zero awkward wraps) */}
+                {/* Selected Courses Requirements: Mobile stacked cards (delete button always in-frame, QA06) + Desktop 5-col table */}
                 {requirements.length > 0 && (
-                  <div className="overflow-x-auto ou-table-scroll rounded-xl border border-slate-800">
+                  <>
+                    <div className="sm:hidden space-y-2">
+                      {requirements.map((req) => {
+                        const cObj = catalogByCourse.find(
+                          (c) => c.courseCode === req.courseCode,
+                        );
+                        const pinned = req.pinnedGroupId
+                          ? groupMap.get(req.pinnedGroupId)
+                          : null;
+                        const pinnedInfo = pinned ? structureMap.get(pinned.id) : null;
+                        const advisory = gradeAdvisoryMap.get(
+                          req.courseCode.toUpperCase(),
+                        );
+                        return (
+                          <div
+                            key={`req-mob-${req.courseCode}`}
+                            className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex items-start justify-between gap-2.5 text-xs"
+                          >
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <div className="font-semibold text-slate-100 leading-snug break-words">
+                                {cObj?.courseName ?? req.courseCode}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-400">
+                                <span className="font-bold text-sky-400">{req.courseCode}</span>
+                                <span>• {cObj?.credits ?? 3} TC</span>
+                                {cObj?.hasSplitLtTh ? (
+                                  <span className="font-sans px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 text-[10px] font-semibold">
+                                    LT + TH ({cObj.validUnitCount})
+                                  </span>
+                                ) : (
+                                  <span>• {cObj?.groups.length ?? 0} nhóm</span>
+                                )}
+                                {advisory?.badgeLabel && (
+                                  <span
+                                    className={`font-sans px-1.5 py-0.5 rounded text-[10px] ${
+                                      advisory.status === 'failed_not_passed'
+                                        ? 'bg-rose-500/15 text-rose-300'
+                                        : 'bg-amber-500/15 text-amber-300'
+                                    }`}
+                                  >
+                                    {advisory.badgeLabel}
+                                  </span>
+                                )}
+                              </div>
+                              {(pinned || req.preferredLecturer) && (
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                                  {pinned && (
+                                    <span className="inline-flex items-center gap-1 font-mono">
+                                      Ghim: {pinnedInfo && <RoleBadge role={pinnedInfo.role} />}
+                                      {pinned.groupCode}
+                                    </span>
+                                  )}
+                                  {req.preferredLecturer && (
+                                    <span>GV: {req.preferredLecturer}</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRequirement(req.courseCode)}
+                              className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-slate-800 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                              aria-label={`Xóa môn ${req.courseCode}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="hidden sm:block overflow-x-auto ou-table-scroll rounded-xl border border-slate-800">
                     <table className="w-full min-w-[520px] md:min-w-full text-left text-xs tabular-nums">
                       <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
                         <tr>
@@ -2570,6 +2829,7 @@ export function CoursePlannerPanel({
                       </tbody>
                     </table>
                   </div>
+                  </>
                 )}
 
                 {/* Filter & Optimization Bar + Run Solver CTA */}
