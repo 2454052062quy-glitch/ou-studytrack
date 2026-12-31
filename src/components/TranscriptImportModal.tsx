@@ -263,18 +263,39 @@ export function TranscriptImportModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1">
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1.5">
             <div className="font-semibold text-sky-400">
               Cách lấy file bảng điểm chuẩn OU:
             </div>
             <p className="text-slate-400">
-              1. Đăng nhập <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
-              <strong>Xem điểm</strong> → bấm <strong>Xuất Excel</strong>.
+              1. Đăng nhập{' '}
+              <a
+                href="https://tienichsv.ou.edu.vn/#/diem"
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-400 hover:underline font-mono font-semibold"
+              >
+                tienichsv.ou.edu.vn/#/diem
+              </a>{' '}
+              → <strong>Xem điểm</strong> → bấm <strong>Xuất Excel</strong>.
             </p>
             <p className="text-slate-400">
               2. Thả file <code className="text-slate-200">.xlsx</code> vào bên dưới. Hệ thống mặc định{' '}
               <strong className="text-emerald-300">cập nhật bổ sung an toàn</strong>: Không xóa môn kỳ cũ, không ghi đè điểm đã chốt hay ĐRL khác giá trị nếu chưa xác nhận.
             </p>
+            <details className="mt-1 rounded-lg bg-slate-900/70 border border-slate-800 overflow-hidden">
+              <summary className="px-3 py-2 font-semibold text-sky-400 cursor-pointer select-none">
+                Xem ảnh hướng dẫn xuất Excel Bảng điểm
+              </summary>
+              <div className="p-2.5 pt-1 border-t border-slate-800/70">
+                <img
+                  src="/guides/guide-grades-export.jpg"
+                  alt="Hướng dẫn xuất Excel Bảng điểm trên tienichsv.ou.edu.vn"
+                  loading="lazy"
+                  className="w-full h-auto rounded-lg border border-slate-800"
+                />
+              </div>
+            </details>
           </div>
 
           <label className="relative flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-500/60 bg-slate-950/60 cursor-pointer transition">

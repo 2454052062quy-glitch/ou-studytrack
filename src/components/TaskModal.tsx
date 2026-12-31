@@ -170,11 +170,16 @@ export function TaskModal({
       setFormError('Vui lòng chọn thời hạn (ngày và giờ) cho công việc.');
       return;
     }
+    const parsedDue = new Date(dueLocal);
+    if (Number.isNaN(parsedDue.getTime())) {
+      setFormError('Thời hạn không hợp lệ, vui lòng chọn lại ngày và giờ.');
+      return;
+    }
     setFormError(null);
 
     setSaving(true);
     try {
-      const dueIso = new Date(dueLocal).toISOString();
+      const dueIso = parsedDue.toISOString();
       const preservedStatus = initialTask?.status === 'done' ? 'done' : 'todo';
       const preservedProgress = preservedStatus === 'done' ? 100 : 0;
 
@@ -212,6 +217,12 @@ export function TaskModal({
         deletedAt: null,
       });
       onClose();
+    } catch (err) {
+      setFormError(
+        err instanceof Error && err.message
+          ? `Không thể lưu công việc: ${err.message}`
+          : 'Không thể lưu công việc trên thiết bị, vui lòng thử lại.',
+      );
     } finally {
       setSaving(false);
     }
@@ -219,7 +230,12 @@ export function TaskModal({
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={initialTask ? 'Chỉnh sửa công việc' : 'Tạo công việc mới'}
+        className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden"
+      >
         <div className="shrink-0 flex items-center justify-between px-5 py-3.5 bg-slate-900 border-b border-slate-800">
           <h2 className="text-base font-bold text-white">
             {initialTask
@@ -466,16 +482,16 @@ export function TaskModal({
             />
           </div>
 
+          </div>
+
           {formError && (
             <p
               role="alert"
-              className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-medium text-rose-300"
+              className="mx-5 mb-2 px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-medium text-rose-300 shrink-0"
             >
               {formError}
             </p>
           )}
-
-          </div>
 
           <div className="shrink-0 flex justify-end gap-2.5 px-5 py-3.5 border-t border-slate-800 bg-slate-900 safe-bottom">
             <button

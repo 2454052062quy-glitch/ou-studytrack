@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type RefObject } from 'react';
 import {
+  Ban,
+  BookmarkCheck,
   Bug,
   CheckCircle2,
   ChevronDown,
@@ -8,6 +10,8 @@ import {
   MessageSquarePlus,
   Palette,
   RefreshCw,
+  Reply,
+  RotateCcw,
   Send,
   Sparkles,
   Trash2,
@@ -15,11 +19,14 @@ import {
 import {
   deleteAdminFeedback,
   FEEDBACK_CATEGORY_META,
+  FEEDBACK_STATUS_META,
   fetchAdminFeedback,
-  setAdminFeedbackResolved,
+  normalizeFeedbackStatus,
+  respondAdminFeedback,
   submitUserFeedback,
   type FeedbackCategory,
   type FeedbackItem,
+  type FeedbackStatus,
 } from '../lib/feedbackClient';
 import { formatDateTimeVN } from '../lib/dateUtils';
 
@@ -61,6 +68,9 @@ export function FeedbackSection({
   const [adminNotice, setAdminNotice] = useState<string | null>(null);
   const [adminFilter, setAdminFilter] = useState<'open' | 'all' | 'resolved'>('open');
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [replyingItemId, setReplyingItemId] = useState<string | null>(null);
+  const [replyStatus, setReplyStatus] = useState<Exclude<FeedbackStatus, 'open'>>('resolved');
+  const [replyText, setReplyText] = useState('');
 
   const loadAdminInbox = useCallback(async () => {
     if (!userId) {
@@ -115,31 +125,74 @@ export function FeedbackSection({
     }
   };
 
-  const handleToggleResolved = async (item: FeedbackItem) => {
+  const openReplyComposer = (
+    item: FeedbackItem,
+    presetStatus?: Exclude<FeedbackStatus, 'open'>,
+  ) => {
+    const currentStatus = normalizeFeedbackStatus(item.status, item.resolved);
+    const chosen: Exclude<FeedbackStatus, 'open'> =
+      presetStatus ?? (currentStatus !== 'open' ? currentStatus : 'resolved');
+    setReplyingItemId(item.id);
+    setReplyStatus(chosen);
+    setReplyText(item.adminReply ?? '');
+  };
+
+  const applyAdminResponse = async (
+    item: FeedbackItem,
+    nextStatus: FeedbackStatus,
+    adminReply?: string,
+  ) => {
     setBusyItemId(item.id);
     setAdminNotice(null);
+    setAdminError(null);
     try {
-      const nextResolved = !item.resolved;
-      const res = await setAdminFeedbackResolved(item.id, nextResolved);
-      if (res.ok) {
-        setAdminItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id
-              ? {
-                  ...it,
-                  resolved: nextResolved,
-                  resolvedAt: nextResolved ? new Date().toISOString() : null,
-                }
-              : it,
-          ),
-        );
-        if (nextResolved) {
+      const res = await respondAdminFeedback({
+        id: item.id,
+        status: nextStatus,
+        ...(adminReply !== undefined ? { adminReply } : {}),
+      });
+      if (!res.ok) {
+        setAdminError(res.error || 'Không thể gửi phản hồi lúc này, vui lòng thử lại.');
+        return;
+      }
+      const nextResolved = nextStatus !== 'open';
+      const nowIso = new Date().toISOString();
+      setAdminItems((prev) =>
+        prev.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                status: nextStatus,
+                resolved: nextResolved,
+                resolvedAt: nextResolved ? it.resolvedAt || nowIso : null,
+                adminReply:
+                  adminReply !== undefined ? adminReply.trim() : (it.adminReply ?? ''),
+                repliedAt: nextResolved ? res.repliedAt || nowIso : null,
+              }
+            : it,
+        ),
+      );
+      if (replyingItemId === item.id) {
+        setReplyingItemId(null);
+        setReplyText('');
+      }
+      if (nextResolved) {
+        const statusLabel = FEEDBACK_STATUS_META[nextStatus].shortLabel;
+        if ((res.notifiedPush ?? 0) > 0) {
           setAdminNotice(
-            (res.notifiedPush ?? 0) > 0
-              ? `Đã đánh dấu sửa & gửi thông báo cảm ơn (Push tới ${res.notifiedPush} thiết bị + thông báo trong app) cho người gửi!`
-              : 'Đã đánh dấu sửa, người gửi sẽ nhận được thông báo cảm ơn ngay khi mở lại OUMate!',
+            `Đã cập nhật "${statusLabel}" và gửi Push tới ${res.notifiedPush} thiết bị + Thông báo trong Chuông app của người gửi!`,
+          );
+        } else if (res.hasUserTarget) {
+          setAdminNotice(
+            `Đã cập nhật "${statusLabel}"! Người gửi chưa bật Push trên máy nên sẽ thấy phản hồi ngay trong Chuông Thông báo khi mở lại OUMate.`,
+          );
+        } else {
+          setAdminNotice(
+            `Đã cập nhật "${statusLabel}"! Người gửi ẩn danh sẽ thấy phản hồi trong Chuông Thông báo khi mở lại OUMate trên thiết bị cũ.`,
           );
         }
+      } else {
+        setAdminNotice('Đã mở lại góp ý về trạng thái Chưa xử lý.');
       }
     } finally {
       setBusyItemId(null);
@@ -152,16 +205,20 @@ export function FeedbackSection({
       const res = await deleteAdminFeedback(id);
       if (res.ok) {
         setAdminItems((prev) => prev.filter((it) => it.id !== id));
+        if (replyingItemId === id) setReplyingItemId(null);
       }
     } finally {
       setBusyItemId(null);
     }
   };
 
-  const unresolvedCount = adminItems.filter((it) => !it.resolved).length;
+  const unresolvedCount = adminItems.filter(
+    (it) => normalizeFeedbackStatus(it.status, it.resolved) === 'open',
+  ).length;
   const visibleAdminItems = adminItems.filter((it) => {
-    if (adminFilter === 'open') return !it.resolved;
-    if (adminFilter === 'resolved') return it.resolved;
+    const st = normalizeFeedbackStatus(it.status, it.resolved);
+    if (adminFilter === 'open') return st === 'open';
+    if (adminFilter === 'resolved') return st !== 'open';
     return true;
   });
 
@@ -329,7 +386,7 @@ export function FeedbackSection({
                   [
                     ['open', `Chưa xử lý (${unresolvedCount})`],
                     ['all', `Tất cả (${adminItems.length})`],
-                    ['resolved', `Đã sửa (${adminItems.length - unresolvedCount})`],
+                    ['resolved', `Đã phản hồi (${adminItems.length - unresolvedCount})`],
                   ] as const
                 ).map(([val, label]) => (
                   <button
@@ -354,16 +411,20 @@ export function FeedbackSection({
                     : 'Chưa có góp ý nào trong mục này.'}
                 </div>
               ) : (
-                <div className="space-y-2.5 max-h-96 overflow-y-auto pr-0.5">
+                <div className="space-y-2.5 max-h-[34rem] overflow-y-auto pr-0.5">
                   {visibleAdminItems.map((item) => {
                     const meta = FEEDBACK_CATEGORY_META[item.category];
+                    const itemStatus = normalizeFeedbackStatus(item.status, item.resolved);
+                    const statusMeta = FEEDBACK_STATUS_META[itemStatus];
                     const isBusy = busyItemId === item.id;
+                    const isReplying = replyingItemId === item.id;
+                    const hasAccountTarget = Boolean(item.senderUserId || item.senderEmail);
                     return (
                       <div
                         key={item.id}
                         className={`p-3 rounded-xl border space-y-2 text-xs transition ${
-                          item.resolved
-                            ? 'bg-slate-950/50 border-slate-800/70 opacity-75'
+                          itemStatus !== 'open'
+                            ? 'bg-slate-950/65 border-slate-800/80'
                             : 'bg-slate-950 border-slate-800'
                         }`}
                       >
@@ -374,10 +435,12 @@ export function FeedbackSection({
                             >
                               {meta.shortLabel}
                             </span>
-                            {item.resolved && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                <CheckCircle2 className="w-3 h-3" />
-                                Đã xử lý
+                            {itemStatus !== 'open' && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${statusMeta.badgeCls}`}
+                              >
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                {statusMeta.shortLabel}
                               </span>
                             )}
                             {item.device && (
@@ -395,7 +458,18 @@ export function FeedbackSection({
                           {item.message}
                         </p>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                        {item.adminReply && !isReplying && (
+                          <div className="p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[11.5px] text-sky-200 space-y-0.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wide text-sky-400">
+                              Phản hồi bạn đã gửi:
+                            </div>
+                            <p className="whitespace-pre-line break-words leading-snug">
+                              {item.adminReply}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70">
                           <span className="text-[11px] text-slate-400 truncate">
                             Người gửi:{' '}
                             <strong className="text-slate-200">
@@ -403,20 +477,50 @@ export function FeedbackSection({
                             </strong>
                             {item.senderName && item.senderEmail ? ` (${item.senderEmail})` : ''}
                           </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleResolved(item)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer disabled:opacity-40 ${
-                                item.resolved
-                                  ? 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
-                                  : 'bg-emerald-600/20 text-emerald-300 border-emerald-500/35 hover:bg-emerald-600/30'
-                              }`}
-                            >
-                              <CheckCircle2 className="w-3 h-3" />
-                              {item.resolved ? 'Mở lại' : 'Đã sửa'}
-                            </button>
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {itemStatus === 'open' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void applyAdminResponse(item, 'resolved')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-emerald-600/20 text-emerald-300 border-emerald-500/35 hover:bg-emerald-600/30 cursor-pointer disabled:opacity-40"
+                                >
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  Đã sửa
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => openReplyComposer(item, 'acknowledged')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-sky-600/20 text-sky-300 border-sky-500/35 hover:bg-sky-600/30 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Reply className="w-3 h-3 shrink-0" />
+                                  Phản hồi
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => openReplyComposer(item)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-sky-600/15 text-sky-300 border-sky-500/30 hover:bg-sky-600/25 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Reply className="w-3 h-3 shrink-0" />
+                                  Sửa phản hồi
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void applyAdminResponse(item, 'open')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800 cursor-pointer disabled:opacity-40"
+                                >
+                                  <RotateCcw className="w-3 h-3 shrink-0" />
+                                  Mở lại
+                                </button>
+                              </>
+                            )}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -428,6 +532,97 @@ export function FeedbackSection({
                             </button>
                           </div>
                         </div>
+
+                        {/* Inline Admin Reply Composer: 4 status presets + custom message */}
+                        {isReplying && (
+                          <div className="p-3 rounded-xl bg-slate-900 border border-sky-500/40 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-[11px] font-bold text-white">
+                                Chọn trạng thái &amp; nhập lời nhắn gửi người dùng:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setReplyingItemId(null)}
+                                className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                              >
+                                Đóng
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {(
+                                [
+                                  { id: 'resolved', label: 'Đã sửa', icon: CheckCircle2 },
+                                  { id: 'has_feature', label: 'Đã có sẵn', icon: Sparkles },
+                                  { id: 'acknowledged', label: 'Ghi nhận', icon: BookmarkCheck },
+                                  { id: 'declined', label: 'Từ chối', icon: Ban },
+                                ] as const
+                              ).map((st) => {
+                                const StIcon = st.icon;
+                                const active = replyStatus === st.id;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => setReplyStatus(st.id)}
+                                    className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border whitespace-nowrap transition cursor-pointer ${
+                                      active
+                                        ? `${FEEDBACK_STATUS_META[st.id].badgeCls} ring-1 ring-current`
+                                        : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    <StIcon className="w-3 h-3 shrink-0" />
+                                    <span>{st.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1">
+                                <label className="text-[11px] text-slate-400">
+                                  Lời nhắn riêng (tùy chọn, để trống sẽ gửi câu mẫu lịch sự theo trạng thái)
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReplyText(FEEDBACK_STATUS_META[replyStatus].quickReply)
+                                  }
+                                  className="text-[10.5px] font-semibold text-sky-400 hover:underline cursor-pointer"
+                                >
+                                  Điền câu mẫu gợi ý
+                                </button>
+                              </div>
+                              <textarea
+                                rows={3}
+                                maxLength={800}
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder={FEEDBACK_STATUS_META[replyStatus].quickReply}
+                                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder:text-slate-500 resize-y leading-relaxed"
+                              />
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10.5px] text-slate-400">
+                                {hasAccountTarget
+                                  ? 'Kênh gửi: Push trực tiếp tới máy người dùng + Chuông Thông báo trong app.'
+                                  : 'Người gửi ẩn danh: Sẽ hiện trong Chuông Thông báo khi họ mở lại OUMate.'}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void applyAdminResponse(item, replyStatus, replyText)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white whitespace-nowrap cursor-pointer"
+                              >
+                                <Send className="w-3.5 h-3.5 shrink-0" />
+                                {isBusy ? 'Đang gửi...' : 'Gửi phản hồi'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

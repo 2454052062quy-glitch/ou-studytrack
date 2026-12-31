@@ -311,6 +311,34 @@ export function ExcelImportModal({
                 className="sr-only"
               />
             </label>
+
+            <details className="mt-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-hidden">
+              <summary className="px-3.5 py-2.5 font-semibold text-sky-400 hover:bg-slate-900/70 cursor-pointer select-none">
+                Chưa biết cách xuất file Excel? Xem ảnh hướng dẫn từng bước
+              </summary>
+              <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/80">
+                <p className="text-slate-400 leading-relaxed">
+                  Vào{' '}
+                  <a
+                    href="https://tienichsv.ou.edu.vn/#/tkb-hocky"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline font-mono font-semibold"
+                  >
+                    tienichsv.ou.edu.vn/#/tkb-hocky
+                  </a>{' '}
+                  → <strong>Thời khóa biểu dạng học kỳ</strong> (1) → chọn{' '}
+                  <strong>Thời khóa biểu cá nhân</strong> (2) → bấm <strong>Xuất Excel</strong> (3).
+                  Nếu dùng điện thoại chưa thấy nút Xuất Excel, hãy bật <em>Trang web cho máy tính (Desktop Site)</em>.
+                </p>
+                <img
+                  src="/guides/guide-tkb-export.jpg"
+                  alt="Hướng dẫn xuất Excel TKB trên tienichsv.ou.edu.vn"
+                  loading="lazy"
+                  className="w-full h-auto rounded-lg border border-slate-800"
+                />
+              </div>
+            </details>
           </div>
 
           {error && (

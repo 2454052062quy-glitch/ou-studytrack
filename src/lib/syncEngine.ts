@@ -1048,10 +1048,45 @@ export function partitionSafeGradeDeletes(
   };
 }
 
+let syncInFlight: Promise<SyncResult> | null = null;
+let syncFollowUpQueued = false;
+
 /**
  * Bidirectional Local-First Sync between IndexedDB (Dexie) and Supabase.
+ * Coalesces concurrent triggers into a single active flight (plus at most one
+ * clean follow-up pass if new local edits arrive mid-flight) so Android IndexedDB
+ * never experiences write contention or stale-settings overwrites.
  */
 export async function syncWithCloud(): Promise<SyncResult> {
+  if (syncInFlight) {
+    syncFollowUpQueued = true;
+    await syncInFlight;
+    if (syncFollowUpQueued) {
+      syncFollowUpQueued = false;
+      return syncWithCloud();
+    }
+    return {
+      ok: true,
+      message: 'Đã đồng bộ Cloud mới nhất.',
+      pushedTasks: 0,
+      pulledTasks: 0,
+      pushedSessions: 0,
+      pulledSessions: 0,
+    };
+  }
+
+  const run = runSyncWithCloudInternal();
+  syncInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (syncInFlight === run) {
+      syncInFlight = null;
+    }
+  }
+}
+
+async function runSyncWithCloudInternal(): Promise<SyncResult> {
   if (!supabase) {
     return {
       ok: false,
@@ -1254,9 +1289,12 @@ export async function syncWithCloud(): Promise<SyncResult> {
     if (taskErr) throw taskErr;
 
     if (remoteTasks) {
+      const localTaskMap = new Map(
+        (await db.tasks.toArray()).map((t) => [t.id, t]),
+      );
       const mergedTasks: TaskItem[] = [];
       for (const row of remoteTasks as RemoteTaskRow[]) {
-        const local = await db.tasks.get(row.id);
+        const local = localTaskMap.get(row.id);
         const remote = fromRemoteTask(row);
         if (!local || (!local.dirty && isRemoteNewerOrEqual(remote.updatedAt, local.updatedAt))) {
           mergedTasks.push(remote);
@@ -1314,12 +1352,15 @@ export async function syncWithCloud(): Promise<SyncResult> {
     }
 
     // 5. Sync user_settings + embedded study extras (Lịch thi, Đánh dấu buổi học, Chuyên cần 30%, Ghi chú môn)
-    const localSettings = await ensureDefaultSettings();
     const { data: remoteSettings, error: remoteSettingsErr } = await supabase
       .from('user_settings')
       .select('*')
       .eq('user_id', user.id)
       .maybeSingle();
+
+    // Re-read local settings AFTER the network fetch so edits made mid-flight (e.g. saving a new
+    // timetablePalette on Android while Cloud Sync was already running) are NEVER overwritten by stale remote state!
+    const localSettings = await ensureDefaultSettings();
 
     const { cleanLinks: localCleanLinks } = extractCourseLinksAndExtras(
       localSettings.courseLinks ?? {},
@@ -1551,7 +1592,19 @@ export async function syncWithCloud(): Promise<SyncResult> {
 
       if (pushedWithCourseLinks || pushedBaseOnly) {
         if (localSettings.settingsDirty) {
-          await updateSettings({ courseLinks: mergedCleanLinks, settingsDirty: false });
+          // Only clear settingsDirty if the user didn't modify timetablePalette or other settings while the upsert was in-flight
+          const latestAfterPush = await ensureDefaultSettings();
+          const paletteChangedMidPush =
+            stableJson(latestAfterPush.timetablePalette ?? null) !==
+            stableJson(effectiveSettings.timetablePalette ?? null);
+          const campusChangedMidPush =
+            latestAfterPush.campusPreset !== effectiveSettings.campusPreset ||
+            latestAfterPush.semesterKey !== effectiveSettings.semesterKey;
+          if (!paletteChangedMidPush && !campusChangedMidPush) {
+            await updateSettings({ courseLinks: mergedCleanLinks, settingsDirty: false });
+          } else {
+            syncFollowUpQueued = true;
+          }
         }
         if (pushedWithCourseLinks && extrasShouldPush) {
           saveExtrasSyncMeta({

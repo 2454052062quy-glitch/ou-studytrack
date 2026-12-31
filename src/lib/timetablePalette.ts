@@ -14,12 +14,21 @@ export interface TimetablePalettePreset {
 export const TIMETABLE_PALETTE_PRESETS: TimetablePalettePreset[] = [
   {
     id: 'default',
-    name: 'Mặc định OUMate',
-    subtitle: 'Đa sắc dịu mắt, tự đổi theo chế độ Sáng/Tối',
+    name: 'Chuẩn cổng OU (Xanh – Đỏ)',
+    subtitle: 'Xanh dương Lý thuyết • Đỏ Thực hành • Xanh ngọc Online',
     mode: 'default',
+    courses: ['#16375B', '#16375B', '#16375B', '#16375B', '#16375B', '#16375B'],
+    lab: '#9F1239',
+    online: '#0F766E',
+  },
+  {
+    id: 'multicolor',
+    name: 'Đa sắc dịu mắt (6 màu)',
+    subtitle: 'Phân màu riêng từng môn học theo 6 tông trầm dịu mắt',
+    mode: 'custom',
     courses: ['#1B3B5A', '#184A45', '#36305E', '#2A4732', '#543B1B', '#522B42'],
-    lab: '#132538',
-    online: '#163A42',
+    lab: '#881337',
+    online: '#0F766E',
   },
   {
     id: 'minimal',
@@ -85,6 +94,37 @@ export const DEFAULT_TIMETABLE_PALETTE: TimetablePalette = {
   online: TIMETABLE_PALETTE_PRESETS[0].online,
   perCourse: {},
 };
+
+export const PLANNER_PALETTE_STORAGE_KEY = 'ou-track-planner-palette-v1';
+
+/**
+ * Loads the independent palette used exclusively by Xếp ĐKMH (CoursePlannerPanel).
+ * Always defaults to official OU Blue / Red / Teal regardless of TKB chính customization.
+ */
+export function loadPlannerPalette(): TimetablePalette {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return sanitizeTimetablePalette(DEFAULT_TIMETABLE_PALETTE);
+    }
+    const raw = localStorage.getItem(PLANNER_PALETTE_STORAGE_KEY);
+    if (!raw) return sanitizeTimetablePalette(DEFAULT_TIMETABLE_PALETTE);
+    return sanitizeTimetablePalette(JSON.parse(raw) as Partial<TimetablePalette>);
+  } catch {
+    return sanitizeTimetablePalette(DEFAULT_TIMETABLE_PALETTE);
+  }
+}
+
+export function savePlannerPalette(palette: TimetablePalette): TimetablePalette {
+  const clean = sanitizeTimetablePalette(palette);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PLANNER_PALETTE_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+  return clean;
+}
 
 /**
  * Normalizes any valid hex input ("#abc", "abc", "#1F2328", "1f2328") to uppercase "#RRGGBB".
@@ -289,16 +329,15 @@ export function resolveCustomSlotHex(
   const safe = sanitizeTimetablePalette(palette);
   const code = opts.courseCode?.trim();
 
-  // Explicit per-course hex override applies for lecture/online/lab unless Online/Lab custom needed
-  if (code && safe.perCourse?.[code] && !opts.isOnline && !opts.isLab) {
+  // Explicit per-course hex override ALWAYS takes priority when the user picked a color for that subject
+  if (code && safe.perCourse?.[code]) {
     return safe.perCourse[code];
   }
 
   if (safe.mode !== 'custom') return null;
 
-  if (opts.isOnline) return safe.online;
   if (opts.isLab) return safe.lab;
-  if (code && safe.perCourse?.[code]) return safe.perCourse[code];
+  if (opts.isOnline) return safe.online;
   return safe.courses[((opts.courseIndex % 6) + 6) % 6];
 }
 

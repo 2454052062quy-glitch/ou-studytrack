@@ -228,13 +228,34 @@ export function ExamImportModal({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {mode === 'excel' ? (
             <>
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-1">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 space-y-2">
                 <div className="font-semibold text-rose-400">Cách lấy file Lịch thi từ trường OU:</div>
                 <p className="text-slate-400 leading-relaxed">
-                  Vào <code className="text-slate-200">tienichsv.ou.edu.vn</code> →{' '}
-                  <strong>Xem lịch thi</strong> → bấm <strong>Xuất Excel</strong> rồi chọn file{' '}
+                  Vào{' '}
+                  <a
+                    href="https://tienichsv.ou.edu.vn/#/lichthi"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline font-mono font-semibold"
+                  >
+                    tienichsv.ou.edu.vn/#/lichthi
+                  </a>{' '}
+                  → <strong>Xem lịch thi</strong> → bấm <strong>Xuất Excel</strong> rồi chọn file{' '}
                   <code className="text-slate-200">.xlsx</code> ở bên dưới. Nếu file chứa ô ngày Excel có thể đọc theo 2 cách (ngày/tháng), bạn có thể kiểm tra và đổi nhanh ngay ở bước xem trước.
                 </p>
+                <details className="rounded-lg bg-slate-900/70 border border-slate-800 overflow-hidden">
+                  <summary className="px-3 py-2 font-semibold text-sky-400 cursor-pointer select-none">
+                    Xem ảnh hướng dẫn xuất Excel Lịch thi
+                  </summary>
+                  <div className="p-2.5 pt-1 border-t border-slate-800/70">
+                    <img
+                      src="/guides/guide-exam-export.jpg"
+                      alt="Hướng dẫn xuất Excel Lịch thi trên tienichsv.ou.edu.vn"
+                      loading="lazy"
+                      className="w-full h-auto rounded-lg border border-slate-800"
+                    />
+                  </div>
+                </details>
               </div>
 
               <label className="relative flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 border-dashed border-slate-700 hover:border-rose-500/60 bg-slate-950/60 cursor-pointer transition">

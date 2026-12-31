@@ -95,21 +95,26 @@ export function buildInAppNotifications(params: {
   const todayKey = toLocalDateKey(now);
   const items: InAppNotificationItem[] = [];
 
-  // -1. Thank-you notice when Admin resolved a feedback/bug submitted by this user (last 30 days)
+  // -1. Admin reply / status notice for feedback submitted by this user (last 30 days)
   const thirtyDaysMs = 30 * 24 * 60 * 60_000;
   for (const fb of resolvedFeedbacks) {
-    const resMs = Date.parse(fb.resolvedAt);
+    const tsIso = fb.repliedAt || fb.resolvedAt;
+    const resMs = Date.parse(tsIso);
     if (!Number.isNaN(resMs) && nowMs - resMs > thirtyDaysMs) continue;
     const copy = buildFeedbackResolvedNoticeCopy(fb);
+    const notifId =
+      fb.repliedAt && fb.repliedAt !== fb.resolvedAt
+        ? `feedback-resolved-${fb.id}-${fb.repliedAt}`
+        : `feedback-resolved-${fb.id}`;
     items.push({
-      id: `feedback-resolved-${fb.id}`,
+      id: notifId,
       category: 'briefing',
       severity: 'info',
       title: copy.title,
       body: copy.body,
-      badge: 'Phản hồi từ Admin',
+      badge: copy.badge,
       actionTab: 'dashboard',
-      actionLabel: 'Tuyệt vời!',
+      actionLabel: 'Đã hiểu',
       sortWeight: 3,
     });
   }

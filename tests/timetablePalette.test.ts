@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TIMETABLE_PALETTE,
+  PLANNER_PALETTE_STORAGE_KEY,
   TIMETABLE_PALETTE_PRESETS,
   getContrastInk,
+  loadPlannerPalette,
   normalizeHexColor,
   parseHexPaletteDetailed,
   parseHexPaletteString,
   resolveCustomSlotHex,
   sanitizeTimetablePalette,
+  savePlannerPalette,
 } from '../src/lib/timetablePalette';
 
 describe('timetablePalette', () => {
@@ -97,5 +100,68 @@ describe('timetablePalette', () => {
         { courseIndex: 0, courseCode: 'ITEC2303' },
       ),
     ).toBe('#385240');
+
+    // Explicit per-course color MUST also apply for Online / Lab sessions of that course!
+    expect(
+      resolveCustomSlotHex(
+        {
+          ...DEFAULT_TIMETABLE_PALETTE,
+          perCourse: { ITEC2303: '#385240' },
+        },
+        { courseIndex: 0, courseCode: 'ITEC2303', isLab: true },
+      ),
+    ).toBe('#385240');
+
+    expect(
+      resolveCustomSlotHex(
+        {
+          ...DEFAULT_TIMETABLE_PALETTE,
+          perCourse: { ITEC2303: '#385240' },
+        },
+        { courseIndex: 0, courseCode: 'ITEC2303', isOnline: true },
+      ),
+    ).toBe('#385240');
+  });
+
+  it('persists Xếp ĐKMH palette independently of TKB chính and defaults to OU Blue/Red/Teal', () => {
+    const store = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    });
+    try {
+      expect(loadPlannerPalette().mode).toBe('default');
+      expect(loadPlannerPalette().presetId).toBe('default');
+
+      const matcha = TIMETABLE_PALETTE_PRESETS.find((p) => p.id === 'matcha')!;
+      savePlannerPalette({
+        mode: matcha.mode,
+        presetId: matcha.id,
+        courses: [...matcha.courses],
+        lab: matcha.lab,
+        online: matcha.online,
+        perCourse: {},
+      });
+
+      expect(store.has(PLANNER_PALETTE_STORAGE_KEY)).toBe(true);
+      const reloaded = loadPlannerPalette();
+      expect(reloaded.mode).toBe('custom');
+      expect(reloaded.presetId).toBe('matcha');
+      expect(reloaded.courses[0]).toBe('#385240');
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
   });
 });

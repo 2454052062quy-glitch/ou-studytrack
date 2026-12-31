@@ -1,26 +1,91 @@
 import { getAccessToken } from './supabaseClient';
 
 export type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
+export type FeedbackStatus = 'open' | 'resolved' | 'acknowledged' | 'has_feature' | 'declined';
 
 export interface FeedbackItem {
   id: string;
   category: FeedbackCategory;
+  status: FeedbackStatus;
   message: string;
   senderName: string;
   senderEmail: string;
+  senderUserId?: string;
   device: string;
   appPath: string;
   resolved: boolean;
   resolvedAt?: string | null;
+  adminReply?: string;
+  repliedAt?: string | null;
   createdAt: string;
 }
 
 export interface ResolvedFeedbackNotice {
   id: string;
   category: FeedbackCategory;
+  status?: FeedbackStatus;
   resolvedAt: string;
+  repliedAt?: string;
+  adminReply?: string;
   snippet: string;
 }
+
+export function getFeedbackNoticeSeenKey(notice: ResolvedFeedbackNotice): string {
+  const ver = notice.repliedAt || notice.resolvedAt || '';
+  return ver ? `${notice.id}@${ver}` : notice.id;
+}
+
+export function normalizeFeedbackStatus(
+  raw: unknown,
+  fallbackResolved = false,
+): FeedbackStatus {
+  if (
+    raw === 'open' ||
+    raw === 'resolved' ||
+    raw === 'acknowledged' ||
+    raw === 'has_feature' ||
+    raw === 'declined'
+  ) {
+    return raw;
+  }
+  return fallbackResolved ? 'resolved' : 'open';
+}
+
+export const FEEDBACK_STATUS_META: Record<
+  FeedbackStatus,
+  { label: string; shortLabel: string; badgeCls: string; quickReply: string }
+> = {
+  open: {
+    label: 'Chưa xử lý',
+    shortLabel: 'Chưa xử lý',
+    badgeCls: 'bg-slate-800 text-slate-300 border border-slate-700',
+    quickReply: '',
+  },
+  resolved: {
+    label: 'Đã sửa / Cập nhật',
+    shortLabel: 'Đã sửa',
+    badgeCls: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35',
+    quickReply: 'Mình đã sửa và cập nhật xong rồi nhé, bạn tải lại trang hoặc cập nhật app để kiểm tra nha!',
+  },
+  acknowledged: {
+    label: 'Đã ghi nhận',
+    shortLabel: 'Ghi nhận',
+    badgeCls: 'bg-sky-500/15 text-sky-300 border border-sky-500/35',
+    quickReply: 'Cảm ơn bạn đã góp ý! Mình đã ghi nhận và đưa vào danh sách nâng cấp sắp tới nhé.',
+  },
+  has_feature: {
+    label: 'Đã có sẵn tính năng',
+    shortLabel: 'Đã có sẵn',
+    badgeCls: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/35',
+    quickReply: 'Tính năng này đã có sẵn trên OUMate rồi nhé! Bạn mở mục Hướng dẫn trong app để xem cách dùng chi tiết nha.',
+  },
+  declined: {
+    label: 'Từ chối nhẹ nhàng',
+    shortLabel: 'Từ chối',
+    badgeCls: 'bg-amber-500/15 text-amber-300 border border-amber-500/35',
+    quickReply: 'Cảm ơn bạn đã đóng góp ý kiến! Hiện tại tính năng này chưa phù hợp để triển khai trên OUMate, mong bạn thông cảm nhé.',
+  },
+};
 
 const MY_FEEDBACK_IDS_KEY = 'ou-track-my-feedback-ids-v1';
 const SEEN_RESOLVED_FEEDBACK_IDS_KEY = 'ou-track-seen-resolved-fb-v1';
@@ -77,17 +142,51 @@ export function markResolvedFeedbacksSeen(ids: string[]): void {
 export function buildFeedbackResolvedNoticeCopy(notice: ResolvedFeedbackNotice): {
   title: string;
   body: string;
+  badge: string;
 } {
   const quote = notice.snippet ? ` ("${notice.snippet}")` : '';
+  const status = normalizeFeedbackStatus(notice.status, true);
+  const reply = (notice.adminReply ?? '').trim();
+  const replyLine = reply ? `\nPhản hồi từ Admin: ${reply}` : '';
+
+  if (status === 'acknowledged') {
+    return {
+      title: '💙 Admin đã ghi nhận góp ý của bạn!',
+      body: reply
+        ? `Về góp ý của bạn${quote}:\n${reply}`
+        : `Cảm ơn bạn đã đóng góp cho OUMate${quote}! Admin đã ghi nhận và sẽ xem xét bổ sung trong các bản cập nhật tới nhé.`,
+      badge: 'Admin đã ghi nhận',
+    };
+  }
+  if (status === 'has_feature') {
+    return {
+      title: '✨ Tính năng bạn hỏi đã có sẵn trên OUMate!',
+      body: reply
+        ? `Về góp ý của bạn${quote}:\n${reply}`
+        : `Tính năng bạn đề xuất${quote} hiện đã có sẵn trên OUMate rồi nhé! Bạn mở mục Hướng dẫn trong app để xem cách dùng chi tiết.`,
+      badge: 'Tính năng đã có sẵn',
+    };
+  }
+  if (status === 'declined') {
+    return {
+      title: '💬 Phản hồi về góp ý của bạn',
+      body: reply
+        ? `Cảm ơn bạn đã góp ý${quote}:\n${reply}`
+        : `Cảm ơn bạn đã góp ý cho OUMate${quote}! Hiện tại đề xuất này chưa phù hợp để triển khai, mong bạn thông cảm và tiếp tục đồng hành nhé.`,
+      badge: 'Phản hồi từ Admin',
+    };
+  }
   if (notice.category === 'bug') {
     return {
       title: '🎉 Admin đã sửa lỗi bạn báo!',
-      body: `Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé${quote}. Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙`,
+      body: `Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé${quote}.${replyLine || ' Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙'}`,
+      badge: 'Phản hồi từ Admin',
     };
   }
   return {
     title: '🎉 Góp ý của bạn đã được cập nhật!',
-    body: `Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé${quote}. Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙`,
+    body: `Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé${quote}.${replyLine || ' Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙'}`,
+    badge: 'Phản hồi từ Admin',
   };
 }
 
@@ -142,18 +241,23 @@ export function parseFeedbackPayload(
   if (typeof rawDetails === 'string' && rawDetails.trim().startsWith('{')) {
     try {
       const p = JSON.parse(rawDetails) as Partial<FeedbackItem>;
+      const status = normalizeFeedbackStatus(p.status, Boolean(p.resolved));
       return {
         category: normalizeFeedbackCategory(p.category),
+        status,
         message:
           typeof p.message === 'string' && p.message.trim()
             ? p.message.trim()
             : fallbackSummary,
         senderName: typeof p.senderName === 'string' ? p.senderName.trim() : '',
         senderEmail: typeof p.senderEmail === 'string' ? p.senderEmail.trim() : '',
+        senderUserId: typeof p.senderUserId === 'string' ? p.senderUserId.trim() : '',
         device: typeof p.device === 'string' ? p.device.trim() : '',
         appPath: typeof p.appPath === 'string' ? p.appPath.trim() : '',
-        resolved: Boolean(p.resolved),
+        resolved: status !== 'open',
         resolvedAt: typeof p.resolvedAt === 'string' ? p.resolvedAt : null,
+        adminReply: typeof p.adminReply === 'string' ? p.adminReply.trim() : '',
+        repliedAt: typeof p.repliedAt === 'string' ? p.repliedAt : null,
       };
     } catch {
       // Fallback below
@@ -161,16 +265,20 @@ export function parseFeedbackPayload(
   }
   return {
     category: 'other',
+    status: 'open',
     message:
       typeof rawDetails === 'string' && rawDetails.trim()
         ? rawDetails.trim()
         : fallbackSummary,
     senderName: '',
     senderEmail: '',
+    senderUserId: '',
     device: '',
     appPath: '',
     resolved: false,
     resolvedAt: null,
+    adminReply: '',
+    repliedAt: null,
   };
 }
 
@@ -317,11 +425,16 @@ export async function fetchMyResolvedFeedbacks(): Promise<ResolvedFeedbackNotice
   }
 }
 
-export async function setAdminFeedbackResolved(
-  id: string,
-  resolved: boolean,
-): Promise<{
+export async function respondAdminFeedback(input: {
+  id: string;
+  status: FeedbackStatus;
+  adminReply?: string;
+}): Promise<{
   ok: boolean;
+  status?: FeedbackStatus;
+  resolved?: boolean;
+  adminReply?: string;
+  repliedAt?: string | null;
   notifiedPush?: number;
   hasUserTarget?: boolean;
   error?: string;
@@ -337,7 +450,12 @@ export async function setAdminFeedbackResolved(
           Authorization: `Bearer ${jwt}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ id, resolved }),
+        body: JSON.stringify({
+          id: input.id,
+          status: input.status,
+          resolved: input.status !== 'open',
+          ...(input.adminReply !== undefined ? { adminReply: input.adminReply } : {}),
+        }),
       });
 
     let res = await doPatch(token);
@@ -349,12 +467,20 @@ export async function setAdminFeedbackResolved(
     }
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
+      status?: FeedbackStatus;
+      resolved?: boolean;
+      adminReply?: string;
+      repliedAt?: string | null;
       notifiedPush?: number;
       hasUserTarget?: boolean;
       error?: string;
     };
     return {
       ok: Boolean(res.ok && data.ok),
+      status: data.status,
+      resolved: data.resolved,
+      adminReply: data.adminReply,
+      repliedAt: data.repliedAt ?? null,
       notifiedPush: typeof data.notifiedPush === 'number' ? data.notifiedPush : 0,
       hasUserTarget: Boolean(data.hasUserTarget),
       error: data.error,
@@ -362,6 +488,21 @@ export async function setAdminFeedbackResolved(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Lỗi mạng.' };
   }
+}
+
+export async function setAdminFeedbackResolved(
+  id: string,
+  resolved: boolean,
+): Promise<{
+  ok: boolean;
+  notifiedPush?: number;
+  hasUserTarget?: boolean;
+  error?: string;
+}> {
+  return respondAdminFeedback({
+    id,
+    status: resolved ? 'resolved' : 'open',
+  });
 }
 
 export async function deleteAdminFeedback(

@@ -16,6 +16,8 @@ interface TimetablePaletteModalProps {
   open: boolean;
   palette?: TimetablePalette;
   courses: { courseCode: string; courseName: string }[];
+  scopeTitle?: string;
+  scopeSubtitle?: string;
   onClose: () => void;
   onSave: (palette: TimetablePalette) => Promise<void> | void;
 }
@@ -46,15 +48,16 @@ export function TimetablePaletteModal({
   open,
   palette,
   courses,
+  scopeTitle,
+  scopeSubtitle,
   onClose,
   onSave,
 }: TimetablePaletteModalProps) {
-  const [draft, setDraft] = useState<TimetablePalette>(() =>
-    sanitizeTimetablePalette(palette),
-  );
-  const [hexInputs, setHexInputs] = useState<string[]>([]);
-  const [labInput, setLabInput] = useState(DEFAULT_TIMETABLE_PALETTE.lab);
-  const [onlineInput, setOnlineInput] = useState(DEFAULT_TIMETABLE_PALETTE.online);
+  const initialClean = useMemo(() => sanitizeTimetablePalette(palette), [palette]);
+  const [draft, setDraft] = useState<TimetablePalette>(() => initialClean);
+  const [hexInputs, setHexInputs] = useState<string[]>(() => [...initialClean.courses]);
+  const [labInput, setLabInput] = useState(() => initialClean.lab);
+  const [onlineInput, setOnlineInput] = useState(() => initialClean.online);
   const [bulkInput, setBulkInput] = useState('');
   const [appliedBulkRaw, setAppliedBulkRaw] = useState('');
   const [bulkMsg, setBulkMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -284,6 +287,12 @@ export function TimetablePaletteModal({
     try {
       await onSave(sanitizeTimetablePalette(finalPalette));
       onClose();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error && err.message
+          ? `Không lưu được bảng màu: ${err.message}`
+          : 'Không lưu được bảng màu, vui lòng thử lại.',
+      );
     } finally {
       setSaving(false);
     }
@@ -300,10 +309,11 @@ export function TimetablePaletteModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-white">
-                Tùy chỉnh bảng màu Thời khóa biểu
+                {scopeTitle || 'Tùy chỉnh bảng màu Thời khóa biểu'}
               </h3>
               <p className="text-[11px] text-slate-400">
-                Chọn preset có sẵn, dán dãy mã #HEX / link Coolors hoặc gán màu riêng từng môn (tự tính màu chữ rõ nét).
+                {scopeSubtitle ||
+                  'Mặc định chuẩn cổng OU (Xanh dương Lý thuyết, Đỏ Thực hành, Xanh ngọc Online). Bạn vẫn có thể chọn preset, dán mã #HEX hoặc gán màu riêng từng môn.'}
               </p>
             </div>
           </div>
@@ -343,17 +353,18 @@ export function TimetablePaletteModal({
                       {isSelected && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">{preset.subtitle}</div>
-                    <div className="flex items-center gap-1 mt-2">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
                       {preset.mode === 'default' ? (
                         <>
-                          {[0, 1, 2, 3, 4, 5].map((i) => (
-                            <span
-                              key={`def-${i}`}
-                              className={`w-5 h-5 rounded-md ou-course-${i}`}
-                            />
-                          ))}
-                          <span className="w-5 h-5 rounded-md ou-slot-lab" title="Lab" />
-                          <span className="w-5 h-5 rounded-md ou-slot-online" title="Online" />
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ou-course-0 text-[10px] font-bold">
+                            Lý thuyết
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ou-slot-lab text-[10px] font-bold">
+                            Thực hành
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ou-slot-online text-[10px] font-bold">
+                            Online
+                          </span>
                         </>
                       ) : (
                         [...preset.courses, preset.lab, preset.online].map((hex, i) => (
@@ -463,7 +474,7 @@ export function TimetablePaletteModal({
               </span>
               <span className="text-[11px] text-slate-400">
                 {draft.mode === 'default'
-                  ? 'Đang dùng Mặc định tự đổi Sáng/Tối'
+                  ? 'Đang dùng Chuẩn cổng OU (Xanh – Đỏ – Xanh ngọc)'
                   : draft.presetId === 'minimal'
                     ? 'Đang dùng Minimal Workspace'
                     : 'Đang dùng bảng màu tùy chỉnh'}
@@ -497,7 +508,7 @@ export function TimetablePaletteModal({
                         value={rawVal}
                         onChange={(e) => handleCourseColorChange(idx, e.target.value)}
                         onBlur={() => handleCourseColorBlur(idx)}
-                        maxLength={7}
+                        maxLength={24}
                         className={`w-full px-2 py-1 rounded-lg bg-slate-900 border text-xs font-mono text-white uppercase ${
                           invalid ? 'border-rose-500' : 'border-slate-700'
                         }`}
@@ -531,7 +542,7 @@ export function TimetablePaletteModal({
                         value={labInput}
                         onChange={(e) => handleLabChange(e.target.value)}
                         onBlur={handleLabBlur}
-                        maxLength={7}
+                        maxLength={24}
                         className={`w-full px-2 py-1 rounded-lg bg-slate-900 border text-xs font-mono text-white uppercase ${
                           invalidLab ? 'border-rose-500' : 'border-slate-700'
                         }`}
@@ -565,7 +576,7 @@ export function TimetablePaletteModal({
                         value={onlineInput}
                         onChange={(e) => handleOnlineChange(e.target.value)}
                         onBlur={handleOnlineBlur}
-                        maxLength={7}
+                        maxLength={24}
                         className={`w-full px-2 py-1 rounded-lg bg-slate-900 border text-xs font-mono text-white uppercase ${
                           invalidOnline ? 'border-rose-500' : 'border-slate-700'
                         }`}
@@ -641,7 +652,7 @@ export function TimetablePaletteModal({
                   defaultClass: 'ou-course-0',
                 },
                 {
-                  label: 'Thực hành LAB',
+                  label: 'Thực hành / LAB',
                   sub: 'Phòng: NB.PMA408',
                   hex: draft.lab,
                   defaultClass: 'ou-slot-lab',
@@ -681,13 +692,18 @@ export function TimetablePaletteModal({
             </div>
           </div>
 
-          {submitError && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
-              <span>{submitError}</span>
-            </div>
-          )}
         </div>
+
+        {/* Sticky Error Banner above footer so Android users always see validation/save errors immediately */}
+        {submitError && (
+          <div
+            role="alert"
+            className="mx-5 mb-2 p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2 shrink-0"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <span>{submitError}</span>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-slate-900">

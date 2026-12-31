@@ -51,7 +51,7 @@ import {
   preloadLocalVoices,
 } from './lib/personalization';
 import { applyThemeMode, getSavedThemeMode, resolveEffectiveTheme } from './lib/theme';
-import type { TaskCategory } from './lib/taskCategory';
+import { getTaskCategory, type TaskCategory } from './lib/taskCategory';
 import {
   getDefaultMilestoneReminders,
   isTaskEffectivelyClosed,
@@ -99,6 +99,7 @@ import { sendDailyUsagePing } from './lib/usageClient';
 import {
   buildFeedbackResolvedNoticeCopy,
   fetchMyResolvedFeedbacks,
+  getFeedbackNoticeSeenKey,
   loadSeenResolvedFeedbackIds,
   markResolvedFeedbacksSeen,
   type ResolvedFeedbackNotice,
@@ -788,26 +789,48 @@ export function App() {
     setSplashAutoOpen(false);
   }, [splashPreviewTheme, seasonalTheme]);
 
-  // Check if any feedback/bug reported by this user was marked Resolved by Admin -> show warm thank-you notice!
+  // Check if Admin replied / updated status on any feedback submitted by this user -> show toast & Bell notice!
   useEffect(() => {
     if (!authReady || !isOnline) return;
     let cancelled = false;
-    void fetchMyResolvedFeedbacks().then((list) => {
-      if (cancelled) return;
-      setResolvedFeedbacks(list);
-      const seen = loadSeenResolvedFeedbackIds();
-      const fresh = list.filter((fb) => !seen.has(fb.id));
-      if (fresh.length > 0) {
-        const copy = buildFeedbackResolvedNoticeCopy(fresh[0]);
-        markResolvedFeedbacksSeen(fresh.map((f) => f.id));
-        showToast(`${copy.title} ${copy.body}`, {
-          label: 'Xem thông báo',
-          onAction: () => setNotifOpen(true),
+    let lastCheckedAt = 0;
+
+    const checkReplies = () => {
+      const nowMs = Date.now();
+      if (nowMs - lastCheckedAt < 90_000) return;
+      lastCheckedAt = nowMs;
+      void fetchMyResolvedFeedbacks().then((list) => {
+        if (cancelled) return;
+        setResolvedFeedbacks(list);
+        const seen = loadSeenResolvedFeedbackIds();
+        const fresh = list.filter((fb) => {
+          const verKey = getFeedbackNoticeSeenKey(fb);
+          if (seen.has(verKey)) return false;
+          // Backward compatibility: if only bare fb.id was marked seen and no newer repliedAt exists
+          if (seen.has(fb.id) && (!fb.repliedAt || fb.repliedAt === fb.resolvedAt)) {
+            return false;
+          }
+          return true;
         });
-      }
-    });
+        if (fresh.length > 0) {
+          const copy = buildFeedbackResolvedNoticeCopy(fresh[0]);
+          markResolvedFeedbacksSeen(fresh.map((f) => getFeedbackNoticeSeenKey(f)));
+          showToast(`${copy.title} ${copy.body.replace(/\n+/g, ' ')}`, {
+            label: 'Xem thông báo',
+            onAction: () => setNotifOpen(true),
+          });
+        }
+      });
+    };
+
+    checkReplies();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkReplies();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [authReady, isOnline, user?.id, showToast]);
 
@@ -1095,8 +1118,17 @@ export function App() {
   const handleSaveTask = async (
     payload: Omit<TaskItem, 'id' | 'updatedAt' | 'dirty'> & { id?: string },
   ) => {
+    const isPersonal = getTaskCategory(payload) === 'personal';
     await saveTaskLocal(payload);
-    showToast(payload.id ? 'Đã cập nhật Task!' : 'Đã thêm Task mới!');
+    showToast(
+      payload.id
+        ? isPersonal
+          ? 'Đã cập nhật việc cá nhân!'
+          : 'Đã cập nhật Task!'
+        : isPersonal
+          ? 'Đã thêm việc cá nhân mới!'
+          : 'Đã thêm Task mới!',
+    );
     if (navigator.onLine) void syncWithCloud();
   };
 
@@ -1510,7 +1542,11 @@ export function App() {
       patch.campusPreset !== undefined ||
       patch.semesterKey !== undefined;
     await updateSettings(needsCloud ? { ...patch, settingsDirty: true } : patch);
-    showToast('Đã lưu cài đặt.');
+    showToast(
+      patch.timetablePalette !== undefined
+        ? 'Đã lưu bảng màu Thời khóa biểu!'
+        : 'Đã lưu cài đặt.',
+    );
     if (needsCloud && navigator.onLine) void syncWithCloud();
   };
 
@@ -1536,60 +1572,23 @@ export function App() {
         onOpenFeedback={handleOpenFeedback}
         onSyncNow={() => void handleSyncNow()}
         topBanner={
-          samplePreview || toast ? (
-            <>
-              {samplePreview && (
-                <div className="px-3.5 py-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    <strong>Chế độ xem thử TKB mẫu HK {samplePreview.semesterKey}:</strong> Dữ liệu lịch học cá nhân của bạn đang được bảo toàn nguyên vẹn.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSamplePreview(null);
-                      setSelectedScheduleSemester(null);
-                      showToast('Đã thoát chế độ xem thử, khôi phục lịch học cá nhân.');
-                    }}
-                    className="px-3 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
-                  >
-                    Thoát xem thử
-                  </button>
-                </div>
-              )}
-              {/* U03: Mobile in-flow non-overlapping status toast (never covers tab bar or tables on 320x640 / 390x844!) */}
-              {toast && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="md:hidden px-3.5 py-2.5 rounded-2xl bg-slate-800/95 text-slate-100 text-xs font-medium border border-slate-700 shadow-lg flex items-center justify-between gap-2"
-                >
-                  <span className="min-w-0 leading-snug">{toast.msg}</span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {toast.actionLabel && toast.onAction && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const fn = toast.onAction;
-                          setToast(null);
-                          fn?.();
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
-                      >
-                        {toast.actionLabel}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setToast(null)}
-                      aria-label="Đóng thông báo"
-                      className="px-1.5 py-0.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 text-xs font-bold cursor-pointer"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
+          samplePreview ? (
+            <div className="px-3.5 py-2.5 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-xs text-sky-200 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Chế độ xem thử TKB mẫu HK {samplePreview.semesterKey}:</strong> Dữ liệu lịch học cá nhân của bạn đang được bảo toàn nguyên vẹn.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSamplePreview(null);
+                  setSelectedScheduleSemester(null);
+                  showToast('Đã thoát chế độ xem thử, khôi phục lịch học cá nhân.');
+                }}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
+              >
+                Thoát xem thử
+              </button>
+            </div>
           ) : undefined
         }
       >
@@ -1662,7 +1661,7 @@ export function App() {
             initialSectionTab={scheduleSectionTab}
             sectionTabTrigger={scheduleSectionTrigger}
             onUpdateTimetablePalette={(timetablePalette) =>
-              void handleUpdateSettings({ timetablePalette })
+              handleUpdateSettings({ timetablePalette })
             }
             onOpenImport={() => setImportModalOpen(true)}
             onOpenExamImport={() => setExamImportOpen(true)}
@@ -1934,7 +1933,43 @@ export function App() {
         }
       />
 
-      {/* Desktop Toast Notification (Mobile uses non-overlapping in-flow banner above content — U03) */}
+      {/* Mobile Floating Toast (always visible even when scrolled down; sits below top header & never covers bottom tab bar) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="md:hidden fixed top-[calc(env(safe-area-inset-top)+4.25rem)] inset-x-3 z-[85] pointer-events-none flex justify-center"
+        >
+          <div className="pointer-events-auto w-full max-w-md px-3.5 py-2.5 rounded-2xl bg-slate-800/95 text-slate-100 text-xs font-medium border border-slate-700 shadow-2xl backdrop-blur flex items-center justify-between gap-2">
+            <span className="min-w-0 leading-snug">{toast.msg}</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {toast.actionLabel && toast.onAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = toast.onAction;
+                    setToast(null);
+                    fn?.();
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-600 hover:bg-sky-500 text-white whitespace-nowrap cursor-pointer"
+                >
+                  {toast.actionLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Đóng thông báo"
+                className="px-1.5 py-0.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Toast Notification */}
       {toast && (
         <div
           role="status"

@@ -9,8 +9,16 @@ import {
 } from './_shared.js';
 
 type FeedbackCategory = 'bug' | 'feature' | 'ui' | 'other';
+type FeedbackStatus = 'open' | 'resolved' | 'acknowledged' | 'has_feature' | 'declined';
 
 const VALID_CATEGORIES = new Set<FeedbackCategory>(['bug', 'feature', 'ui', 'other']);
+const VALID_STATUSES = new Set<FeedbackStatus>([
+  'open',
+  'resolved',
+  'acknowledged',
+  'has_feature',
+  'declined',
+]);
 const CATEGORY_LABEL: Record<FeedbackCategory, string> = {
   bug: 'Báo lỗi',
   feature: 'Đề xuất',
@@ -22,6 +30,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 interface StoredFeedbackDetails {
   category: FeedbackCategory;
+  status: FeedbackStatus;
   message: string;
   senderName: string;
   senderEmail: string;
@@ -30,7 +39,16 @@ interface StoredFeedbackDetails {
   appPath: string;
   resolved: boolean;
   resolvedAt?: string | null;
+  adminReply?: string;
+  repliedAt?: string | null;
   notifiedAt?: string | null;
+}
+
+function normalizeStatus(raw: unknown, fallbackResolved: boolean): FeedbackStatus {
+  if (typeof raw === 'string' && VALID_STATUSES.has(raw as FeedbackStatus)) {
+    return raw as FeedbackStatus;
+  }
+  return fallbackResolved ? 'resolved' : 'open';
 }
 
 function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDetails {
@@ -40,16 +58,21 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
       const cat = VALID_CATEGORIES.has(p.category as FeedbackCategory)
         ? (p.category as FeedbackCategory)
         : 'other';
+      const status = normalizeStatus(p.status, Boolean(p.resolved));
+      const resolved = status !== 'open';
       return {
         category: cat,
+        status,
         message: typeof p.message === 'string' && p.message.trim() ? p.message.trim() : fallbackSummary,
         senderName: typeof p.senderName === 'string' ? p.senderName.trim() : '',
         senderEmail: typeof p.senderEmail === 'string' ? p.senderEmail.trim() : '',
         senderUserId: typeof p.senderUserId === 'string' ? p.senderUserId.trim() : '',
         device: typeof p.device === 'string' ? p.device.trim() : '',
         appPath: typeof p.appPath === 'string' ? p.appPath.trim() : '',
-        resolved: Boolean(p.resolved),
+        resolved,
         resolvedAt: typeof p.resolvedAt === 'string' ? p.resolvedAt : null,
+        adminReply: typeof p.adminReply === 'string' ? p.adminReply.trim() : '',
+        repliedAt: typeof p.repliedAt === 'string' ? p.repliedAt : null,
         notifiedAt: typeof p.notifiedAt === 'string' ? p.notifiedAt : null,
       };
     } catch {
@@ -58,6 +81,7 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
   }
   return {
     category: 'other',
+    status: 'open',
     message: typeof raw === 'string' && raw.trim() ? raw.trim() : fallbackSummary,
     senderName: '',
     senderEmail: '',
@@ -66,6 +90,8 @@ function parseDetails(raw: unknown, fallbackSummary: string): StoredFeedbackDeta
     appPath: '',
     resolved: false,
     resolvedAt: null,
+    adminReply: '',
+    repliedAt: null,
     notifiedAt: null,
   };
 }
@@ -90,23 +116,59 @@ async function resolveUserIdByEmail(
   return null;
 }
 
-function buildResolvedFeedbackPushPayload(
+function buildFeedbackReplyPushPayload(
   category: FeedbackCategory,
+  status: FeedbackStatus,
+  adminReply: string,
   feedbackId: string,
 ): { title: string; body: string; url: string; tag: string } {
+  const cleanReply = adminReply.trim().slice(0, 220);
+  const replySuffix = cleanReply ? ` Phản hồi: ${cleanReply}` : '';
+  const tag = `ou-feedback-${status}-${feedbackId}`;
+
+  if (status === 'acknowledged') {
+    return {
+      title: '💙 Admin đã ghi nhận góp ý của bạn!',
+      body: cleanReply
+        ? `Admin đã ghi nhận góp ý của bạn: ${cleanReply}`
+        : 'Cảm ơn bạn đã góp ý cho OUMate! Admin đã ghi nhận và sẽ xem xét bổ sung trong bản cập nhật tới nhé.',
+      url: '/?tab=dashboard',
+      tag,
+    };
+  }
+  if (status === 'has_feature') {
+    return {
+      title: '✨ Tính năng bạn hỏi đã có sẵn trên OUMate!',
+      body: cleanReply
+        ? `Tính năng này đã có sẵn trên OUMate: ${cleanReply}`
+        : 'Tính năng bạn đề xuất hiện đã có sẵn trên OUMate rồi nhé! Bạn mở mục Hướng dẫn trong app để xem cách dùng ngay.',
+      url: '/?tab=dashboard',
+      tag,
+    };
+  }
+  if (status === 'declined') {
+    return {
+      title: '💬 Phản hồi từ Admin OUMate',
+      body: cleanReply
+        ? `Cảm ơn bạn đã góp ý: ${cleanReply}`
+        : 'Cảm ơn bạn đã đóng góp ý kiến cho OUMate! Hiện tại đề xuất này chưa phù hợp để triển khai, mong bạn thông cảm và tiếp tục đồng hành nhé.',
+      url: '/?tab=dashboard',
+      tag,
+    };
+  }
   if (category === 'bug') {
     return {
       title: '🎉 Admin đã sửa lỗi bạn báo!',
-      body: 'Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé! Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙',
+      body: `Cảm ơn bạn, admin đã sửa xong lỗi của bạn rồi nhé!${replySuffix || ' Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙'}`,
       url: '/?tab=dashboard',
-      tag: `ou-feedback-resolved-${feedbackId}`,
+      tag,
     };
   }
   return {
     title: '🎉 Góp ý của bạn đã được cập nhật!',
-    body: 'Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé! Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙',
+    body: `Cảm ơn bạn, admin đã xử lý góp ý của bạn rồi nhé!${replySuffix || ' Cảm ơn bạn đã đóng góp cho OUMate, chúc bạn học thật tốt 💙'}`,
     url: '/?tab=dashboard',
-    tag: `ou-feedback-resolved-${feedbackId}`,
+    tag,
   };
 }
 
@@ -182,6 +244,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const detailsObj: StoredFeedbackDetails = {
         category,
+        status: 'open',
         message,
         senderName,
         senderEmail,
@@ -190,6 +253,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         appPath,
         resolved: false,
         resolvedAt: null,
+        adminReply: '',
+        repliedAt: null,
         notifiedAt: null,
       };
 
@@ -267,14 +332,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const resolvedFeedbacks: {
         id: string;
         category: FeedbackCategory;
+        status: FeedbackStatus;
         resolvedAt: string;
+        repliedAt: string;
+        adminReply: string;
         snippet: string;
       }[] = [];
 
       for (const row of rows ?? []) {
         const rowId = String(row.id);
         const d = parseDetails(row.details, String(row.summary ?? ''));
-        if (!d.resolved) continue;
+        if (d.status === 'open' && !d.resolved && !d.adminReply) continue;
 
         const matchesUser =
           Boolean(caller?.id && d.senderUserId && d.senderUserId === caller.id) ||
@@ -288,10 +356,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!matchesUser && !matchesLocalId) continue;
 
         const cleanMsg = d.message.replace(/\s+/g, ' ').trim();
+        const ts = d.repliedAt || d.resolvedAt || String(row.created_at);
         resolvedFeedbacks.push({
           id: rowId,
           category: d.category,
-          resolvedAt: d.resolvedAt || String(row.created_at),
+          status: d.status === 'open' ? 'resolved' : d.status,
+          resolvedAt: d.resolvedAt || ts,
+          repliedAt: ts,
+          adminReply: d.adminReply || '',
           snippet: cleanMsg.slice(0, 75) + (cleanMsg.length > 75 ? '…' : ''),
         });
       }
@@ -351,7 +423,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'PATCH') {
       const body =
         req.body && typeof req.body === 'object'
-          ? (req.body as { id?: string; resolved?: boolean })
+          ? (req.body as {
+              id?: string;
+              resolved?: boolean;
+              status?: FeedbackStatus;
+              adminReply?: string;
+            })
           : {};
       const id = String(body.id ?? '').trim();
       if (!id) {
@@ -372,7 +449,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const current = parseDetails(existing.details, String(existing.summary ?? ''));
-      const nextResolved = Boolean(body.resolved);
+      const nextStatus: FeedbackStatus =
+        typeof body.status === 'string' && VALID_STATUSES.has(body.status as FeedbackStatus)
+          ? (body.status as FeedbackStatus)
+          : body.resolved !== undefined
+            ? body.resolved
+              ? 'resolved'
+              : 'open'
+            : current.status;
+      const nextResolved = nextStatus !== 'open';
+      const hasReplyArg = typeof body.adminReply === 'string';
+      const nextAdminReply = hasReplyArg
+        ? body.adminReply!.trim().slice(0, 800)
+        : (current.adminReply ?? '');
       const nowIso = new Date().toISOString();
 
       let targetUserId = current.senderUserId || '';
@@ -380,27 +469,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         targetUserId = (await resolveUserIdByEmail(admin, current.senderEmail)) || '';
       }
 
-      const shouldSendPush = nextResolved && !current.notifiedAt && Boolean(targetUserId);
+      const statusChanged = nextStatus !== current.status;
+      const replyChanged = nextAdminReply !== (current.adminReply ?? '');
+      const shouldSendPush =
+        nextResolved &&
+        Boolean(targetUserId) &&
+        (!current.notifiedAt || statusChanged || replyChanged);
       let notifiedPush = 0;
 
       if (shouldSendPush) {
         try {
           const pushRes = await sendPushToUser(
             targetUserId,
-            buildResolvedFeedbackPushPayload(current.category, id),
+            buildFeedbackReplyPushPayload(current.category, nextStatus, nextAdminReply, id),
           );
           notifiedPush = pushRes.sent;
         } catch {
-          // Non-blocking: user will still see the in-app thank-you notification!
+          // Non-blocking: user will still see the in-app notification!
         }
       }
+
+      const nextRepliedAt = nextResolved
+        ? statusChanged || replyChanged || !current.repliedAt
+          ? nowIso
+          : current.repliedAt
+        : null;
 
       const updatedDetails: StoredFeedbackDetails = {
         ...current,
         senderUserId: targetUserId || current.senderUserId || '',
+        status: nextStatus,
         resolved: nextResolved,
-        resolvedAt: nextResolved ? nowIso : null,
-        notifiedAt: nextResolved ? (current.notifiedAt || nowIso) : current.notifiedAt,
+        resolvedAt: nextResolved ? current.resolvedAt || nowIso : null,
+        adminReply: nextAdminReply,
+        repliedAt: nextRepliedAt,
+        notifiedAt:
+          nextResolved && (statusChanged || replyChanged || !current.notifiedAt)
+            ? nowIso
+            : current.notifiedAt,
       };
 
       const { error: updErr } = await admin
@@ -415,7 +521,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         ok: true,
         id,
+        status: nextStatus,
         resolved: nextResolved,
+        adminReply: nextAdminReply,
+        repliedAt: nextRepliedAt,
         notifiedPush,
         hasUserTarget: Boolean(targetUserId),
       });

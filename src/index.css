@@ -442,46 +442,26 @@ html[data-theme="light"] .ou-period-cell {
   color: #FFFFFF !important;
 }
 
-/* Dark Mode Calm Multi-Hue Course Cards (distinct per subject, WCAG AA+ contrast) */
-.ou-course-0 {
-  background-color: #1B3B5A;
-  border: 1.5px solid #3B73A8;
-  color: #F1F5F9;
-}
-.ou-course-1 {
-  background-color: #184A45;
-  border: 1.5px solid #2E8B7E;
-  color: #F1F5F9;
-}
-.ou-course-2 {
-  background-color: #36305E;
-  border: 1.5px solid #6E62B5;
-  color: #F1F5F9;
-}
-.ou-course-3 {
-  background-color: #2A4732;
-  border: 1.5px solid #4E855C;
-  color: #F1F5F9;
-}
-.ou-course-4 {
-  background-color: #543B1B;
-  border: 1.5px solid #9E7334;
-  color: #FEF3C7;
-}
+/* Dark Mode Official OU Standard Colors: Blue (Theory/Normal), Red (Practice/Lab), Jade Teal (Online) */
+.ou-course-0,
+.ou-course-1,
+.ou-course-2,
+.ou-course-3,
+.ou-course-4,
 .ou-course-5 {
-  background-color: #522B42;
-  border: 1.5px solid #99547C;
-  color: #FCE7F3;
+  background-color: #16375B;
+  border: 1.5px solid #3B82F6;
+  color: #EFF6FF;
 }
 .ou-slot-lab {
-  background-color: #132538;
-  border: 1.5px solid #38BDF8;
-  color: #E0F2FE;
+  background-color: #4D1926;
+  border: 1.5px solid #FB7185;
+  color: #FFE4E6;
 }
 .ou-slot-online {
-  background-color: #163A42;
-  border: 1.5px solid #22D3EE;
-  color: #ECFEFF;
+  background-color: #113C3B;
+  border: 1.5px solid #2DD4BF;
+  color: #CCFBF1;
 }
 
 /* Force crisp ink contrast inside course cards in Dark Mode */
@@ -495,6 +475,18 @@ html[data-theme="light"] .ou-period-cell {
 .ou-slot-online * {
   color: inherit;
 }
+.ou-slot-badge-lt {
+  background-color: #1D4ED8 !important;
+  color: #FFFFFF !important;
+}
+.ou-slot-badge-th {
+  background-color: #E11D48 !important;
+  color: #FFFFFF !important;
+}
+.ou-slot-badge-online {
+  background-color: #0D9488 !important;
+  color: #FFFFFF !important;
+}
 .ou-slot-online a.ou-online-btn {
   background-color: #0F172A !important;
   color: #FFFFFF !important;
@@ -504,50 +496,30 @@ html[data-theme="light"] .ou-period-cell {
 }
 .ou-slot-online button.ou-online-edit {
   background-color: #0F172A !important;
-  border-color: #22D3EE !important;
-  color: #ECFEFF !important;
+  border-color: #2DD4BF !important;
+  color: #CCFBF1 !important;
 }
 
-/* Light Mode Calm Multi-Hue Course Cards */
-html[data-theme="light"] .ou-course-0 {
-  background-color: #DBEAFE;
-  border: 1.5px solid #93C5FD;
-  color: #0F172A;
-}
-html[data-theme="light"] .ou-course-1 {
-  background-color: #CCFBF1;
-  border: 1.5px solid #5EEAD4;
-  color: #0F172A;
-}
-html[data-theme="light"] .ou-course-2 {
-  background-color: #E0E7FF;
-  border: 1.5px solid #A5B4FC;
-  color: #0F172A;
-}
-html[data-theme="light"] .ou-course-3 {
-  background-color: #DCFCE7;
-  border: 1.5px solid #86EFAC;
-  color: #0F172A;
-}
-html[data-theme="light"] .ou-course-4 {
-  background-color: #FEF3C7;
-  border: 1.5px solid #FCD34D;
-  color: #0F172A;
-}
+/* Light Mode Official OU Standard Colors (matching tienichsv.ou.edu.vn Blue + Red, plus Jade Teal for Online) */
+html[data-theme="light"] .ou-course-0,
+html[data-theme="light"] .ou-course-1,
+html[data-theme="light"] .ou-course-2,
+html[data-theme="light"] .ou-course-3,
+html[data-theme="light"] .ou-course-4,
 html[data-theme="light"] .ou-course-5 {
-  background-color: #FCE7F3;
-  border: 1.5px solid #F9A8D4;
+  background-color: #DBEAFE;
+  border: 1.5px solid #3B82F6;
   color: #0F172A;
 }
 html[data-theme="light"] .ou-slot-lab {
-  background-color: #E0F2FE;
-  border: 1.5px solid #38BDF8;
-  color: #0C4A6E;
+  background-color: #FFE0E6;
+  border: 1.5px solid #F43F5E;
+  color: #4C0519;
 }
 html[data-theme="light"] .ou-slot-online {
-  background-color: #ECFEFF;
-  border: 1.5px solid #22D3EE;
-  color: #164E63;
+  background-color: #CCFBF1;
+  border: 1.5px solid #14B8A6;
+  color: #115E59;
 }
 
 html[data-theme="light"] .ou-course-0 *,
@@ -560,6 +532,18 @@ html[data-theme="light"] .ou-slot-lab *,
 html[data-theme="light"] .ou-slot-online * {
   color: inherit;
 }
+html[data-theme="light"] .ou-slot-badge-lt {
+  background-color: #2563EB !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="light"] .ou-slot-badge-th {
+  background-color: #E11D48 !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="light"] .ou-slot-badge-online {
+  background-color: #0D9488 !important;
+  color: #FFFFFF !important;
+}
 html[data-theme="light"] .ou-slot-online a.ou-online-btn {
   background-color: #0F172A !important;
   color: #FFFFFF !important;
@@ -569,8 +553,8 @@ html[data-theme="light"] .ou-slot-online a.ou-online-btn * {
 }
 html[data-theme="light"] .ou-slot-online button.ou-online-edit {
   background-color: #FFFFFF !important;
-  border-color: #0891B2 !important;
-  color: #164E63 !important;
+  border-color: #0D9488 !important;
+  color: #115E59 !important;
 }
 
 /* Custom hex timetable slot: always inherit computed WCAG contrast ink cleanly in Light & Dark modes */

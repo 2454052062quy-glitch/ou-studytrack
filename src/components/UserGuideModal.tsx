@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
@@ -14,6 +14,7 @@ import {
   Sparkles,
   Timer,
   X,
+  ZoomIn,
 } from 'lucide-react';
 
 interface UserGuideModalProps {
@@ -40,8 +41,61 @@ const GUIDE_TABS: { id: GuideSectionId; label: string; icon: typeof BookOpen }[]
   { id: 'personalize', label: 'Màu, Nền & Voice', icon: Sparkles },
 ];
 
+interface ZoomedGuideImage {
+  src: string;
+  alt: string;
+  caption: string;
+}
+
+function GuideImageCard({
+  src,
+  alt,
+  caption,
+  onZoom,
+}: {
+  src: string;
+  alt: string;
+  caption: string;
+  onZoom: (img: ZoomedGuideImage) => void;
+}) {
+  return (
+    <figure className="rounded-xl border border-slate-800 bg-slate-900/70 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => onZoom({ src, alt, caption })}
+        className="group relative block w-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        aria-label={`Phóng to ảnh: ${alt}`}
+      >
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          className="w-full h-auto block bg-slate-950"
+        />
+        <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-950/85 text-white text-[10.5px] font-semibold border border-white/15 shadow-md group-hover:bg-sky-600 transition">
+          <ZoomIn className="w-3 h-3 shrink-0" />
+          Phóng to
+        </span>
+      </button>
+      <figcaption className="px-3 py-2 text-[11px] text-slate-400 border-t border-slate-800/80 leading-snug">
+        {caption}
+      </figcaption>
+    </figure>
+  );
+}
+
 export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
   const [section, setSection] = useState<GuideSectionId>('start');
+  const [zoomed, setZoomed] = useState<ZoomedGuideImage | null>(null);
+
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomed]);
 
   if (!open) return null;
 
@@ -52,6 +106,9 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Hướng dẫn sử dụng OUMate"
         className="w-full max-w-3xl max-h-[88dvh] flex flex-col rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden"
       >
         {/* Header */}
@@ -79,8 +136,8 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           </button>
         </div>
 
-        {/* Section tabs (clean wrap so all 7 sections stay visible without clipping) */}
-        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex flex-wrap items-center gap-1.5 shrink-0">
+        {/* Section tabs: single compact scrollable row on mobile for generous image reading space, wrapped on tablet/desktop */}
+        <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
           {GUIDE_TABS.map((t) => {
             const Icon = t.icon;
             const active = section === t.id;
@@ -149,21 +206,39 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
 
           {section === 'tkb' && (
             <div className="space-y-3.5">
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                 <div className="font-bold text-white text-sm">1. Nạp TKB chính thức &amp; Link lớp Online</div>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Đăng nhập <code>tienichsv.ou.edu.vn</code> → <strong>Thời khóa biểu dạng học kỳ</strong> → chọn <strong>Thời khóa biểu cá nhân</strong> → bấm <strong>Xuất Excel</strong>.</li>
+                  <li>Đăng nhập <a href="https://tienichsv.ou.edu.vn/#/tkb-hocky" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">tienichsv.ou.edu.vn</a> → <strong>Thời khóa biểu dạng học kỳ</strong> (1) → chọn <strong>Thời khóa biểu cá nhân</strong> (2) → bấm <strong>Xuất Excel</strong> (3).</li>
                   <li>Vào tab <strong>Lịch học</strong> → bấm <strong>Import TKB .xlsx</strong> → chọn đúng cơ sở học (hoặc tự thêm cơ sở mới trong <em>Cài đặt → Khung giờ cơ sở OU</em>).</li>
                   <li>Với buổi <strong>Online</strong>, bấm biểu tượng bút chì để gắn sẵn link Google Meet / Teams / Zoom cho từng môn. Dùng <strong>Xuất .ics</strong> để nhập vào Apple/Google Calendar.</li>
                 </ol>
+
+                <GuideImageCard
+                  src="/guides/guide-tkb-export.jpg"
+                  alt="Hướng dẫn xuất Excel Thời khóa biểu trên tienichsv.ou.edu.vn"
+                  caption="Minh họa trên tienichsv.ou.edu.vn: (1) Thời khóa biểu dạng học kỳ → (2) Chọn TKB cá nhân (cho TKB chính) hoặc Khoa/Môn học (cho Xếp ĐKMH) → (3) Bấm Xuất Excel (.xlsx)."
+                  onZoom={setZoomed}
+                />
+
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                  <strong>Mẹo trên điện thoại:</strong> Nếu mở <code>tienichsv.ou.edu.vn</code> bằng trình duyệt điện thoại mà không thấy nút <strong>Xuất Excel</strong>, hãy vuốt ngang thanh công cụ hoặc bật <strong>Trang web cho máy tính (Desktop Site)</strong> (Chrome: Bấm <code>⋮</code> → tick <em>Trang web cho máy tính</em>; Safari iPhone: Bấm biểu tượng thanh địa chỉ → <em>Yêu cầu trang web cho máy tính</em>).
+                </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                 <div className="font-bold text-white text-sm">2. Lịch thi &amp; Đếm ngược</div>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Vào <code>tienichsv.ou.edu.vn</code> → <strong>Xem lịch thi</strong> → bấm <strong>Xuất Excel</strong>.</li>
+                  <li>Vào <a href="https://tienichsv.ou.edu.vn/#/lichthi" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">tienichsv.ou.edu.vn/#/lichthi</a> → <strong>Xem lịch thi</strong> (1) → chọn đúng học kỳ và <strong>Lịch thi học kỳ cá nhân</strong> (2) → bấm <strong>Xuất Excel</strong> (3).</li>
                   <li>Mở <strong>Lịch học → Lịch thi</strong> → bấm <strong>Nhập Lịch thi .xlsx</strong>. App tự đọc chuẩn ngày thi, phòng thi, giờ bắt đầu, đếm ngược trên <strong>Trang chủ</strong>, hiển thị vào tuần thi tương ứng và tùy chọn tạo Task nhắc trước giờ thi.</li>
                 </ol>
+
+                <GuideImageCard
+                  src="/guides/guide-exam-export.jpg"
+                  alt="Hướng dẫn xuất Excel Lịch thi trên tienichsv.ou.edu.vn"
+                  caption="Minh họa trên tienichsv.ou.edu.vn: (1) Xem lịch thi → (2) Chọn học kỳ & Lịch thi học kỳ cá nhân → (3) Bấm Xuất Excel (.xlsx)."
+                  onZoom={setZoomed}
+                />
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
@@ -175,11 +250,18 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 </ul>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                <div className="font-bold text-white text-sm">4. Xếp lịch Đăng ký môn học (ĐKMH) trước mỗi kỳ</div>
-                <ol className="list-decimal pl-5 space-y-1">
-                  <li>Trong <code>tienichsv.ou.edu.vn/#/tkb-hocky</code>, chọn học kỳ tới → xuất 1 hoặc nhiều file Excel (<em>TKB khoa quản lý SV</em>, <em>TKB môn học</em>, <em>TKB lớp xếp TKB</em>...).</li>
-                  <li>Mở <strong>Lịch học → Xếp ĐKMH</strong> → nạp gộp các file Excel, chọn môn, lọc giảng viên/tiết bận → bấm <strong>Tìm lịch tối ưu</strong> (hỗ trợ chuẩn <strong>học cuốn chiếu OU</strong>), lưu nhiều phương án <strong>PA 1, PA 2...</strong> và copy mã ĐKMH.</li>
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <div className="font-bold text-white text-sm">4. Xếp lịch Đăng ký môn học (ĐKMH) trong 3 bước đơn giản</div>
+                <ol className="list-decimal pl-5 space-y-1.5">
+                  <li>
+                    <strong>Bước 1: Nạp kho môn mở kỳ tới.</strong> Vào <a href="https://tienichsv.ou.edu.vn/#/tkb-hocky" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">tienichsv.ou.edu.vn/#/tkb-hocky</a> → chọn học kỳ mới → ở ô bước (2) trên ảnh mục 1 chọn <em>TKB khoa quản lý sinh viên</em> (có thể xuất thêm <em>TKB môn học</em> nếu đăng ký môn đại cương, học vượt hoặc GDTC) → bấm <strong>Xuất Excel</strong>. Sau đó mở <strong>Lịch học → Xếp ĐKMH</strong> để nạp gộp 1 hoặc nhiều file <code>.xlsx</code>.
+                  </li>
+                  <li>
+                    <strong>Bước 2: Ghép lịch không trùng (Xếp Tự Động hoặc Xếp Thủ Công).</strong> Ở tab <strong>Xếp Tự Động</strong>, chọn các môn dự định học, (tuỳ chọn) chọn cơ sở, giảng viên hoặc tô đỏ các tiết bận → bấm <strong>Tìm lịch tối ưu</strong>. Hệ thống tự ghép đủ cặp <strong>Lý thuyết (LT) + Thực hành (TH)</strong> và kiểm tra trùng theo từng ngày học cuốn chiếu của OU. Bạn có thể chuyển chế độ <strong>Tổng hợp cả kỳ / Xem từng tuần</strong> (<code>‹ / ›</code>) và chạm trực tiếp vào ô môn học để <strong>Đổi nhóm</strong> riêng từng môn. Nếu thích tự ghép, chuyển sang tab <strong>Xếp Thủ Công</strong> để tick từng nhóm.
+                  </li>
+                  <li>
+                    <strong>Bước 3: Lưu phương án chính &amp; dự phòng (Phương án đã lưu).</strong> Khi thấy lịch ưng ý, bấm <strong>Lưu làm phương án đăng ký</strong> để cất thành <strong>PA 1, PA 2, PA 3...</strong> (nên lưu sẵn 2–3 phương án dự phòng phòng trường hợp giờ mở cổng bị hết slot). Tới giờ đăng ký trên <a href="https://dkmh.ou.edu.vn/course-registration/" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">dkmh.ou.edu.vn</a>, mở tab <strong>Phương án đã lưu</strong>: Bảng đối chiếu bên dưới đã xếp đúng thứ tự cột <strong>Mã MH | Nhóm | Tổ | TC | Lớp | Giảng viên | Cơ sở</strong>, chỉ cần chạm vào <strong>Mã MH</strong> để copy 1 chạm dán vào ô lọc của trường.
+                  </li>
                 </ol>
               </div>
             </div>
@@ -209,26 +291,59 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
                 </ul>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                 <div className="font-bold text-white text-sm">3. Lấy link lịch LMS OU (.ics) để quét deadline tự động</div>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Đăng nhập <code>lms.ou.edu.vn</code> (đúng học kỳ hiện tại) → mở <strong>Lịch (Calendar)</strong> → bấm <strong>Xuất lịch (Export calendar)</strong>.</li>
-                  <li>Chọn <strong>Tất cả các sự kiện</strong> + <strong>Sắp tới và gần đây (60 ngày)</strong> → bấm <strong>Lấy URL lịch</strong> và copy link <code>export_execute.php?...</code>.</li>
+                  <li>Đăng nhập <a href="https://lms.ou.edu.vn/" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">lms.ou.edu.vn</a> (đúng học kỳ hiện tại) → cuộn xuống cuối khung <strong>Lịch</strong> → bấm <strong>Quản lí theo dõi</strong> (1).</li>
+                  <li>Ở trang <em>Quản lí theo dõi</em>, bấm nút màu cam <strong>Xuất lịch biểu</strong> (2).</li>
+                  <li>Chọn <strong>Tất cả sự kiện</strong> (3) + <strong>Khoảng tùy chọn</strong> (4, dùng trọn 1 năm không lo hết hạn 60 ngày) → bấm <strong>Lấy địa chỉ mạng của lịch</strong> (5) → bấm <strong>Copy URL</strong> (6).</li>
                   <li>Đăng nhập <strong>Cloud Sync &amp; LMS OU</strong> trong <strong>Cài đặt &amp; Sync</strong> → dán vào ô <strong>Link lịch LMS OU (.ics)</strong> → bấm <strong>Lưu link LMS</strong> rồi bấm <strong>Quét LMS OU</strong>.</li>
                 </ol>
+
+                <div className="space-y-2.5 pt-1">
+                  <GuideImageCard
+                    src="/guides/guide-lms-step1.jpg"
+                    alt="Bước 1 lấy link LMS: Bấm Quản lí theo dõi"
+                    caption="Bước 1: Cuộn xuống cuối khung Lịch trên Bảng điều khiển LMS → bấm Quản lí theo dõi."
+                    onZoom={setZoomed}
+                  />
+                  <GuideImageCard
+                    src="/guides/guide-lms-step2.jpg"
+                    alt="Bước 2 lấy link LMS: Bấm Xuất lịch biểu"
+                    caption="Bước 2: Bấm nút màu cam Xuất lịch biểu ở bên phải màn hình."
+                    onZoom={setZoomed}
+                  />
+                  <GuideImageCard
+                    src="/guides/guide-lms-step3.jpg"
+                    alt="Bước 3 lấy link LMS: Chọn Tất cả sự kiện, Khoảng tùy chọn, Lấy URL và Copy URL"
+                    caption="Bước 3: Chọn Tất cả sự kiện (3) + Khoảng tùy chọn (4) → bấm Lấy địa chỉ mạng của lịch (5) → bấm Copy URL (6) để dán vào OUMate."
+                    onZoom={setZoomed}
+                  />
+                </div>
               </div>
             </div>
           )}
 
           {section === 'gpa' && (
             <div className="space-y-3">
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
                 <div className="font-bold text-white text-sm">1. Phân tích Bảng điểm, Cập nhật bổ sung &amp; Liên kết ĐRL</div>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Vào <code>tienichsv.ou.edu.vn</code> → <strong>Xem điểm</strong> → bấm <strong>Xuất Excel</strong> để tải file <code>Diem.xlsx</code>.</li>
+                  <li>Vào <a href="https://tienichsv.ou.edu.vn/#/diem" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">tienichsv.ou.edu.vn/#/diem</a> → <strong>Xem điểm</strong> (1) → bấm <strong>Xuất Excel</strong> (2) để tải file <code>Diem.xlsx</code>.</li>
                   <li>Mở tab <strong>Bảng điểm &amp; GPA</strong> → bấm <strong>Import Bảng điểm .xlsx</strong>. Hệ thống mặc định <strong>cập nhật bổ sung an toàn</strong>: Tự lọc môn điều kiện/miễn học (GDTC, GDQP, Tiếng Anh căn bản, Bảo lưu), không xóa môn kỳ cũ và không ghi đè điểm đã chốt hay tổng kết khi bạn tải nhầm file cũ.</li>
                   <li><strong>Tự động liên kết sang tab Điểm rèn luyện:</strong> Điểm ĐRL học kỳ, xếp loại và ĐRL tích lũy trong file bảng điểm tự động cập nhật sang tab <strong>Điểm rèn luyện</strong> (có đối chiếu <em>Trùng khớp / Chênh lệch</em> với minh chứng PDF). Nếu file mới có điểm ĐRL hoặc mã nhóm khác với bản đang lưu, app hiện bảng đối chiếu để bạn xác nhận trước khi lưu.</li>
                 </ol>
+
+                <GuideImageCard
+                  src="/guides/guide-grades-export.jpg"
+                  alt="Hướng dẫn xuất Excel Bảng điểm trên tienichsv.ou.edu.vn"
+                  caption="Minh họa trên tienichsv.ou.edu.vn: (1) Chọn mục Xem điểm → (2) Bấm nút Xuất Excel (.xlsx)."
+                  onZoom={setZoomed}
+                />
+
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                  <strong>Mẹo trên điện thoại:</strong> Nếu chưa thấy nút <strong>Xuất Excel</strong> ở góc trên bên phải bảng điểm, hãy bật chế độ <strong>Trang web cho máy tính (Desktop Site)</strong> trên Chrome hoặc Safari.
+                </div>
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
@@ -246,7 +361,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                 <div className="font-bold text-white text-sm">1. Nhập PDF / Paste ĐRL chuẩn 2 quy chế &amp; Chống nhầm kỳ</div>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Đăng nhập <code>renluyensv.ou.edu.vn</code> → chọn học kỳ muốn xem → vào <strong>Xem kết quả rèn luyện</strong> → bấm <strong>In</strong> → chọn <strong>Lưu dưới dạng PDF</strong>.</li>
+                  <li>Đăng nhập <a href="https://renluyensv.ou.edu.vn/" target="_blank" rel="noreferrer" className="text-sky-400 hover:underline font-mono font-semibold">renluyensv.ou.edu.vn</a> → chọn học kỳ muốn xem → vào <strong>Xem kết quả rèn luyện</strong> → bấm <strong>In</strong> → chọn <strong>Lưu dưới dạng PDF</strong>.</li>
                   <li>Vào tab <strong>Điểm rèn luyện</strong> → bấm <strong>Import PDF / Paste ĐRL</strong> → chọn đúng <strong>Kỳ đích</strong> (tách biệt hoàn toàn với kỳ Thời khóa biểu) rồi thả file PDF vào và tick xác nhận kỳ đích trước khi lưu.</li>
                   <li><strong>Tự phát hiện sai quy chế:</strong> Kỳ <code>≤ 253</code> áp khung cũ (<code>20/25/20/25/10</code>, Khá từ 65đ); từ <code>HK1 26–27 (261+)</code> áp khung mới <strong>Thông tư 40/2026</strong> (<code>25/20/20/15/20</code>, Khá từ 70đ). Nếu nạp file kỳ cũ vào kỳ mới (hoặc ngược lại), app tự chặn và gợi ý chuyển đúng học kỳ.</li>
                 </ol>
@@ -306,7 +421,7 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                 <div className="font-bold text-white text-sm">1. Tùy chỉnh bảng màu Thời khóa biểu (#HEX)</div>
                 <p>
-                  Vào tab <strong>Lịch học (TKB)</strong> → bấm nút <strong>Bảng màu</strong> để chọn 1 trong 6 bảng màu có sẵn (<em>Minimal Workspace, Matcha &amp; Sage, Ocean Slate...</em>), dán dãy mã <code>#HEX</code> / link <code>coolors.co</code> hoặc gán màu cố định cho từng môn. Màu chữ sáng/tối tự cân bằng theo chuẩn tương phản WCAG.
+                  Mặc định hệ thống hiển thị màu <strong>Chuẩn cổng OU</strong> (Xanh dương Lý thuyết, Đỏ Thực hành / Lab, Xanh ngọc Online). Vào tab <strong>Lịch học (TKB)</strong> → bấm nút <strong>Bảng màu</strong> để chọn bộ màu gợi ý (<em>Đa sắc 6 màu, Minimal Workspace, Matcha &amp; Sage, Ocean Slate...</em>), dán dãy mã <code>#HEX</code> / link <code>coolors.co</code> hoặc gán màu cố định cho từng môn. Riêng tab <strong>Xếp ĐKMH</strong> có nút <strong>Màu ĐKMH</strong> độc lập hoàn toàn với TKB chính.
                 </p>
               </div>
 
@@ -345,6 +460,45 @@ export function UserGuideModal({ open, onClose }: UserGuideModalProps) {
           </button>
         </div>
       </div>
+      {/* Full-Screen Tap-to-Zoom Lightbox for Guide Screenshots */}
+      {zoomed && (
+        <div
+          className="fixed inset-0 z-[120] bg-slate-950/92 backdrop-blur-sm flex flex-col items-center justify-center p-3 sm:p-6"
+          onClick={() => setZoomed(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Xem phóng to: ${zoomed.alt}`}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl max-h-[92dvh] flex flex-col gap-2.5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                {zoomed.alt}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomed(null)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                Đóng
+              </button>
+            </div>
+            <div className="overflow-auto rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl">
+              <img
+                src={zoomed.src}
+                alt={zoomed.alt}
+                className="w-full h-auto block"
+              />
+            </div>
+            <p className="text-xs text-slate-300 text-center leading-relaxed">
+              {zoomed.caption}
+            </p>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

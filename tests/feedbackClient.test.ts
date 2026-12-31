@@ -33,13 +33,17 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
 
     expect(parsed).toEqual({
       category: 'bug',
+      status: 'resolved',
       message: 'Bàn phím bị zoom nhẹ trên iPhone.',
       senderName: 'Thảo',
       senderEmail: 'thao@example.com',
+      senderUserId: '',
       device: 'iPhone',
       appPath: '/?tab=settings',
       resolved: true,
       resolvedAt: '2026-12-28T00:10:00Z',
+      adminReply: '',
+      repliedAt: null,
     });
 
     const plain = parseFeedbackPayload('Góp ý ngắn không có JSON', 'Fallback');
@@ -59,6 +63,28 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
     expect(copy.title).toContain('Admin đã sửa lỗi');
     expect(copy.body).toContain('Cảm ơn bạn');
     expect(copy.body).toContain('chúc bạn học thật tốt');
+
+    const hasFeatCopy = buildFeedbackResolvedNoticeCopy({
+      id: 'fb-2',
+      category: 'feature',
+      status: 'has_feature',
+      resolvedAt: '2026-12-29T21:05:00+07:00',
+      adminReply: 'Bạn vào Lịch học -> Xếp ĐKMH -> bấm Đổi nhóm nhé!',
+      snippet: 'Muốn đổi riêng 1 môn',
+    });
+    expect(hasFeatCopy.title).toContain('đã có sẵn');
+    expect(hasFeatCopy.body).toContain('bấm Đổi nhóm');
+
+    const declinedCopy = buildFeedbackResolvedNoticeCopy({
+      id: 'fb-3',
+      category: 'feature',
+      status: 'declined',
+      resolvedAt: '2026-12-29T21:05:00+07:00',
+      adminReply: 'Hiện chưa hỗ trợ tự động đăng nhập cổng trường vì lý do bảo mật.',
+      snippet: 'Tự động đăng nhập cổng OU',
+    });
+    expect(declinedCopy.title).toContain('Phản hồi');
+    expect(declinedCopy.body).toContain('lý do bảo mật');
 
     const bell = buildInAppNotifications({
       tasks: [],
@@ -218,34 +244,67 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
       return { statusCode, body };
     };
 
-    // 1. Admin ticks "Đã sửa" on fb1 (even though fb1 predated senderUserId, lookup by email finds studentId!)
-    const patch1 = await callApi({
+    // 1. Admin responds with "Ghi nhận" + custom reply first -> sends Push with custom reply!
+    const patchAck = await callApi({
       method: 'PATCH',
       headers: { authorization: 'Bearer owner-jwt' },
-      body: { id: fb1Id, resolved: true },
+      body: {
+        id: fb1Id,
+        status: 'acknowledged',
+        adminReply: 'Mình đã ghi nhận lỗi 1.5 tín chỉ và đang xử lý nhé!',
+      },
     });
-    expect(patch1.statusCode).toBe(200);
-    expect(patch1.body).toMatchObject({
+    expect(patchAck.statusCode).toBe(200);
+    expect(patchAck.body).toMatchObject({
       ok: true,
       id: fb1Id,
+      status: 'acknowledged',
       resolved: true,
+      adminReply: 'Mình đã ghi nhận lỗi 1.5 tín chỉ và đang xử lý nhé!',
       notifiedPush: 1,
       hasUserTarget: true,
     });
     expect(pushCalls).toHaveLength(1);
     expect(pushCalls[0].userId).toBe(studentId);
-    expect(pushCalls[0].payload.body).toContain('admin đã sửa xong lỗi');
+    expect(pushCalls[0].payload.body).toContain('đang xử lý nhé');
 
-    // Re-toggling resolved a second time does NOT duplicate Push spam!
-    const patch2 = await callApi({
+    // Re-saving unchanged status + reply does NOT duplicate Push spam!
+    const patchDup = await callApi({
       method: 'PATCH',
       headers: { authorization: 'Bearer owner-jwt' },
-      body: { id: fb1Id, resolved: true },
+      body: {
+        id: fb1Id,
+        status: 'acknowledged',
+        adminReply: 'Mình đã ghi nhận lỗi 1.5 tín chỉ và đang xử lý nhé!',
+      },
     });
-    expect(patch2.body.notifiedPush).toBe(0);
+    expect(patchDup.body.notifiedPush).toBe(0);
     expect(pushCalls).toHaveLength(1);
 
-    // 2. Student calls GET ?mine=1 -> receives ONLY their own resolved feedback, ZERO PII & ZERO other users' feedback!
+    // 2. Admin later upgrades to "Đã sửa" with final message -> DOES send updated Push!
+    const patch1 = await callApi({
+      method: 'PATCH',
+      headers: { authorization: 'Bearer owner-jwt' },
+      body: {
+        id: fb1Id,
+        status: 'resolved',
+        adminReply: 'Đã sửa xong lỗi 1.5 tín chỉ rồi, bạn tải lại app nhé!',
+      },
+    });
+    expect(patch1.statusCode).toBe(200);
+    expect(patch1.body).toMatchObject({
+      ok: true,
+      id: fb1Id,
+      status: 'resolved',
+      resolved: true,
+      notifiedPush: 1,
+      hasUserTarget: true,
+    });
+    expect(pushCalls).toHaveLength(2);
+    expect(pushCalls[1].payload.body).toContain('admin đã sửa xong lỗi');
+    expect(pushCalls[1].payload.body).toContain('tải lại app nhé');
+
+    // 3. Student calls GET ?mine=1 -> receives ONLY their own feedback with adminReply, ZERO PII!
     activeCaller = { id: studentId, email: 'student@ou.edu.vn' };
     const mineRes = await callApi({
       method: 'GET',
@@ -257,6 +316,8 @@ describe('feedbackClient (User Feedback, Owner Inbox & Resolved Thank-You Notice
     expect(mineRes.body.resolvedFeedbacks[0]).toMatchObject({
       id: fb1Id,
       category: 'bug',
+      status: 'resolved',
+      adminReply: 'Đã sửa xong lỗi 1.5 tín chỉ rồi, bạn tải lại app nhé!',
     });
     expect(mineRes.body.resolvedFeedbacks[0].senderEmail).toBeUndefined();
     expect(mineRes.body.resolvedFeedbacks[0].senderName).toBeUndefined();
