@@ -374,9 +374,14 @@ export function SettingsPage({
         JSON.stringify(payload, null, 2),
         'application/json;charset=utf-8',
       );
+      const plannerGroupsCount = payload.extras.dkmhPlanner?.state.catalog.length ?? 0;
+      const plannerPlansCount =
+        payload.extras.dkmhPlanner?.state.plans.filter(
+          (p) => (p.groups?.length ?? p.groupIds.length) > 0,
+        ).length ?? 0;
       setBackupMsg({
         ok: true,
-        msg: `Đã xuất file sao lưu (${payload.db.tasks.length} task, ${payload.db.classSessions.length} buổi TKB, ${payload.db.gradeRecords.length} môn điểm, ${payload.extras.exams.length} lịch thi)!`,
+        msg: `Đã xuất file sao lưu (${payload.db.tasks.length} task, ${payload.db.classSessions.length} buổi TKB, ${payload.db.gradeRecords.length} môn điểm, ${payload.extras.exams.length} lịch thi, ${plannerGroupsCount} nhóm kho ĐKMH & ${plannerPlansCount} phương án)!`,
       });
     } catch (err) {
       setBackupMsg({
@@ -405,9 +410,13 @@ export function SettingsPage({
         return;
       }
       const counts = await restoreOumateBackup(parsed);
+      const plannerSummary =
+        counts.plannerGroups > 0 || counts.plannerPlans > 0
+          ? `, ${counts.plannerGroups} nhóm kho ĐKMH & ${counts.plannerPlans} phương án`
+          : '';
       setBackupMsg({
         ok: true,
-        msg: `Đã khôi phục thành công: ${counts.tasks} task, ${counts.sessions} buổi TKB, ${counts.grades} môn điểm, ${counts.drl} mục ĐRL, ${counts.exams} lịch thi!`,
+        msg: `Đã khôi phục thành công: ${counts.tasks} task, ${counts.sessions} buổi TKB, ${counts.grades} môn điểm, ${counts.drl} mục ĐRL, ${counts.exams} lịch thi${plannerSummary}!`,
       });
     } catch (err) {
       setBackupMsg({
@@ -2117,7 +2126,7 @@ export function SettingsPage({
                   Sao lưu &amp; Khôi phục dữ liệu (.json)
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                  Xuất toàn bộ TKB, Lịch thi, Chuyên cần, Ghi chú môn, GPA, ĐRL &amp; Task ra 1 file dự phòng duy nhất để chuyển máy hoặc dùng Offline.
+                  Gồm: <strong>TKB, Lịch thi, Chuyên cần, Ghi chú môn, GPA &amp; Giả lập, ĐRL, Công việc, Kho môn &amp; Phương án Xếp ĐKMH, Bảng màu TKB &amp; ĐKMH</strong>. Không xuất mật khẩu, token đăng nhập, link LMS riêng tư hay tùy chọn hiển thị Bảng/Thẻ trên từng thiết bị.
                 </p>
               </div>
 

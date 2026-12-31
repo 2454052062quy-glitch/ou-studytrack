@@ -6,6 +6,7 @@ import type {
   GradeRecord,
   SemesterSummary,
   TaskItem,
+  TimetablePalette,
 } from '../types/models';
 import { loadHomeAddress, saveHomeAddress } from './campusWeather';
 import {
@@ -21,6 +22,12 @@ import {
   type PersonalizationConfig,
 } from './personalization';
 import {
+  loadPersistedPlannerState,
+  savePersistedPlannerState,
+  sanitizePersistedPlannerState,
+  type PersistedPlannerState,
+} from './plannerStorage';
+import {
   loadAttendanceMap,
   loadCourseNotes,
   loadSessionMarkers,
@@ -32,6 +39,17 @@ import {
   type CourseNote,
   type SessionMarker,
 } from './studyExtras';
+import {
+  loadPlannerPalette,
+  sanitizeTimetablePalette,
+  savePlannerPalette,
+} from './timetablePalette';
+
+export interface OumateBackupDkmhPlanner {
+  schemaVersion: 1;
+  state: PersistedPlannerState;
+  plannerPalette?: TimetablePalette;
+}
 
 export interface OumateBackupPayload {
   app: 'OUMate';
@@ -54,6 +72,8 @@ export interface OumateBackupPayload {
     lmsUrlUpdatedAt?: string;
     homeAddress: string;
     personalization: PersonalizationConfig;
+    /** Versioned optional DKMH planner + independent planner palette block (QA03). Excludes device-local UI view preference. */
+    dkmhPlanner?: OumateBackupDkmhPlanner;
   };
 }
 
@@ -68,6 +88,15 @@ export async function exportOumateBackup(): Promise<OumateBackupPayload> {
       ensureDefaultSettings(),
     ]);
 
+  // QA03 / B1#5: Never export private credentials / secret auth tokens (such as LMS ICS authtoken URL)
+  const sanitizedSettings: AppSettings = {
+    ...settings,
+    lmsIcsUrl: '',
+  };
+
+  const plannerState = loadPersistedPlannerState();
+  const plannerPalette = loadPlannerPalette();
+
   return {
     app: 'OUMate',
     version: 1,
@@ -78,7 +107,7 @@ export async function exportOumateBackup(): Promise<OumateBackupPayload> {
       gradeRecords,
       semesterSummaries,
       drlActivities,
-      settings,
+      settings: sanitizedSettings,
     },
     extras: {
       exams: loadExams(),
@@ -89,6 +118,11 @@ export async function exportOumateBackup(): Promise<OumateBackupPayload> {
       lmsUrlUpdatedAt: loadLmsUrlUpdatedAt(),
       homeAddress: loadHomeAddress(),
       personalization: loadPersonalizationConfig(),
+      dkmhPlanner: {
+        schemaVersion: 1,
+        state: plannerState,
+        plannerPalette,
+      },
     },
   };
 }
@@ -117,7 +151,11 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
   grades: number;
   drl: number;
   exams: number;
+  plannerGroups: number;
+  plannerPlans: number;
 }> {
+  const existingSettings = await ensureDefaultSettings();
+
   await db.transaction(
     'rw',
     [
@@ -143,7 +181,13 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
         await db.drlActivities.bulkPut(payload.db.drlActivities);
       }
       if (payload.db.settings) {
-        await db.settings.put({ ...payload.db.settings, id: 'default' });
+        // Preserve target's private lmsIcsUrl if the backup intentionally omitted it (QA03)
+        const incomingLmsUrl = (payload.db.settings.lmsIcsUrl ?? '').trim();
+        await db.settings.put({
+          ...payload.db.settings,
+          id: 'default',
+          lmsIcsUrl: incomingLmsUrl || existingSettings.lmsIcsUrl || '',
+        });
       }
     },
   );
@@ -179,11 +223,32 @@ export async function restoreOumateBackup(payload: OumateBackupPayload): Promise
     });
   }
 
+  // QA03: Restore versioned DKMH planner + independent planner palette ONLY when present in payload.
+  // Older backup files lacking `extras.dkmhPlanner` MUST preserve existing target planner data untouched!
+  let plannerGroups = 0;
+  let plannerPlans = 0;
+  const incomingPlanner = payload.extras?.dkmhPlanner;
+  if (incomingPlanner && typeof incomingPlanner === 'object') {
+    if (incomingPlanner.state && typeof incomingPlanner.state === 'object') {
+      const sanitized = sanitizePersistedPlannerState(incomingPlanner.state);
+      savePersistedPlannerState(sanitized);
+      plannerGroups = sanitized.catalog.length;
+      plannerPlans = sanitized.plans.filter(
+        (p) => (p.groups?.length ?? p.groupIds.length) > 0,
+      ).length;
+    }
+    if (incomingPlanner.plannerPalette && typeof incomingPlanner.plannerPalette === 'object') {
+      savePlannerPalette(sanitizeTimetablePalette(incomingPlanner.plannerPalette));
+    }
+  }
+
   return {
     tasks: payload.db.tasks.filter((t) => !t.deletedAt).length,
     sessions: payload.db.classSessions.filter((s) => !s.deletedAt).length,
     grades: payload.db.gradeRecords.filter((g) => !g.deletedAt).length,
     drl: payload.db.drlActivities.filter((d) => !d.deletedAt).length,
     exams: exams.length,
+    plannerGroups,
+    plannerPlans,
   };
 }

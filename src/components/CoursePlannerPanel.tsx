@@ -36,11 +36,16 @@ import {
 } from '../lib/timetablePalette';
 import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import {
+  loadPersistedPlannerState,
+  PLANNER_STORAGE_KEY,
+  type PersistedPlannerState,
+  type SavedPlan,
+} from '../lib/plannerStorage';
+import {
   analyzeCatalogMerge,
   analyzeCourseGroupStructures,
   buildCourseGradeAdvisoryMap,
   buildCourseRegistrationUnits,
-  DEFAULT_PLANNER_FILTERS,
   findAllConflictsBetweenGroups,
   formatPeriodList,
   generateOptimalSchedules,
@@ -76,29 +81,6 @@ interface CoursePlannerPanelProps {
   timetablePalette?: TimetablePalette;
 }
 
-interface SavedPlan {
-  id: string;
-  name: string;
-  groupIds: string[];
-  /** Immutable snapshot of selected groups at save time (DK08/DK09). */
-  groups?: PlannerCourseGroup[];
-  semesterLabel?: string;
-  /** null/undefined = auto-expand when plan contains evening sessions (DK05). */
-  showEvening?: boolean | null;
-  savedAt?: string;
-}
-
-interface PersistedPlannerState {
-  catalog: PlannerCourseGroup[];
-  sources: string[];
-  catalogSemesterLabel: string;
-  requirements: CourseRequirement[];
-  filters: PlannerFilterConfig;
-  plans: SavedPlan[];
-  activePlanId: string;
-  solverShowEveningOverride: boolean | null;
-}
-
 interface PendingMergePayload {
   incomingGroups: PlannerCourseGroup[];
   fileNames: string[];
@@ -116,7 +98,6 @@ interface UndoClearSnapshot {
   activePlanId: string;
 }
 
-const PLANNER_STORAGE_KEY = 'ou-track-dkmh-planner-v1';
 const DKMH_PORTAL_URL = 'https://dkmh.ou.edu.vn/course-registration/';
 const TIENICH_TKB_URL = 'https://tienichsv.ou.edu.vn/#/tkb-hocky';
 
@@ -216,66 +197,7 @@ function resolvePlanGroups(
 }
 
 function loadPlannerState(): PersistedPlannerState {
-  const fallback: PersistedPlannerState = {
-    catalog: [],
-    sources: [],
-    catalogSemesterLabel: '',
-    requirements: [],
-    filters: DEFAULT_PLANNER_FILTERS,
-    plans: [{ id: 'plan-1', name: 'PA 1', groupIds: [], groups: [], showEvening: null }],
-    activePlanId: 'plan-1',
-    solverShowEveningOverride: null,
-  };
-  try {
-    const raw = localStorage.getItem(PLANNER_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PersistedPlannerState>;
-    const catalog = Array.isArray(parsed.catalog) ? parsed.catalog : [];
-    const catalogMap = new Map(catalog.map((g) => [g.id, g]));
-
-    const rawPlans =
-      Array.isArray(parsed.plans) && parsed.plans.length > 0
-        ? parsed.plans
-        : fallback.plans;
-
-    // Non-destructively snapshot legacy v1 plans that only stored groupIds
-    const plans: SavedPlan[] = rawPlans.map((p) => {
-      const groupIds = Array.isArray(p.groupIds) ? p.groupIds : [];
-      const groups = Array.isArray(p.groups)
-        ? p.groups
-        : groupIds
-            .map((id) => catalogMap.get(id))
-            .filter((g): g is PlannerCourseGroup => Boolean(g));
-      return {
-        ...p,
-        groupIds: groups.length > 0 ? groups.map((g) => g.id) : groupIds,
-        groups,
-        showEvening: p.showEvening ?? null,
-      };
-    });
-
-    const inferredLabel =
-      parsed.catalogSemesterLabel || inferSemesterSpan(catalog)?.termLabel || '';
-
-    return {
-      catalog,
-      sources: Array.isArray(parsed.sources) ? parsed.sources : [],
-      catalogSemesterLabel: inferredLabel,
-      requirements: Array.isArray(parsed.requirements) ? parsed.requirements : [],
-      filters: { ...DEFAULT_PLANNER_FILTERS, ...(parsed.filters ?? {}) },
-      plans,
-      activePlanId:
-        parsed.activePlanId && plans.some((p) => p.id === parsed.activePlanId)
-          ? parsed.activePlanId
-          : plans[0].id,
-      solverShowEveningOverride:
-        typeof parsed.solverShowEveningOverride === 'boolean'
-          ? parsed.solverShowEveningOverride
-          : null,
-    };
-  } catch {
-    return fallback;
-  }
+  return loadPersistedPlannerState();
 }
 
 function RoleBadge({ role }: { role: CourseComponentRole }) {
