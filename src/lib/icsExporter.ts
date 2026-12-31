@@ -1,4 +1,5 @@
 import type { ClassSession, TaskItem } from '../types/models';
+import { stripTaskEventPrefix } from './taskHighlight';
 
 function escapeIcsValue(value: string): string {
   return value
@@ -83,7 +84,7 @@ export function exportTasksToIcs(
       `DTSTAMP:${nowStamp}`,
       `DTSTART:${toIcsUtc(startIso)}`,
       `DTEND:${toIcsUtc(t.dueAt)}`,
-      `SUMMARY:${escapeIcsValue(`[${t.source.toUpperCase()}] ${t.title}`)}`,
+      `SUMMARY:${escapeIcsValue(`[${t.source.toUpperCase()}] ${stripTaskEventPrefix(t.title)}`)}`,
       `DESCRIPTION:${escapeIcsValue(
         `${t.description ?? ''}\nTiến độ: ${t.progress}%${t.sourceUrl ? `\nLink: ${t.sourceUrl}` : ''}`.trim(),
       )}`,

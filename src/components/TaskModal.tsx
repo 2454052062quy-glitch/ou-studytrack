@@ -13,6 +13,7 @@ import {
 } from '../lib/taskCategory';
 import {
   applyStudyEventPresetToTitle,
+  detectExplicitStudyEventPrefix,
   detectStudyEventPreset,
   getDefaultMilestoneReminders,
   stripTaskEventPrefix,
@@ -76,15 +77,18 @@ export function TaskModal({
   const [personalTag, setPersonalTag] = useState<string>(
     initialTask ? getPersonalTag(initialTask) || 'Cá nhân' : 'Cá nhân',
   );
+  const initialExplicitPrefix = initialTask
+    ? detectExplicitStudyEventPrefix(initialTask.title)
+    : null;
   const initialPreset: StudyEventPreset = initialTask
     ? detectStudyEventPreset(initialTask)
     : 'normal';
   const [selectedPreset, setSelectedPreset] = useState<StudyEventPreset>(initialPreset);
-  const [presetPinned, setPresetPinned] = useState<boolean>(initialPreset !== 'normal');
+  const [presetPinned, setPresetPinned] = useState<boolean>(
+    Boolean(initialTask) || initialExplicitPrefix !== null || initialPreset !== 'normal',
+  );
   const [title, setTitle] = useState(
-    initialTask && initialPreset !== 'normal'
-      ? stripTaskEventPrefix(initialTask.title)
-      : initialTask?.title ?? '',
+    initialTask ? stripTaskEventPrefix(initialTask.title) : '',
   );
   const [source, setSource] = useState<TaskSource>(initialTask?.source ?? 'manual');
   const [courseCode, setCourseCode] = useState(
@@ -133,7 +137,8 @@ export function TaskModal({
 
   const handleSelectStudyPreset = (preset: StudyEventPreset) => {
     setSelectedPreset(preset);
-    setPresetPinned(preset !== 'normal');
+    // QA04: Clicking ANY preset chip (including 'Thường') locks the user's explicit choice
+    setPresetPinned(true);
     // Strip any old manual bracket prefix from the visible input so it stays clean
     setTitle((prev) => stripTaskEventPrefix(prev));
     if (preset !== 'normal') {
@@ -184,18 +189,28 @@ export function TaskModal({
       const preservedProgress = preservedStatus === 'done' ? 100 : 0;
 
       const isPersonal = category === 'personal';
-      const rawCleanTitle = title.trim();
-      const finalTitle =
-        !isPersonal && selectedPreset !== 'normal'
-          ? detectStudyEventPreset({
-              title: rawCleanTitle,
-              source,
-              courseCode,
-              externalId: initialTask?.externalId ?? null,
-            }) === selectedPreset
-            ? rawCleanTitle
-            : applyStudyEventPresetToTitle(rawCleanTitle, selectedPreset).trim()
-          : rawCleanTitle;
+      const rawCleanTitle = stripTaskEventPrefix(title.trim());
+      let finalTitle = rawCleanTitle;
+      if (!isPersonal) {
+        if (selectedPreset !== 'normal') {
+          // QA04: Always preserve explicit user preset via prefix so keywords like "cuối kỳ" never override it
+          finalTitle = applyStudyEventPresetToTitle(rawCleanTitle, selectedPreset).trim();
+        } else {
+          const inferredWithoutPrefix = detectStudyEventPreset({
+            title: rawCleanTitle,
+            source,
+            courseCode,
+            externalId: initialTask?.externalId ?? null,
+          });
+          // If user chose 'Thường' on a title whose keywords would trigger a milestone badge, lock it explicitly
+          finalTitle =
+            inferredWithoutPrefix !== 'normal'
+              ? applyStudyEventPresetToTitle(rawCleanTitle, 'normal', {
+                  forceExplicitNormal: true,
+                }).trim()
+              : rawCleanTitle;
+        }
+      }
 
       await onSave({
         id: initialTask?.id,

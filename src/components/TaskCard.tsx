@@ -20,8 +20,8 @@ import { formatCountdown, formatReminderLabel } from '../lib/reminderLogic';
 import { getPersonalTag, getStudyCourseCode, isPersonalTask } from '../lib/taskCategory';
 import {
   classifyTaskHighlight,
+  isOfficialImportedExam,
   isTaskAutoPassed,
-  isTimeBoundMilestone,
   stripTaskEventPrefix,
   type TaskHighlightKind,
 } from '../lib/taskHighlight';
@@ -75,17 +75,19 @@ export function TaskCard({
   const personalTag = personal ? getPersonalTag(task) : '';
   const studyCourseCode = getStudyCourseCode(task);
   const highlight = classifyTaskHighlight(task);
-  const isEvent = isTimeBoundMilestone(task);
-  const autoPassed = isTaskAutoPassed(task, now);
+  // QA04: Strictly separate official imported exams (`oumate-exam-*`) from user-created tasks.
+  // Only official imported exams use the non-clickable event badge; user-created tasks ALWAYS keep the completion checkbox!
+  const isOfficialExam = isOfficialImportedExam(task);
+  const autoPassed = isOfficialExam && isTaskAutoPassed(task, now);
   const isClosed = isDone || autoPassed;
   const isMilestone =
     highlight.kind === 'final_exam' ||
     highlight.kind === 'midterm' ||
     highlight.kind === 'presentation' ||
     highlight.kind === 'report';
-  const displayTitle = isMilestone ? stripTaskEventPrefix(task.title) : task.title;
+  const displayTitle = stripTaskEventPrefix(task.title);
   const countdown = formatCountdown(task.dueAt, now);
-  const isEventHappeningNow = !isClosed && isEvent && countdown.minutesLeft <= 0;
+  const isEventHappeningNow = !isClosed && isOfficialExam && countdown.minutesLeft <= 0;
   const src = personal ? PERSONAL_BADGE : SOURCE_BADGE[task.source] ?? SOURCE_BADGE.manual;
 
   const renderHighlightIcon = (kind: TaskHighlightKind, sizeCls = 'w-3 h-3') => {
@@ -130,8 +132,8 @@ export function TaskCard({
   return (
     <div className={`rounded-2xl border transition-all ${compact ? 'p-3 sm:p-3.5' : 'p-3.5 sm:p-4'} ${cardSurfaceCls}`}>
       <div className="flex items-start gap-2.5 sm:gap-3">
-        {/* Left indicator: scheduled events (Thi/Kiểm tra/Thuyết trình) show an event icon; actionable tasks show 1-tap checkbox */}
-        {isEvent && !isDone ? (
+        {/* Left indicator: ONLY official imported exams show a fixed event icon; user-created tasks ALWAYS keep the 1-tap completion checkbox (QA04) */}
+        {isOfficialExam && !isDone ? (
           <div
             title={autoPassed ? 'Sự kiện đã diễn ra' : `${highlight.badgeLabel ?? 'Sự kiện'} theo lịch`}
             className={`mt-0.5 w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
@@ -217,7 +219,7 @@ export function TaskCard({
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>{isEvent ? 'Lúc:' : 'Hạn:'}</span>
+              <span>{isOfficialExam ? 'Lúc:' : 'Hạn:'}</span>
               <strong className="text-slate-200 font-medium">{formatDateTimeVN(task.dueAt)}</strong>
             </span>
             {!compact && task.reminderOffsets.length > 0 && !isClosed && (

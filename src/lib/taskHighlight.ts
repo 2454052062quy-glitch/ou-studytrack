@@ -37,8 +37,10 @@ const PREFIX_MAP: Record<Exclude<StudyEventPreset, 'normal'>, string> = {
   report: '[BÁO CÁO BTL]',
 };
 
+const EXPLICIT_NORMAL_PREFIX = '[THƯỜNG]';
+
 const KNOWN_PREFIX_RE =
-  /^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO)\]\s*/i;
+  /^\s*\[(THI CUỐI KỲ|THI|KIỂM TRA|THUYẾT TRÌNH|BÁO CÁO BTL|BÁO CÁO|THƯỜNG)\]\s*/i;
 
 function normalizeText(raw: string): string {
   return raw
@@ -50,6 +52,22 @@ function normalizeText(raw: string): string {
     .replace(/\s+/g, ' ');
 }
 
+export function isOfficialImportedExam(
+  task: Pick<TaskItem, 'externalId'>,
+): boolean {
+  return Boolean(task.externalId?.startsWith('oumate-exam-'));
+}
+
+export function detectExplicitStudyEventPrefix(title: string): StudyEventPreset | null {
+  const norm = normalizeText(title);
+  if (/^\[thuong\]/.test(norm)) return 'normal';
+  if (/^\[thuyet trinh\]/.test(norm)) return 'presentation';
+  if (/^\[bao cao/.test(norm)) return 'report';
+  if (/^\[kiem tra\]/.test(norm)) return 'midterm';
+  if (/^\[thi cuoi ky\]/.test(norm) || /^\[thi\]/.test(norm)) return 'final_exam';
+  return null;
+}
+
 export function stripTaskEventPrefix(title: string): string {
   const cleaned = title.replace(KNOWN_PREFIX_RE, '').trim();
   return cleaned || title.trim();
@@ -59,40 +77,40 @@ export function detectStudyEventPreset(
   task: Pick<TaskItem, 'title' | 'source' | 'courseCode' | 'externalId'>,
 ): StudyEventPreset {
   if (isPersonalTask(task)) return 'normal';
+  // 1. Official imported exam from Lịch thi Excel always remains final_exam
+  if (isOfficialImportedExam(task)) return 'final_exam';
+
+  // 2. QA04: Explicit user-selected preset prefix ALWAYS takes precedence over keyword inference
+  const explicitPrefix = detectExplicitStudyEventPrefix(task.title);
+  if (explicitPrefix !== null) return explicitPrefix;
+
+  // 3. Keyword inference ONLY when no explicit selection exists — specific deliverable types first!
   const norm = normalizeText(task.title);
   const isDrlContest = task.source === 'drl' || /\bcuoc thi\b/.test(norm);
 
-  if (
-    task.externalId?.startsWith('oumate-exam-') ||
-    /^\[thi cuoi ky\]/.test(norm) ||
-    (!isDrlContest &&
-      (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam|cuoi ky)\b/.test(norm) ||
-        /^(\[thi\]|thi\s+)/.test(norm)))
-  ) {
-    return 'final_exam';
+  if (/\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)) {
+    return 'presentation';
   }
 
   if (
-    /^\[kiem tra\]/.test(norm) ||
-    (!isDrlContest &&
-      /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm))
+    task.source !== 'drl' &&
+    /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm)
+  ) {
+    return 'report';
+  }
+
+  if (
+    !isDrlContest &&
+    /\b(kiem tra|giua ky|midterm|trac nghiem|van dap|test)\b/.test(norm)
   ) {
     return 'midterm';
   }
 
   if (
-    /^\[thuyet trinh\]/.test(norm) ||
-    /\b(thuyet trinh|presentation|bao ve do an|bao ve)\b/.test(norm)
+    !isDrlContest &&
+    (/\b(thi ket thuc|thi cuoi ky|lich thi|final exam)\b/.test(norm) || /^thi\s+/.test(norm))
   ) {
-    return 'presentation';
-  }
-
-  if (
-    /^\[bao cao/.test(norm) ||
-    (task.source !== 'drl' &&
-      /\b(bao cao|bai tap lon|btl|do an|tieu luan|project)\b/.test(norm))
-  ) {
-    return 'report';
+    return 'final_exam';
   }
 
   return 'normal';
@@ -101,9 +119,15 @@ export function detectStudyEventPreset(
 export function applyStudyEventPresetToTitle(
   title: string,
   preset: StudyEventPreset,
+  options?: { forceExplicitNormal?: boolean },
 ): string {
   const base = title.replace(KNOWN_PREFIX_RE, '').trim();
-  if (preset === 'normal') return base;
+  if (preset === 'normal') {
+    if (options?.forceExplicitNormal && base) {
+      return `${EXPLICIT_NORMAL_PREFIX} ${base}`;
+    }
+    return base;
+  }
   const prefix = PREFIX_MAP[preset];
   return base ? `${prefix} ${base}` : `${prefix} `;
 }
@@ -179,13 +203,17 @@ export function classifyTaskHighlight(
 }
 
 /**
- * Time-bound scheduled events (Thi cuối kỳ, Kiểm tra, Thuyết trình) happen at a fixed time
- * rather than being "submitted late". Once 2 hours pass after their start time, they automatically
- * transition to "Đã diễn ra" instead of turning red "Quá hạn" and forcing manual ticking.
+ * Time-bound scheduled events happen at a fixed time (official imported exams, scheduled
+ * in-class midterms/presentations without submission verbs like "nộp"). Once 2 hours pass
+ * after their start time, they automatically transition to "Đã diễn ra" in notifications.
+ * Submission tasks (e.g., "Nộp bài thuyết trình...") remain actionable deadlines.
  */
 export function isTimeBoundMilestone(
   task: Pick<TaskItem, 'title' | 'source' | 'courseCode' | 'priority' | 'externalId'>,
 ): boolean {
+  if (isOfficialImportedExam(task)) return true;
+  const norm = normalizeText(stripTaskEventPrefix(task.title));
+  if (/\b(nop|submit|hoan thanh|lam bai)\b/.test(norm)) return false;
   const kind = classifyTaskHighlight(task).kind;
   return kind === 'final_exam' || kind === 'midterm' || kind === 'presentation';
 }

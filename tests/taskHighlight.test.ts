@@ -3,9 +3,12 @@ import {
   applyStudyEventPresetToTitle,
   classifyTaskHighlight,
   compareTasksByDueAndPriority,
+  detectStudyEventPreset,
   getDefaultMilestoneReminders,
+  isOfficialImportedExam,
   isTaskAutoPassed,
   isTaskEffectivelyClosed,
+  isTimeBoundMilestone,
   stripTaskEventPrefix,
 } from '../src/lib/taskHighlight';
 import type { TaskItem } from '../src/types/models';
@@ -185,5 +188,68 @@ describe('taskHighlight (OU priority colors & no Quiz labels)', () => {
 
     expect(getDefaultMilestoneReminders('final_exam')).toEqual([10080, 4320, 1440, 120]);
     expect(getDefaultMilestoneReminders('presentation')).toEqual([4320, 1440, 120]);
+  });
+
+  it('QA04 (P1): respects explicit preset over "cuối kỳ" keyword, supports Báo cáo / Kiểm tra cuối kỳ & explicit Thường, and separates official imported exams from user tasks', () => {
+    // 1. Exact QA04 repro case: Thuyết trình + "... cuối kỳ"
+    const presTitle = applyStudyEventPresetToTitle(
+      'Nộp bài thuyết trình dự án quản lý hệ thống thông tin nhóm 5 cuối kỳ',
+      'presentation',
+    );
+    const presTask = makeTask({
+      id: 'qa04-pres',
+      title: presTitle,
+      dueAt: '2027-01-01T00:00:00+07:00',
+      priority: 'high',
+    });
+    expect(detectStudyEventPreset(presTask)).toBe('presentation');
+    expect(classifyTaskHighlight(presTask).badgeLabel).toBe('Thuyết trình');
+    expect(stripTaskEventPrefix(presTask.title)).toBe(
+      'Nộp bài thuyết trình dự án quản lý hệ thống thông tin nhóm 5 cuối kỳ',
+    );
+    // User-created task MUST keep completion checkbox (not treated as fixed official exam event!)
+    expect(isOfficialImportedExam(presTask)).toBe(false);
+    expect(isTimeBoundMilestone(presTask)).toBe(false);
+
+    // 2. "Báo cáo cuối kỳ" (both inferred and explicit) -> Báo cáo / BTL (NEVER Thi cuối kỳ)
+    const reportInferred = makeTask({ title: 'Báo cáo cuối kỳ Hệ thống thông tin' });
+    expect(classifyTaskHighlight(reportInferred).kind).toBe('report');
+    expect(classifyTaskHighlight(reportInferred).badgeLabel).toBe('Báo cáo / BTL');
+    expect(isTimeBoundMilestone(reportInferred)).toBe(false);
+
+    const reportExplicit = makeTask({
+      title: applyStudyEventPresetToTitle('Báo cáo cuối kỳ môn Quản trị dự án', 'report'),
+    });
+    expect(classifyTaskHighlight(reportExplicit).kind).toBe('report');
+
+    // 3. "Kiểm tra thử cuối kỳ" -> Kiểm tra (NEVER Thi cuối kỳ) & separated from official exams
+    const quizFinal = makeTask({ title: 'Kiểm tra thử cuối kỳ chương 1-5' });
+    expect(classifyTaskHighlight(quizFinal).kind).toBe('midterm');
+    expect(classifyTaskHighlight(quizFinal).badgeLabel).toBe('Kiểm tra');
+    expect(isOfficialImportedExam(quizFinal)).toBe(false);
+
+    // 4. Explicit "Thường" overrides keyword inference even when title says "Ôn thi cuối kỳ" or "Báo cáo cuối kỳ"
+    const forcedNormalTitle = applyStudyEventPresetToTitle('Ôn thi cuối kỳ với nhóm', 'normal', {
+      forceExplicitNormal: true,
+    });
+    const forcedNormal = makeTask({ title: forcedNormalTitle, priority: 'medium' });
+    expect(detectStudyEventPreset(forcedNormal)).toBe('normal');
+    expect(classifyTaskHighlight(forcedNormal).kind).toBe('normal');
+    expect(classifyTaskHighlight(forcedNormal).badgeLabel).toBeNull();
+    expect(stripTaskEventPrefix(forcedNormal.title)).toBe('Ôn thi cuối kỳ với nhóm');
+
+    // 5. Bare "cuối kỳ" without "thi" does NOT force Thi cuối kỳ
+    const bareFinalTerm = makeTask({ title: 'Nộp bài nhóm 5 cuối kỳ' });
+    expect(classifyTaskHighlight(bareFinalTerm).kind).toBe('normal');
+
+    // 6. Official imported exam (`oumate-exam-*`) IS separated from manual tasks and remains time-bound
+    const officialExam = makeTask({
+      externalId: 'oumate-exam-MISY3303',
+      title: 'Thi Hệ thống thông tin quản lý (NB.C203)',
+      priority: 'high',
+    });
+    expect(isOfficialImportedExam(officialExam)).toBe(true);
+    expect(isTimeBoundMilestone(officialExam)).toBe(true);
+    expect(classifyTaskHighlight(officialExam).badgeLabel).toBe('Thi cuối kỳ');
   });
 });

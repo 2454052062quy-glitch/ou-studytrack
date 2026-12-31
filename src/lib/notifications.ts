@@ -404,7 +404,7 @@ export function buildInAppNotifications(params: {
     const cd = formatCountdown(t.dueAt, now);
     const ctx = formatTaskContextLabel(t);
     const personal = isPersonalTask(t);
-    const cleanTitle = isMajorMilestone ? stripTaskEventPrefix(t.title) : t.title;
+    const cleanTitle = stripTaskEventPrefix(t.title);
     const contextPart = personal
       ? ctx && ctx !== 'Cá nhân'
         ? `Việc cá nhân • ${ctx.replace('Cá nhân • ', '')}`
