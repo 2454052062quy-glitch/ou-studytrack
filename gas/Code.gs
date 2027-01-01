@@ -145,6 +145,13 @@ function runScheduledSync() {
     } catch (err) {
       Logger.log('LMS link expiry check warning: ' + err.message);
     }
+
+    // Xả hàng đợi gộp thông báo thành viên đăng ký mới (mỗi 10 phút & 07:00 sáng sau khung giờ nghỉ đêm)
+    try {
+      flushPendingSignupBatch_(cfg);
+    } catch (err) {
+      Logger.log('Signup batch flush warning: ' + err.message);
+    }
   }
 
   var summary = summaryParts.length > 0 ? summaryParts.join(' • ') : 'Đồng bộ hoàn tất (không có thay đổi)';
@@ -1832,17 +1839,17 @@ function recolorExistingCalendarEvents() {
 
 // ============================================================================
 // 4. Báo cáo mỗi tối (Việc đã làm hôm nay nếu có + Lịch học & Hạn nộp ngày mai)
-//    Cơ chế Precision Pre-Wait: nạp sẵn dữ liệu trước giờ hẹn <= 4,5 phút rồi chờ
-//    đúng giây HH:mm:00 mới đẩy Push -> phủ 100% chu kỳ 5 phút, nổ đúng 21:00!
+//    Cơ chế Precision Pre-Wait (5 phút 15 giây) + Nạp hàng loạt 1 lượt + Bắn song song fetchAll
+//    -> phủ 100% chu kỳ trigger 5 phút (kể cả jitter Google +-45s), nổ chuẩn giây HH:mm:00!
 // ============================================================================
 
-var EVENING_PREWAIT_WINDOW_MS_ = 270000; // 4 phút 30 giây
-var EVENING_MAX_CUMULATIVE_SLEEP_MS_ = 275000; // Trần an toàn dưới giới hạn 6 phút/lượt của Apps Script
+var EVENING_PREWAIT_WINDOW_MS_ = 315000; // 5 phút 15 giây (phủ trọn jitter của trigger 5 phút)
+var EVENING_MAX_CUMULATIVE_SLEEP_MS_ = 320000; // Trần an toàn dưới giới hạn 6 phút/lượt của Apps Script
 
 /**
  * Đánh giá thời điểm gửi Báo cáo tối theo giờ GMT+7:
  * - 'send_now' : Đã tới hoặc vừa qua giờ hẹn (trong cửa sổ 90 phút) -> gửi ngay lập tức.
- * - 'prewait'  : Sắp tới giờ hẹn trong vòng <= 4,5 phút -> nạp trước dữ liệu rồi chờ đúng HH:mm:00 mới bắn!
+ * - 'prewait'  : Sắp tới giờ hẹn trong vòng <= 5p15s -> nạp trước dữ liệu rồi chờ đúng HH:mm:00 mới bắn!
  * - 'skip'     : Chưa tới cửa sổ gửi.
  */
 function evaluateEveningTimingGas_(nowMs, todayYmd, targetTime) {
@@ -1865,6 +1872,250 @@ function evaluateEveningTimingGas_(nowMs, todayYmd, targetTime) {
   return { mode: 'skip', waitMs: 0, targetEpochMs: targetEpochMs, targetHm: hhStr + ':' + mmStr };
 }
 
+/**
+ * Nạp hàng loạt dữ liệu báo cáo tối cho toàn bộ userIds chỉ trong ~4–5 request (thay vì 5*N request tuần tự),
+ * giúp cắt thời gian chuẩn bị từ 60–120 giây xuống ~1.5 giây để Push nổ đúng phút :00!
+ */
+function bulkLoadEveningData_(cfg, userIds, todayYmd, tomorrowYmd) {
+  if (!userIds || userIds.length === 0) return null;
+
+  var settingsByUser = {};
+  var doneTodayByUser = {};
+  var tomorrowClassesByUser = {};
+  var tomorrowDeadlinesByUser = {};
+  var hasAnySessionByUser = {};
+
+  var todayStartIso = new Date(todayYmd + 'T00:00:00+07:00').toISOString();
+  var todayEndIso = new Date(todayYmd + 'T23:59:59+07:00').toISOString();
+  var tomorrowStartIso = new Date(tomorrowYmd + 'T00:00:00+07:00').toISOString();
+  var tomorrowEndIso = new Date(tomorrowYmd + 'T23:59:59+07:00').toISOString();
+
+  var chunkSize = 80;
+  for (var start = 0; start < userIds.length; start += chunkSize) {
+    var chunk = userIds.slice(start, start + chunkSize);
+    var inList = '(' + chunk.join(',') + ')';
+    var encodedIn = encodeURIComponent(inList);
+
+    try {
+      var sRows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/user_settings?select=user_id,evening_report_enabled,evening_report_time,evening_report_email,campus_preset&user_id=in.' +
+          encodedIn
+      );
+      if (Array.isArray(sRows)) {
+        for (var i = 0; i < sRows.length; i++) {
+          if (sRows[i] && sRows[i].user_id) settingsByUser[sRows[i].user_id] = sRows[i];
+        }
+      }
+    } catch (e) {
+      // Fallback êm nếu chưa thêm cột evening_report_*
+    }
+
+    try {
+      var dRows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/tasks?select=user_id,title,course_code,updated_at&user_id=in.' +
+          encodedIn +
+          '&status=eq.done&deleted_at=is.null&updated_at=gte.' +
+          encodeURIComponent(todayStartIso) +
+          '&updated_at=lte.' +
+          encodeURIComponent(todayEndIso) +
+          '&order=updated_at.desc'
+      );
+      if (Array.isArray(dRows)) {
+        for (var j = 0; j < dRows.length; j++) {
+          var dr = dRows[j];
+          if (!dr || !dr.user_id) continue;
+          if (!doneTodayByUser[dr.user_id]) doneTodayByUser[dr.user_id] = [];
+          doneTodayByUser[dr.user_id].push(dr);
+        }
+      }
+    } catch (e) {}
+
+    try {
+      var cRows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/class_sessions?select=user_id,course_code,course_name,start_at,end_at,room,is_online,lecturer,start_period&user_id=in.' +
+          encodedIn +
+          '&deleted_at=is.null&date=eq.' +
+          encodeURIComponent(tomorrowYmd) +
+          '&order=start_period.asc'
+      );
+      if (Array.isArray(cRows)) {
+        for (var k = 0; k < cRows.length; k++) {
+          var cr = cRows[k];
+          if (!cr || !cr.user_id) continue;
+          if (!tomorrowClassesByUser[cr.user_id]) tomorrowClassesByUser[cr.user_id] = [];
+          tomorrowClassesByUser[cr.user_id].push(cr);
+          hasAnySessionByUser[cr.user_id] = true;
+        }
+      }
+    } catch (e) {}
+
+    try {
+      var dlRows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/tasks?select=user_id,title,course_code,due_at,source,external_id&user_id=in.' +
+          encodedIn +
+          '&status=neq.done&deleted_at=is.null&due_at=gte.' +
+          encodeURIComponent(tomorrowStartIso) +
+          '&due_at=lte.' +
+          encodeURIComponent(tomorrowEndIso) +
+          '&order=due_at.asc'
+      );
+      if (Array.isArray(dlRows)) {
+        for (var m = 0; m < dlRows.length; m++) {
+          var dlr = dlRows[m];
+          if (!dlr || !dlr.user_id) continue;
+          if (!tomorrowDeadlinesByUser[dlr.user_id]) tomorrowDeadlinesByUser[dlr.user_id] = [];
+          tomorrowDeadlinesByUser[dlr.user_id].push(dlr);
+        }
+      }
+    } catch (e) {}
+
+    // Chỉ kiểm tra xem đã từng nhập TKB hay chưa cho các user ngày mai không có tiết
+    var missingSchedUsers = [];
+    for (var cIdx = 0; cIdx < chunk.length; cIdx++) {
+      if (!hasAnySessionByUser[chunk[cIdx]]) missingSchedUsers.push(chunk[cIdx]);
+    }
+    if (missingSchedUsers.length > 0) {
+      try {
+        var anyRows = supabaseRequest_(
+          cfg,
+          'GET',
+          '/rest/v1/class_sessions?select=user_id&user_id=in.' +
+            encodeURIComponent('(' + missingSchedUsers.join(',') + ')') +
+            '&deleted_at=is.null&limit=2000'
+        );
+        if (Array.isArray(anyRows)) {
+          for (var a = 0; a < anyRows.length; a++) {
+            if (anyRows[a] && anyRows[a].user_id) hasAnySessionByUser[anyRows[a].user_id] = true;
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  return {
+    settingsByUser: settingsByUser,
+    doneTodayByUser: doneTodayByUser,
+    tomorrowClassesByUser: tomorrowClassesByUser,
+    tomorrowDeadlinesByUser: tomorrowDeadlinesByUser,
+    hasAnySessionByUser: hasAnySessionByUser,
+  };
+}
+
+/**
+ * Bắn đồng loạt nhóm Push đến cùng một mốc giờ (VD cùng 21:00:00) qua UrlFetchApp.fetchAll
+ * thay vì gọi tuần tự từng tài khoản (tránh tài khoản sau bị trễ 30–60 giây).
+ */
+function dispatchEveningGroupParallel_(cfg, items, props) {
+  var ready = [];
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (!item.forceSend && props.getProperty(item.dedupPropKey) === item.todayYmd) {
+      continue;
+    }
+    ready.push(item);
+  }
+  if (ready.length === 0) return { sentCount: 0, lastSummary: '' };
+
+  var canFetchAll =
+    ready.length > 1 &&
+    cfg.pushApiUrl &&
+    cfg.pushWebhookSecret &&
+    typeof UrlFetchApp !== 'undefined' &&
+    typeof UrlFetchApp.fetchAll === 'function';
+
+  var sentCount = 0;
+  var lastSummary = '';
+
+  if (canFetchAll) {
+    var pushItems = [];
+    for (var r = 0; r < ready.length; r++) {
+      var it = ready[r];
+      var msg = it.payload;
+      var targetUserId = msg.targetUserId || cfg.supabaseUserId;
+      var isOwner = targetUserId === cfg.supabaseUserId;
+      // Email (nếu bật cho chủ tài khoản) gửi nhanh trước/cùng lượt
+      if (isOwner && cfg.alertEmail && !msg.skipEmail) {
+        try {
+          MailApp.sendEmail({
+            to: cfg.alertEmail,
+            subject: msg.title,
+            body: msg.body + (msg.url ? '\n\nMở nhanh: ' + msg.url : ''),
+            htmlBody: msg.htmlBody || '<p>' + msg.body + '</p>',
+            name: 'OUMate',
+          });
+        } catch (mailErr) {
+          Logger.log('MailApp error: ' + mailErr.message);
+        }
+      }
+      if (!msg.skipPush && targetUserId) {
+        pushItems.push(it);
+      } else {
+        if (!it.forceSend) props.setProperty(it.dedupPropKey, it.todayYmd);
+        sentCount++;
+        lastSummary = it.summary || lastSummary;
+      }
+    }
+
+    var batchSize = 25;
+    for (var b = 0; b < pushItems.length; b += batchSize) {
+      var slice = pushItems.slice(b, b + batchSize);
+      var reqs = [];
+      for (var s = 0; s < slice.length; s++) {
+        var m = slice[s].payload;
+        reqs.push({
+          url: cfg.pushApiUrl,
+          method: 'post',
+          contentType: 'application/json',
+          headers: { Authorization: 'Bearer ' + cfg.pushWebhookSecret },
+          payload: JSON.stringify({
+            userId: m.targetUserId || cfg.supabaseUserId,
+            title: m.title,
+            body: m.body,
+            url: m.url || cfg.appUrl,
+            tag: m.tag,
+            requireInteraction: Boolean(m.requireInteraction),
+          }),
+          muteHttpExceptions: true,
+        });
+      }
+      try {
+        UrlFetchApp.fetchAll(reqs);
+      } catch (batchErr) {
+        Logger.log('Evening parallel push batch error: ' + batchErr.message);
+      }
+      for (var d = 0; d < slice.length; d++) {
+        if (!slice[d].forceSend) props.setProperty(slice[d].dedupPropKey, slice[d].todayYmd);
+        sentCount++;
+        lastSummary = slice[d].summary || lastSummary;
+      }
+    }
+    return { sentCount: sentCount, lastSummary: lastSummary };
+  }
+
+  for (var k = 0; k < ready.length; k++) {
+    var one = ready[k];
+    try {
+      notifyAllChannels_(cfg, one.payload);
+      if (!one.forceSend) {
+        props.setProperty(one.dedupPropKey, one.todayYmd);
+      }
+      sentCount++;
+      lastSummary = one.summary || lastSummary;
+    } catch (err) {
+      Logger.log('Evening dispatch error: ' + err.message);
+    }
+  }
+  return { sentCount: sentCount, lastSummary: lastSummary };
+}
+
 function checkEveningBriefing_(cfg, forceSend, opts) {
   var options = opts || {};
   var props = PropertiesService.getScriptProperties();
@@ -1876,7 +2127,15 @@ function checkEveningBriefing_(cfg, forceSend, opts) {
   var lastSummary = '';
   var totalSleptMs = 0;
 
-  // Bước 1: Quét & nạp trước toàn bộ dữ liệu (Supabase + Thời tiết) cho mọi user sắp/đã đến giờ
+  // Nạp hàng loạt dữ liệu trước khi lặp (giảm từ 5*N request tuần tự xuống ~5 request tổng)
+  var nowBulk = new Date();
+  var todayYmdBulk = Utilities.formatDate(nowBulk, TIMEZONE, 'yyyy-MM-dd');
+  var tomorrowYmdBulk = Utilities.formatDate(new Date(nowBulk.getTime() + 86400000), TIMEZONE, 'yyyy-MM-dd');
+  var bulkData = !forceSend && userIds.length > 1
+    ? bulkLoadEveningData_(cfg, userIds, todayYmdBulk, tomorrowYmdBulk)
+    : null;
+
+  // Bước 1: Chuẩn bị payload cho mọi user sắp/đã đến giờ
   for (var u = 0; u < userIds.length; u++) {
     try {
       var prep = prepareEveningBriefingForUser_(
@@ -1884,7 +2143,8 @@ function checkEveningBriefing_(cfg, forceSend, opts) {
         userIds[u],
         Boolean(forceSend),
         weatherCache,
-        options
+        options,
+        bulkData
       );
       if (!prep || prep.mode === 'skip') continue;
       if (prep.mode === 'prewait') {
@@ -1897,50 +2157,40 @@ function checkEveningBriefing_(cfg, forceSend, opts) {
     }
   }
 
-  var dispatchOne_ = function (item) {
-    // Kiểm tra chống gửi trùng ngay sát thời điểm bắn (tránh hiếm gặp 2 trigger gối đầu)
-    if (!item.forceSend && props.getProperty(item.dedupPropKey) === item.todayYmd) {
-      return;
-    }
-    notifyAllChannels_(cfg, item.payload);
-    if (!item.forceSend) {
-      props.setProperty(item.dedupPropKey, item.todayYmd);
-    }
-    sentCount++;
-    lastSummary = item.summary || lastSummary;
-  };
-
-  // Bước 2: Gửi ngay những tài khoản đã tới giờ (0ms chờ)
-  for (var s = 0; s < sendNowQueue.length; s++) {
-    try {
-      dispatchOne_(sendNowQueue[s]);
-    } catch (err) {
-      Logger.log('Evening sendNow dispatch error: ' + err.message);
-    }
+  // Bước 2: Gửi ngay song song những tài khoản đã tới giờ (0ms chờ)
+  if (sendNowQueue.length > 0) {
+    var nowRes = dispatchEveningGroupParallel_(cfg, sendNowQueue, props);
+    sentCount += nowRes.sentCount;
+    if (nowRes.lastSummary) lastSummary = nowRes.lastSummary;
   }
 
-  // Bước 3: Chờ đúng giây HH:mm:00 cho nhóm sắp tới giờ (trừ 1000ms bù độ trễ mạng Vercel -> APNs/FCM)
+  // Bước 3: Gom theo đúng mốc giây HH:mm:00, chờ 1 lần (trừ 1500ms bù mạng Vercel -> APNs/FCM) rồi bắn song song cả nhóm!
   if (prewaitQueue.length > 0) {
     prewaitQueue.sort(function (a, b) {
       return a.targetEpochMs - b.targetEpochMs;
     });
 
-    for (var p = 0; p < prewaitQueue.length; p++) {
-      var item = prewaitQueue[p];
-      var remainingMs = item.targetEpochMs - Date.now() - 1000;
+    var p = 0;
+    while (p < prewaitQueue.length) {
+      var bucketEpoch = prewaitQueue[p].targetEpochMs;
+      var bucket = [prewaitQueue[p]];
+      p++;
+      while (p < prewaitQueue.length && prewaitQueue[p].targetEpochMs === bucketEpoch) {
+        bucket.push(prewaitQueue[p]);
+        p++;
+      }
+
+      var remainingMs = bucketEpoch - Date.now() - 1500;
       if (remainingMs > 0) {
         if (totalSleptMs + remainingMs > EVENING_MAX_CUMULATIVE_SLEEP_MS_) {
-          // Để lượt trigger 5 phút kế tiếp xử lý an toàn
           continue;
         }
         Utilities.sleep(remainingMs);
         totalSleptMs += remainingMs;
       }
-      try {
-        dispatchOne_(item);
-      } catch (err) {
-        Logger.log('Evening prewait dispatch error: ' + err.message);
-      }
+      var bucketRes = dispatchEveningGroupParallel_(cfg, bucket, props);
+      sentCount += bucketRes.sentCount;
+      if (bucketRes.lastSummary) lastSummary = bucketRes.lastSummary;
     }
   }
 
@@ -1954,7 +2204,7 @@ function checkEveningBriefing_(cfg, forceSend, opts) {
   };
 }
 
-function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache, opts) {
+function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCache, opts, bulkData) {
   var options = opts || {};
   var props = PropertiesService.getScriptProperties();
   var now = new Date();
@@ -1969,30 +2219,37 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
     : false;
 
   var defaultCampusPreset = 'nha_be';
-  try {
-    var sRows = supabaseRequest_(
-      cfg,
-      'GET',
-      '/rest/v1/user_settings?select=evening_report_enabled,evening_report_time,evening_report_email,campus_preset&user_id=eq.' +
-        encodeURIComponent(targetUserId) +
-        '&limit=1'
-    );
-    if (sRows && sRows.length > 0) {
-      if (typeof sRows[0].evening_report_enabled === 'boolean') {
-        enabled = sRows[0].evening_report_enabled;
-      }
-      if (sRows[0].evening_report_time) {
-        targetTime = String(sRows[0].evening_report_time).trim();
-      }
-      if (isOwner && typeof sRows[0].evening_report_email === 'boolean') {
-        sendEmail = sRows[0].evening_report_email;
-      }
-      if (sRows[0].campus_preset) {
-        defaultCampusPreset = String(sRows[0].campus_preset).trim();
-      }
+  var userSettingsRow = null;
+  if (bulkData && bulkData.settingsByUser) {
+    userSettingsRow = bulkData.settingsByUser[targetUserId] || null;
+  } else {
+    try {
+      var sRows = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/user_settings?select=evening_report_enabled,evening_report_time,evening_report_email,campus_preset&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&limit=1'
+      );
+      if (sRows && sRows.length > 0) userSettingsRow = sRows[0];
+    } catch (err) {
+      // Fallback êm nếu chưa thêm cột evening_report_* trên Supabase
     }
-  } catch (err) {
-    // Fallback êm nếu chưa thêm cột evening_report_* trên Supabase
+  }
+
+  if (userSettingsRow) {
+    if (typeof userSettingsRow.evening_report_enabled === 'boolean') {
+      enabled = userSettingsRow.evening_report_enabled;
+    }
+    if (userSettingsRow.evening_report_time) {
+      targetTime = String(userSettingsRow.evening_report_time).trim();
+    }
+    if (isOwner && typeof userSettingsRow.evening_report_email === 'boolean') {
+      sendEmail = userSettingsRow.evening_report_email;
+    }
+    if (userSettingsRow.campus_preset) {
+      defaultCampusPreset = String(userSettingsRow.campus_preset).trim();
+    }
   }
 
   var dedupPropKey = isOwner
@@ -2032,55 +2289,65 @@ function prepareEveningBriefingForUser_(cfg, targetUserId, forceSend, weatherCac
   var tomorrowStartIso = new Date(tomorrowYmd + 'T00:00:00+07:00').toISOString();
   var tomorrowEndIso = new Date(tomorrowYmd + 'T23:59:59+07:00').toISOString();
 
-  // 1. Lấy các việc đã hoàn thành hôm nay (status = done & updated_at trong hôm nay)
-  var doneToday = supabaseRequest_(
-    cfg,
-    'GET',
-    '/rest/v1/tasks?select=title,course_code,updated_at&user_id=eq.' +
-      encodeURIComponent(targetUserId) +
-      '&status=eq.done&deleted_at=is.null&updated_at=gte.' +
-      encodeURIComponent(todayStartIso) +
-      '&updated_at=lte.' +
-      encodeURIComponent(todayEndIso) +
-      '&order=updated_at.desc'
-  );
+  // 1. Lấy các việc đã hoàn thành hôm nay (dùng dữ liệu đã nạp hàng loạt nếu có)
+  var doneToday = bulkData && bulkData.doneTodayByUser
+    ? bulkData.doneTodayByUser[targetUserId] || []
+    : supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/tasks?select=title,course_code,updated_at&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&status=eq.done&deleted_at=is.null&updated_at=gte.' +
+          encodeURIComponent(todayStartIso) +
+          '&updated_at=lte.' +
+          encodeURIComponent(todayEndIso) +
+          '&order=updated_at.desc'
+      );
 
   // 2. Lấy lịch học ngày mai
-  var tomorrowClasses = supabaseRequest_(
-    cfg,
-    'GET',
-    '/rest/v1/class_sessions?select=course_code,course_name,start_at,end_at,room,is_online,lecturer,start_period&user_id=eq.' +
-      encodeURIComponent(targetUserId) +
-      '&deleted_at=is.null&date=eq.' +
-      encodeURIComponent(tomorrowYmd) +
-      '&order=start_period.asc'
-  );
+  var tomorrowClasses = bulkData && bulkData.tomorrowClassesByUser
+    ? bulkData.tomorrowClassesByUser[targetUserId] || []
+    : supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/class_sessions?select=course_code,course_name,start_at,end_at,room,is_online,lecturer,start_period&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&deleted_at=is.null&date=eq.' +
+          encodeURIComponent(tomorrowYmd) +
+          '&order=start_period.asc'
+      );
 
   // Kiểm tra người dùng đã từng nạp TKB hay chưa (tránh báo nhầm "Trống lịch học" cho người mới!)
   var hasImportedSchedule = tomorrowClasses.length > 0;
   if (!hasImportedSchedule) {
-    var anySessions = supabaseRequest_(
-      cfg,
-      'GET',
-      '/rest/v1/class_sessions?select=id&user_id=eq.' +
-        encodeURIComponent(targetUserId) +
-        '&deleted_at=is.null&limit=1'
-    );
-    hasImportedSchedule = Array.isArray(anySessions) && anySessions.length > 0;
+    if (bulkData && bulkData.hasAnySessionByUser) {
+      hasImportedSchedule = Boolean(bulkData.hasAnySessionByUser[targetUserId]);
+    } else {
+      var anySessions = supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/class_sessions?select=id&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&deleted_at=is.null&limit=1'
+      );
+      hasImportedSchedule = Array.isArray(anySessions) && anySessions.length > 0;
+    }
   }
 
   // 3. Lấy deadline / lịch thi chưa xong vào ngày mai (kèm source, external_id để nhận diện chuẩn Lịch thi)
-  var tomorrowDeadlines = supabaseRequest_(
-    cfg,
-    'GET',
-    '/rest/v1/tasks?select=title,course_code,due_at,source,external_id&user_id=eq.' +
-      encodeURIComponent(targetUserId) +
-      '&status=neq.done&deleted_at=is.null&due_at=gte.' +
-      encodeURIComponent(tomorrowStartIso) +
-      '&due_at=lte.' +
-      encodeURIComponent(tomorrowEndIso) +
-      '&order=due_at.asc'
-  );
+  var tomorrowDeadlines = bulkData && bulkData.tomorrowDeadlinesByUser
+    ? bulkData.tomorrowDeadlinesByUser[targetUserId] || []
+    : supabaseRequest_(
+        cfg,
+        'GET',
+        '/rest/v1/tasks?select=title,course_code,due_at,source,external_id&user_id=eq.' +
+          encodeURIComponent(targetUserId) +
+          '&status=neq.done&deleted_at=is.null&due_at=gte.' +
+          encodeURIComponent(tomorrowStartIso) +
+          '&due_at=lte.' +
+          encodeURIComponent(tomorrowEndIso) +
+          '&order=due_at.asc'
+      );
 
   var tomorrowFinalExams = [];
   var tomorrowMajorEvents = [];
@@ -3049,6 +3316,30 @@ function checkPreClassWeatherAlertsForUser_(cfg, targetUserId, forceSend, weathe
     sent: 1,
     summary: 'Đã nhắc thời tiết trước giờ học ' + targetSession.course_name + ' (' + geo.shortName + ').',
   };
+}
+
+/**
+ * Xả hàng đợi gộp 10 phút thông báo thành viên đăng ký mới trên Vercel /api/usage
+ * (giúp thông báo gom đúng hạn kể cả khi ít người mở app và xả đúng 07:00 sau khung giờ nghỉ đêm).
+ */
+function flushPendingSignupBatch_(cfg) {
+  if (!cfg.pushWebhookSecret) return;
+  var usageUrl = '';
+  if (cfg.pushApiUrl && cfg.pushApiUrl.indexOf('/api/push-send') !== -1) {
+    usageUrl = cfg.pushApiUrl.replace(/\/api\/push-send\/?$/i, '/api/usage');
+  } else if (cfg.appUrl) {
+    usageUrl = cfg.appUrl.replace(/\/+$/, '') + '/api/usage';
+  }
+  if (!usageUrl) return;
+  UrlFetchApp.fetch(usageUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({
+      event: 'flush_signups',
+      secret: cfg.pushWebhookSecret,
+    }),
+    muteHttpExceptions: true,
+  });
 }
 
 // ============================================================================

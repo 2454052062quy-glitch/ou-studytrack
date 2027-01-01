@@ -170,7 +170,8 @@ export function Layout({
   };
 
   return (
-    <div className="ou-app-shell relative isolate min-h-dvh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+    <>
+    <div className="ou-app-shell relative isolate min-h-svh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
       {hasCustomBg && bgObjectUrl && (
         <div
@@ -500,40 +501,41 @@ export function Layout({
           </footer>
         </div>
       </main>
+    </div>
 
-      {/* Mobile Bottom Nav Bar (Android Material & iPhone PWA — 5 clean primary tabs) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 safe-bottom bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/90">
-        <div className="grid grid-cols-5 px-1.5 py-1.5">
-          {MOBILE_BOTTOM_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onChangeTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 min-h-[52px] rounded-2xl text-[10.5px] font-medium active:scale-95 transition select-none cursor-pointer ${
-                  active ? 'text-sky-400 font-semibold' : 'text-slate-400'
+    {/* Mobile Bottom Nav Bar rendered outside .ou-app-shell isolate stacking context with GPU pinning so iOS Safari never freezes it mid-screen */}
+    <nav className="md:hidden ou-mobile-bottom-nav z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/90">
+      <div className="grid grid-cols-5 px-1.5 py-1.5">
+        {MOBILE_BOTTOM_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onChangeTab(item.id)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 min-h-[52px] rounded-2xl text-[10.5px] font-medium active:scale-95 transition select-none cursor-pointer ${
+                active ? 'text-sky-400 font-semibold' : 'text-slate-400'
+              }`}
+            >
+              <div
+                className={`relative px-3 py-1 rounded-full transition-colors ${
+                  active ? 'bg-sky-500/15' : ''
                 }`}
               >
-                <div
-                  className={`relative px-3 py-1 rounded-full transition-colors ${
-                    active ? 'bg-sky-500/15' : ''
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  {item.id === 'tasks' && urgentCount > 0 && (
-                    <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                      {urgentCount}
-                    </span>
-                  )}
-                </div>
-                <span className="leading-tight">{item.shortLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-    </div>
+                <Icon className="w-5 h-5" />
+                {item.id === 'tasks' && urgentCount > 0 && (
+                  <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                    {urgentCount}
+                  </span>
+                )}
+              </div>
+              <span className="leading-tight">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+    </>
   );
 }

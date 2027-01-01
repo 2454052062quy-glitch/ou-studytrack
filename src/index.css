@@ -8,10 +8,8 @@
 }
 
 @layer base {
-  html,
-  body,
-  #root {
-    min-height: 100dvh;
+  html {
+    min-height: 100%;
     width: 100%;
     overflow-x: clip;
     background-color: var(--color-slate-950);
@@ -21,6 +19,17 @@
     text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
+    touch-action: manipulation;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+
+  body,
+  #root {
+    min-height: 100%;
+    width: 100%;
+    background-color: var(--color-slate-950);
+    color: var(--color-slate-100);
+    -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     transition: background-color 0.18s ease, color 0.18s ease;
   }
@@ -617,6 +626,19 @@ html[data-custom-bg="solid"] .ou-app-shell {
 
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px);
+}
+
+/* iOS Safari / standalone PWA GPU-pinned bottom nav: prevents mid-screen detachment on fast momentum scroll or keyboard dismiss */
+.ou-mobile-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 4px) + 1px);
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 input[type="range"].progress-slider {

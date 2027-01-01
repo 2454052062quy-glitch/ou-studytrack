@@ -35,6 +35,11 @@ interface GasContext {
     forceTest: boolean,
   ) => { sent: number; summary: string };
   checkDeadlineReminders_: (cfg: Record<string, unknown>) => { notified: number };
+  checkEveningBriefing_: (
+    cfg: Record<string, unknown>,
+    forceSend: boolean,
+    opts?: Record<string, unknown>,
+  ) => { sent: boolean; sleptMs: number; summary: string };
   prepareEveningBriefingForUser_: (
     cfg: Record<string, unknown>,
     targetUserId: string,
@@ -52,7 +57,14 @@ interface GasContext {
   supabaseRequest_: (...args: unknown[]) => unknown;
   notifyAllChannels_: (cfg: unknown, msg: Record<string, unknown>) => void;
   MailApp?: { sendEmail: (opts: Record<string, unknown>) => void };
-  Utilities: { formatDate: (d: Date, tz: string, fmt: string) => string };
+  UrlFetchApp?: {
+    fetch?: (...args: unknown[]) => unknown;
+    fetchAll?: (reqs: Record<string, unknown>[]) => unknown[];
+  };
+  Utilities: {
+    formatDate: (d: Date, tz: string, fmt: string) => string;
+    sleep?: (ms: number) => void;
+  };
   Logger: { log: (...args: unknown[]) => void };
 }
 
@@ -459,16 +471,16 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(gas.getHolidayPushForDateGas_('2027-06-10', 10)).toBeNull();
   });
 
-  it('covers 100% of a 5-minute trigger cycle for exact 21:00:00 evening report delivery', () => {
+  it('covers 100% of a 5-minute trigger cycle (including GAS jitter up to 5m15s) for exact 21:00:00 delivery', () => {
     const gas = loadGasSandbox();
     const ymd = '2026-12-28';
     const targetMs = new Date('2026-12-28T21:00:00+07:00').getTime();
 
-    // 20:55:10 -> 290s before 21:00 -> skip (next 5-min tick is 21:00:10 -> send_now!)
-    expect(gas.evaluateEveningTimingGas_(targetMs - 290_000, ymd, '21:00').mode).toBe('skip');
+    // 20:54:30 -> 330s before 21:00 -> skip (next 5-min tick lands safely inside 315s pre-wait window!)
+    expect(gas.evaluateEveningTimingGas_(targetMs - 330_000, ymd, '21:00').mode).toBe('skip');
 
-    // Every trigger landing in [20:55:30 .. 20:59:59] enters 'prewait' to sleep cleanly until 21:00:00!
-    for (const secsBefore of [270, 240, 180, 120, 60, 10]) {
+    // Every trigger landing in [20:54:45 .. 20:59:59] enters 'prewait' to sleep cleanly until 21:00:00!
+    for (const secsBefore of [315, 290, 270, 240, 180, 120, 60, 10]) {
       const res = gas.evaluateEveningTimingGas_(targetMs - secsBefore * 1000, ymd, '21:00');
       expect(res.mode).toBe('prewait');
       expect(res.waitMs).toBe(secsBefore * 1000);
@@ -481,6 +493,111 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
 
     // Past 90-minute window -> skip
     expect(gas.evaluateEveningTimingGas_(targetMs + 95 * 60_000, ymd, '21:00').mode).toBe('skip');
+  });
+
+  it('bulk-loads evening briefing data and dispatches multi-user pushes in parallel via UrlFetchApp.fetchAll', () => {
+    const fetchAllBatches: Record<string, unknown>[][] = [];
+    const propsStore = new Map<string, string>();
+    let supabaseCalls = 0;
+
+    const gas = loadGasSandbox({
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: (k: string) => propsStore.get(k) ?? null,
+          setProperty: (k: string, v: string) => {
+            propsStore.set(k, v);
+          },
+        }),
+      },
+      Utilities: {
+        formatDate: (_d: Date, _tz: string, fmt: string) => {
+          if (fmt === 'yyyy-MM-dd') return '2026-12-28';
+          if (fmt === 'dd/MM') return '29/12';
+          if (fmt === 'u') return '2';
+          return '07:00';
+        },
+        sleep: () => {},
+      },
+      UrlFetchApp: {
+        fetchAll: (reqs: Record<string, unknown>[]) => {
+          fetchAllBatches.push(reqs);
+          return reqs.map(() => ({ getResponseCode: () => 200 }));
+        },
+      },
+      evaluateEveningTimingGas_: () => ({
+        mode: 'send_now',
+        waitMs: 0,
+        targetEpochMs: Date.now(),
+        targetHm: '21:00',
+      }),
+      supabaseRequest_: (_cfg: unknown, _method: unknown, reqPath: unknown) => {
+        supabaseCalls += 1;
+        const p = String(reqPath);
+        if (p.includes('push_subscriptions')) {
+          return [{ user_id: 'u-1' }, { user_id: 'u-2' }, { user_id: 'u-3' }];
+        }
+        if (p.includes('user_settings')) {
+          return [
+            { user_id: 'u-1', evening_report_enabled: true, evening_report_time: '21:00' },
+            { user_id: 'u-2', evening_report_enabled: true, evening_report_time: '21:00' },
+            { user_id: 'u-3', evening_report_enabled: true, evening_report_time: '21:00' },
+          ];
+        }
+        if (p.includes('class_sessions')) {
+          return [
+            {
+              user_id: 'u-1',
+              course_code: 'ITEC2303',
+              course_name: 'Phân tích dữ liệu',
+              start_at: '2026-12-29T07:00:00+07:00',
+              end_at: '2026-12-29T11:30:00+07:00',
+              room: 'NBS_ONLINE001',
+              is_online: true,
+              start_period: 1,
+            },
+            {
+              user_id: 'u-2',
+              course_code: 'MISY3301',
+              course_name: 'HTTTQL',
+              start_at: '2026-12-29T07:00:00+07:00',
+              end_at: '2026-12-29T11:30:00+07:00',
+              room: 'NBS_ONLINE002',
+              is_online: true,
+              start_period: 1,
+            },
+            {
+              user_id: 'u-3',
+              course_code: 'BADM2304',
+              course_name: 'Quản trị chiến lược',
+              start_at: '2026-12-29T07:00:00+07:00',
+              end_at: '2026-12-29T11:30:00+07:00',
+              room: 'NBS_ONLINE003',
+              is_online: true,
+              start_period: 1,
+            },
+          ];
+        }
+        return [];
+      },
+    });
+
+    const res = gas.checkEveningBriefing_(
+      {
+        supabaseUserId: 'u-1',
+        pushApiUrl: 'https://oumate.vercel.app/api/push-send',
+        pushWebhookSecret: 'secret-123',
+        appUrl: 'https://oumate.vercel.app',
+      },
+      false,
+    );
+
+    expect(res.sent).toBe(true);
+    expect(res.summary).toContain('3 tài khoản');
+    // Bulk loading uses only 5 total Supabase queries for 3 users (instead of 1 + 3*4 = 13+ sequential queries!)
+    expect(supabaseCalls).toBeLessThanOrEqual(6);
+    // All 3 users dispatched simultaneously in 1 parallel fetchAll batch!
+    expect(fetchAllBatches).toHaveLength(1);
+    expect(fetchAllBatches[0]).toHaveLength(3);
   });
 
   it('skips automatic evening push and avoids "Trống lịch học" on test send when user has not imported TKB', () => {

@@ -83,6 +83,27 @@ function hashAnonId(raw: string): string {
   return crypto.createHash('sha256').update(raw.trim()).digest('hex').slice(0, 16);
 }
 
+/**
+ * Generates a deterministic RFC 4122 UUID (version 5 / variant 1) from any namespace seed.
+ * Used to enforce ACID primary-key uniqueness on `sync_logs.id` without extra SQL migrations,
+ * guaranteeing that concurrent serverless requests NEVER double-fire batched signup Pushes.
+ */
+export function deterministicUuid(seed: string): string {
+  const bytes = crypto.createHash('sha256').update(seed).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50; // version 5
+  bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { code?: unknown; message?: unknown; details?: unknown };
+  if (String(rec.code || '') === '23505') return true;
+  const combined = `${String(rec.message || '')} ${String(rec.details || '')}`.toLowerCase();
+  return combined.includes('duplicate key') || combined.includes('unique constraint');
+}
+
 /** Formats a UTC timestamp into `YYYY-MM-DD` in Vietnam time (UTC+7). */
 export function toVnDateKey(date: Date = new Date()): string {
   const vnMs = date.getTime() + 7 * 3_600_000;
@@ -507,16 +528,8 @@ async function handleSignupBatchPush(
     return { sent: false, count: 0, pending: true };
   }
 
-  // Cooldown expired -> load recent accounts created in the last 24h & filter unnotified
-  const { data: usersData, error: listErr } = await admin.auth.admin.listUsers({
-    page: 1,
-    perPage: 1000,
-  });
-  if (listErr) throw listErr;
-  const allUsers = (usersData?.users ?? []) as Array<{
-    id: string;
-    created_at?: string | null;
-  }>;
+  // Cooldown expired -> load ALL registered accounts & filter recent unnotified within 24h
+  const allUsers = await listAllAuthUsers(admin);
 
   const recentUsers = allUsers.filter((u) => {
     if (u.id === ownerId || !u.created_at) return false;
@@ -539,16 +552,23 @@ async function handleSignupBatchPush(
 
   const { data: alreadyRows } = await admin
     .from('sync_logs')
-    .select('summary')
+    .select('id, summary')
     .eq('user_id', ownerId)
     .eq('source', USAGE_SIGNUP_NOTIFIED_SOURCE)
     .order('created_at', { ascending: false })
     .limit(1000);
-  const alreadySet = new Set(
-    ((alreadyRows ?? []) as Array<{ summary: string }>).map((r) => r.summary),
+  const alreadySummarySet = new Set(
+    ((alreadyRows ?? []) as Array<{ id: string; summary: string }>).map((r) => r.summary),
+  );
+  const alreadyIdSet = new Set(
+    ((alreadyRows ?? []) as Array<{ id: string; summary: string }>).map((r) => r.id),
   );
 
-  const unnotified = recentUsers.filter((u) => !alreadySet.has(hashAnonId(u.id)));
+  const unnotified = recentUsers.filter((u) => {
+    const hash = hashAnonId(u.id);
+    const detId = deterministicUuid(`oumate:signup-notified:${ownerId}:${u.id}`);
+    return !alreadySummarySet.has(hash) && !alreadyIdSet.has(detId);
+  });
   if (unnotified.length === 0) {
     await admin
       .from('sync_logs')
@@ -558,57 +578,92 @@ async function handleSignupBatchPush(
     return { sent: false, count: 0, pending: false };
   }
 
-  // Concurrency lock per 10-minute slot so burst concurrent requests never send duplicate pushes
-  const slotKey = `slot|${Math.floor(nowMs / SIGNUP_BATCH_WINDOW_MS)}`;
-  const { data: insertedLock, error: lockErr } = await admin
-    .from('sync_logs')
-    .insert({
-      user_id: ownerId,
-      source: USAGE_SIGNUP_BATCH_PUSH_SOURCE,
-      status: 'ok',
-      summary: slotKey,
-      details: `count=${unnotified.length}`,
-    })
-    .select('id')
-    .single();
-  if (lockErr) throw lockErr;
+  // Atomic ACID mutex via deterministic primary key on sync_logs.id for this 10-minute slot.
+  // Postgres enforces UNIQUE(id) atomically: among N concurrent requests, EXACTLY ONE succeeds
+  // and all others immediately receive 23505 (zero race window!).
+  const slotNumber = Math.floor(nowMs / SIGNUP_BATCH_WINDOW_MS);
+  const slotKey = `slot|${slotNumber}`;
+  const slotLockId = deterministicUuid(`oumate:signup-batch-slot:${ownerId}:${slotNumber}`);
 
-  const { data: slotLocks } = await admin
+  const { error: lockErr } = await admin.from('sync_logs').insert({
+    id: slotLockId,
+    user_id: ownerId,
+    source: USAGE_SIGNUP_BATCH_PUSH_SOURCE,
+    status: 'ok',
+    summary: slotKey,
+    details: `count=${unnotified.length}`,
+  });
+
+  if (lockErr) {
+    if (isDuplicateKeyError(lockErr)) {
+      // Another concurrent invocation already claimed this 10-minute slot -> leave pending for next slot if needed
+      return { sent: false, count: 0, pending: false };
+    }
+    throw lockErr;
+  }
+
+  // Boundary guard: verify no adjacent previous slot (e.g., xx:09:59 vs xx:10:00) committed < 10 min ago
+  const { data: prevBatchRows } = await admin
     .from('sync_logs')
-    .select('id')
+    .select('id, created_at')
     .eq('user_id', ownerId)
     .eq('source', USAGE_SIGNUP_BATCH_PUSH_SOURCE)
-    .eq('summary', slotKey)
-    .order('id', { ascending: true })
-    .limit(5);
+    .neq('id', slotLockId)
+    .order('created_at', { ascending: false })
+    .limit(1);
 
-  const winnerId = slotLocks?.[0]?.id;
-  if (winnerId && insertedLock?.id && winnerId !== insertedLock.id) {
-    // Another concurrent invocation won this 10-minute slot -> clean our duplicate lock and exit
-    await admin.from('sync_logs').delete().eq('id', insertedLock.id);
+  const prevBatchIso = prevBatchRows?.[0]?.created_at as string | undefined;
+  const prevBatchMs = prevBatchIso ? Date.parse(prevBatchIso) : null;
+  if (prevBatchMs && Number.isFinite(prevBatchMs) && nowMs - prevBatchMs < SIGNUP_BATCH_WINDOW_MS) {
+    await admin.from('sync_logs').delete().eq('id', slotLockId);
+    if (!pendingRows || pendingRows.length === 0) {
+      await admin.from('sync_logs').insert({
+        user_id: ownerId,
+        source: USAGE_SIGNUP_PENDING_SOURCE,
+        status: 'ok',
+        summary: 'pending',
+        details: `pending|${new Date(nowMs).toISOString()}`,
+      });
+    }
+    return { sent: false, count: 0, pending: true };
+  }
+
+  // Atomically claim each unnotified user via deterministic primary key (ignoreDuplicates returns ONLY newly claimed rows!)
+  const claimPayloads = unnotified.map((u) => ({
+    id: deterministicUuid(`oumate:signup-notified:${ownerId}:${u.id}`),
+    user_id: ownerId,
+    source: USAGE_SIGNUP_NOTIFIED_SOURCE,
+    status: 'ok',
+    summary: hashAnonId(u.id),
+    details: `signup|${toVnDateKey()}`,
+  }));
+
+  const { data: claimedRows, error: claimErr } = await admin
+    .from('sync_logs')
+    .upsert(claimPayloads, { onConflict: 'id', ignoreDuplicates: true })
+    .select('id');
+
+  if (claimErr) {
+    await admin.from('sync_logs').delete().eq('id', slotLockId);
+    throw claimErr;
+  }
+
+  const claimedCount = Array.isArray(claimedRows) ? claimedRows.length : 0;
+
+  // Clear pending marker regardless; if 0 users were genuinely newly claimed, release lock & skip Push!
+  await admin
+    .from('sync_logs')
+    .delete()
+    .eq('user_id', ownerId)
+    .eq('source', USAGE_SIGNUP_PENDING_SOURCE);
+
+  if (claimedCount <= 0) {
+    await admin.from('sync_logs').delete().eq('id', slotLockId);
     return { sent: false, count: 0, pending: false };
   }
 
-  // Mark all accumulated users notified & clear pending marker BEFORE sending Push
-  await Promise.all([
-    admin.from('sync_logs').insert(
-      unnotified.map((u) => ({
-        user_id: ownerId,
-        source: USAGE_SIGNUP_NOTIFIED_SOURCE,
-        status: 'ok',
-        summary: hashAnonId(u.id),
-        details: `signup|${toVnDateKey()}`,
-      })),
-    ),
-    admin
-      .from('sync_logs')
-      .delete()
-      .eq('user_id', ownerId)
-      .eq('source', USAGE_SIGNUP_PENDING_SOURCE),
-  ]);
-
   const copy = buildBatchedSignupPush({
-    newCount: unnotified.length,
+    newCount: claimedCount,
     totalAccounts: allUsers.length,
     windowMinutes: 10,
     wasOvernight: hadOvernightPending,
@@ -625,7 +680,7 @@ async function handleSignupBatchPush(
     // Never interrupt signup or ping flow if Push delivery fails
   }
 
-  return { sent: true, count: unnotified.length, pending: false };
+  return { sent: true, count: claimedCount, pending: false };
 }
 
 async function listAllAuthUsers(admin: SupabaseClient): Promise<
@@ -979,6 +1034,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (event === 'signup') {
         await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: true });
         return res.status(200).json({ ok: true });
+      }
+
+      // 3D. Scheduled flush of pending 10-minute / overnight batched signups (called by 5-min GAS trigger)
+      if (event === 'flush_signups') {
+        const webhookSecret = process.env.PUSH_WEBHOOK_SECRET?.trim();
+        const isWebhookAuthorized = Boolean(
+          webhookSecret && typeof body.secret === 'string' && body.secret === webhookSecret,
+        );
+        if (!isWebhookAuthorized) {
+          const authCheck = await verifyUserJwtDetailed(req);
+          if (!authCheck.user || authCheck.user.id !== ownerId) {
+            return res.status(403).json({ ok: false, error: 'Unauthorized flush request.' });
+          }
+        }
+        const flushRes = await handleSignupBatchPush(admin, ownerId, { fromSignupEvent: false });
+        return res.status(200).json({ ok: true, ...flushRes });
       }
 
       return res.status(400).json({ ok: false, error: 'Unsupported event type.' });

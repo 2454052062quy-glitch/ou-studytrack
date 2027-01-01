@@ -44,6 +44,7 @@ interface UsageApiModule {
     title: string;
     body: string;
   };
+  deterministicUuid: (seed: string) => string;
 }
 
 async function loadUsageApi(): Promise<UsageApiModule> {
@@ -305,5 +306,22 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     expect(overnightCopy.title).toContain('Chào buổi sáng');
     expect(overnightCopy.title).toContain('+7 thành viên mới');
     expect(overnightCopy.body).toContain('22:30–07:00');
+  });
+
+  it('produces valid deterministic RFC 4122 UUIDs for atomic Postgres PK mutex locking', async () => {
+    const { deterministicUuid } = await loadUsageApi();
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    const slotA1 = deterministicUuid('oumate:signup-batch-slot:owner-1:299797');
+    const slotA2 = deterministicUuid('oumate:signup-batch-slot:owner-1:299797');
+    const slotB = deterministicUuid('oumate:signup-batch-slot:owner-1:299798');
+    const user1 = deterministicUuid('oumate:signup-notified:owner-1:user-abc');
+    const user2 = deterministicUuid('oumate:signup-notified:owner-1:user-def');
+
+    expect(slotA1).toMatch(uuidRegex);
+    expect(slotA1).toBe(slotA2); // Identical seed -> exact same PK -> Postgres 23505 blocks races atomically!
+    expect(slotA1).not.toBe(slotB);
+    expect(user1).toMatch(uuidRegex);
+    expect(user1).not.toBe(user2);
   });
 });
