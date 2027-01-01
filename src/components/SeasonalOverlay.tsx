@@ -842,9 +842,10 @@ export function SeasonalHeaderAccent({
 }
 
 /**
- * QA14: Confine ambient seasonal particles strictly to the top header band (h-28)
- * and omit fixed bottom-right corner overlays so action buttons like "Tìm lịch tối ưu"
- * are NEVER overlapped on 1280x850+. Honors OS prefers-reduced-motion & Settings off toggle.
+ * Full-viewport ambient seasonal falling particles (`pointer-events-none`, sits above the
+ * app shell and below modals). Fixed bottom-right corner artwork stays omitted so action
+ * buttons like "Tìm lịch tối ưu" are never overlapped on desktop.
+ * Honors OS prefers-reduced-motion, Pomodoro Focus Mode pause, and Settings off toggle.
  */
 export function SeasonalAmbientLayer({
   theme,
@@ -858,7 +859,7 @@ export function SeasonalAmbientLayer({
   return (
     <div
       aria-hidden="true"
-      className="ou-seasonal-ambient fixed top-0 left-0 right-0 h-28 z-[15] pointer-events-none overflow-hidden select-none"
+      className="ou-seasonal-ambient fixed inset-0 z-[15] pointer-events-none overflow-hidden select-none"
     >
       {PARTICLE_SLOTS.map((slot, idx) => (
         <span
