@@ -33,6 +33,12 @@
           document.documentElement.style.colorScheme = eff;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', eff === 'light' ? '#ffffff' : '#0f172a');
+          if (
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone === true
+          ) {
+            document.documentElement.dataset.standalone = 'true';
+          }
         } catch (e) {}
       })();
     </script>

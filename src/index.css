@@ -632,6 +632,59 @@ html[data-custom-bg="solid"] .ou-app-shell {
     overflow: hidden;
     overscroll-behavior: none;
   }
+
+  .ou-app-shell {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+}
+
+/* iOS standalone PWA (black-translucent + viewport-fit=cover) WebKit chin-gap fix:
+   WebKit shrinks `height: 100%` and `fixed; bottom: 0` by ~safe-area-inset-top (~59px),
+   leaving an empty strip below the bottom nav. Strict `height: 100vh` with `position: relative`
+   stretches edge-to-edge behind the iPhone Home Indicator with zero gap! */
+@media (max-width: 767px) and (display-mode: standalone),
+  (max-width: 767px) and (display-mode: fullscreen) {
+  html,
+  body,
+  #root {
+    height: 100vh;
+  }
+
+  .ou-app-shell {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 767px) {
+  html[data-standalone="true"],
+  html[data-standalone="true"] body,
+  html[data-standalone="true"] #root {
+    height: 100vh;
+  }
+
+  html[data-standalone="true"] .ou-app-shell {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+  }
 }
 
 .ou-mobile-main-scroll {

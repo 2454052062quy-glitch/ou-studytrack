@@ -200,7 +200,7 @@ export function Layout({
   };
 
   return (
-    <div className="ou-app-shell max-md:fixed max-md:inset-0 max-md:overflow-hidden md:relative md:min-h-svh isolate bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+    <div className="ou-app-shell md:relative md:min-h-svh isolate bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
       {hasCustomBg && bgObjectUrl && (
         <div
