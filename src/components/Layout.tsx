@@ -165,13 +165,42 @@ export function Layout({
     };
   }, [hasCustomBg, pConfig.bgGlassCards]);
 
+  // iOS Safari / PWA guard: when dismissing the software keyboard after focusing an input,
+  // WebKit can leave window.scrollY > 0 even when html/body are overflow:hidden; snap back cleanly.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let timer: number | null = null;
+    const resetWindowScrollIfMobile = () => {
+      if (window.innerWidth >= 768) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const active = document.activeElement;
+        const isInputFocused =
+          active instanceof HTMLElement &&
+          (active.tagName === 'INPUT' ||
+            active.tagName === 'TEXTAREA' ||
+            active.tagName === 'SELECT' ||
+            active.isContentEditable);
+        if (!isInputFocused && (window.scrollY !== 0 || window.scrollX !== 0)) {
+          window.scrollTo(0, 0);
+        }
+      }, 80);
+    };
+    window.addEventListener('focusout', resetWindowScrollIfMobile);
+    window.addEventListener('orientationchange', resetWindowScrollIfMobile);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener('focusout', resetWindowScrollIfMobile);
+      window.removeEventListener('orientationchange', resetWindowScrollIfMobile);
+    };
+  }, []);
+
   const handleQuickInstall = () => {
     void triggerNativePwaInstall();
   };
 
   return (
-    <>
-    <div className="ou-app-shell relative isolate min-h-svh bg-slate-950 text-slate-100 flex flex-col md:flex-row">
+    <div className="ou-app-shell max-md:fixed max-md:inset-0 max-md:overflow-hidden md:relative md:min-h-svh isolate bg-slate-950 text-slate-100 flex flex-col md:flex-row">
       {/* Optional Custom Wallpaper Layer (100% opt-in, stored locally in IndexedDB) */}
       {hasCustomBg && bgObjectUrl && (
         <div
@@ -377,9 +406,9 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Mobile Header (Android & iPhone) */}
+      {/* Mobile Header (Android & iPhone — flex shrink-0 top bar inside locked shell, never scrolls away!) */}
       <header
-        className="md:hidden sticky top-0 z-30 safe-top bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80"
+        className="md:hidden shrink-0 z-30 safe-top bg-slate-950/95 backdrop-blur-md border-b border-slate-800/80"
         style={
           seasonalTheme
             ? { borderBottomColor: `${seasonalTheme.accentHex}45` }
@@ -482,9 +511,12 @@ export function Layout({
         </div>
       </header>
 
-      {/* Main Content (min-w-0 prevents wide tables from stretching flex layout on 1024px Mac; NO z-index so modals never trap!) */}
-      <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8 flex flex-col">
-        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-7">
+      {/* Main Content: dedicated vertical scroll pane on mobile (<768px) strictly between Header & Bottom Nav; normal document flow on desktop */}
+      <main
+        id="ou-main-scroll"
+        className="flex-1 min-w-0 min-h-0 max-md:overflow-y-auto max-md:overflow-x-hidden ou-mobile-main-scroll md:pl-64 flex flex-col"
+      >
+        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-6 sm:py-7 md:pb-8">
           {topBanner && <div className="mb-3 space-y-2">{topBanner}</div>}
           {children}
           <footer className="md:hidden mt-8 pt-4 border-t border-slate-800/60 text-center text-[11px] text-slate-500">
@@ -501,41 +533,46 @@ export function Layout({
           </footer>
         </div>
       </main>
-    </div>
 
-    {/* Mobile Bottom Nav Bar rendered outside .ou-app-shell isolate stacking context with GPU pinning so iOS Safari never freezes it mid-screen */}
-    <nav className="md:hidden ou-mobile-bottom-nav z-30 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/90">
-      <div className="grid grid-cols-5 px-1.5 py-1.5">
-        {MOBILE_BOTTOM_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onChangeTab(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 min-h-[52px] rounded-2xl text-[10.5px] font-medium active:scale-95 transition select-none cursor-pointer ${
-                active ? 'text-sky-400 font-semibold' : 'text-slate-400'
-              }`}
-            >
-              <div
-                className={`relative px-3 py-1 rounded-full transition-colors ${
-                  active ? 'bg-sky-500/15' : ''
+      {/* Mobile Bottom Nav Bar: flex shrink-0 sibling BELOW scrolling <main> — structurally impossible to float mid-screen on iOS PWA! */}
+      <nav className="md:hidden shrink-0 z-30 safe-bottom bg-slate-900/95 backdrop-blur-md border-t border-slate-800/90">
+        <div className="grid grid-cols-5 px-1.5 py-1.5">
+          {MOBILE_BOTTOM_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (active) {
+                    const mainEl = document.getElementById('ou-main-scroll');
+                    if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                  onChangeTab(item.id);
+                }}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 min-h-[52px] rounded-2xl text-[10.5px] font-medium active:scale-95 transition select-none cursor-pointer ${
+                  active ? 'text-sky-400 font-semibold' : 'text-slate-400'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                {item.id === 'tasks' && urgentCount > 0 && (
-                  <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                    {urgentCount}
-                  </span>
-                )}
-              </div>
-              <span className="leading-tight">{item.shortLabel}</span>
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-    </>
+                <div
+                  className={`relative px-3 py-1 rounded-full transition-colors ${
+                    active ? 'bg-sky-500/15' : ''
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {item.id === 'tasks' && urgentCount > 0 && (
+                    <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                      {urgentCount}
+                    </span>
+                  )}
+                </div>
+                <span className="leading-tight">{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }

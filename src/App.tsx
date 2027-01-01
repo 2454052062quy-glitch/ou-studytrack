@@ -384,6 +384,8 @@ export function App() {
           '',
           nextUrl,
         );
+        const mainScroll = document.getElementById('ou-main-scroll');
+        if (mainScroll) mainScroll.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       } catch {
         // Ignore History API restrictions in sandboxed iframes

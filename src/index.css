@@ -620,25 +620,31 @@ html[data-custom-bg="solid"] .ou-app-shell {
   background-color: transparent !important;
 }
 
+/* On mobile (< 768px), lock the outer viewport and scroll ONLY inside #ou-main-scroll.
+   This makes header & bottom nav normal flex siblings (not fixed over a scrolling body),
+   making it structurally impossible for iOS Safari / standalone PWA to float the bottom nav mid-screen. */
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
+.ou-mobile-main-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px);
-}
-
-/* iOS Safari / standalone PWA GPU-pinned bottom nav: prevents mid-screen detachment on fast momentum scroll or keyboard dismiss */
-.ou-mobile-bottom-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 4px) + 1px);
-  transform: translate3d(0, 0, 0);
-  -webkit-transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
 }
 
 input[type="range"].progress-slider {
