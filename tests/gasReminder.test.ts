@@ -47,6 +47,16 @@ interface GasContext {
     weatherCache: Record<string, unknown>,
     opts?: Record<string, unknown>,
   ) => { mode: string; summary: string; payload?: Record<string, unknown> };
+  ensureFiveMinuteTrigger_: () => boolean;
+  ScriptApp?: {
+    getProjectTriggers: () => Array<{ getHandlerFunction: () => string }>;
+    deleteTrigger: (t: unknown) => void;
+    newTrigger: (fn: string) => {
+      timeBased: () => {
+        everyMinutes: (n: number) => { create: () => void };
+      };
+    };
+  };
   dispatchLmsBatchEmail_: (cfg: Record<string, unknown>, items: Record<string, unknown>[]) => boolean;
   PropertiesService?: {
     getScriptProperties: () => {
@@ -642,5 +652,50 @@ describe('gas/Code.gs (Push-only smart reminders & time-of-day tone)', () => {
     expect(testRes.payload?.title).toBe('📋 Chưa nhập thời khóa biểu');
     expect(String(testRes.payload?.body)).toContain('chưa nhập thời khóa biểu');
     expect(String(testRes.payload?.body)).not.toContain('Không có tiết học');
+  });
+
+  it('automatically upgrades a legacy 10-minute Apps Script trigger to 5 minutes once on next tick', () => {
+    const propsStore = new Map<string, string>();
+    let deletedCount = 0;
+    const createdIntervals: number[] = [];
+
+    const gas = loadGasSandbox({
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: (k: string) => propsStore.get(k) ?? null,
+          setProperty: (k: string, v: string) => {
+            propsStore.set(k, v);
+          },
+        }),
+      },
+      ScriptApp: {
+        getProjectTriggers: () => [
+          { getHandlerFunction: () => 'runScheduledSync' },
+          { getHandlerFunction: () => 'otherHandler' },
+        ],
+        deleteTrigger: () => {
+          deletedCount += 1;
+        },
+        newTrigger: () => ({
+          timeBased: () => ({
+            everyMinutes: (n: number) => ({
+              create: () => {
+                createdIntervals.push(n);
+              },
+            }),
+          }),
+        }),
+      },
+    });
+
+    // First run upgrades 10m -> 5m automatically
+    expect(gas.ensureFiveMinuteTrigger_()).toBe(true);
+    expect(deletedCount).toBe(1);
+    expect(createdIntervals).toEqual([5]);
+    expect(propsStore.get('OUMATE_TRIGGER_INTERVAL_V2')).toBe('5m');
+
+    // Subsequent runs are a fast no-op
+    expect(gas.ensureFiveMinuteTrigger_()).toBe(false);
+    expect(createdIntervals).toEqual([5]);
   });
 });

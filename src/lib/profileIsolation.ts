@@ -6,10 +6,21 @@ import {
   type OumateBackupPayload,
 } from './backupRestore';
 import { saveHomeAddress } from './campusWeather';
-import { clearPersistedSimState, loadPersistedSimState, savePersistedSimState, type PersistedSimState } from './gradeSimStorage';
+import {
+  clearPersistedSimState,
+  hasSimMeaningfulData,
+  loadPersistedSimState,
+  savePersistedSimState,
+  type PersistedSimState,
+} from './gradeSimStorage';
 import { saveLmsUrlUpdatedAt, saveLmsVerifyState } from './lmsLinkHealth';
 import { saveReadNotificationIds } from './notifications';
 import { loadExams, saveExams } from './ouExamParser';
+import {
+  createEmptyPlannerState,
+  hasPersistedPlannerData,
+  savePersistedPlannerState,
+} from './plannerStorage';
 import {
   loadAttendanceMap,
   loadCourseNotes,
@@ -20,6 +31,11 @@ import {
   saveExtrasSyncMeta,
   saveSessionMarkersMap,
 } from './studyExtras';
+import {
+  DEFAULT_TIMETABLE_PALETTE,
+  loadPlannerPalette,
+  savePlannerPalette,
+} from './timetablePalette';
 
 export const PROFILE_OWNER_KEY = 'ou-track-profile-owner-v1';
 const VAULT_PREFIX = 'ou-track-vault-v1:';
@@ -88,6 +104,9 @@ export async function inspectWorkspaceData(): Promise<WorkspaceSummary> {
     activeGrades > 0 ||
     activeDrl > 0 ||
     exams.length > 0 ||
+    hasPersistedPlannerData() ||
+    loadPlannerPalette().mode !== 'default' ||
+    hasSimMeaningfulData(loadPersistedSimState()) ||
     Object.keys(loadCourseNotes()).length > 0 ||
     Object.keys(loadSessionMarkers()).length > 0 ||
     Object.keys(loadAttendanceMap()).length > 0;
@@ -203,7 +222,9 @@ export async function clearActiveWorkspaceToGuest(): Promise<void> {
 
   // Clear localStorage business data & notify active React subscribers immediately
   saveExams([], { fromCloud: true });
-  clearPersistedSimState();
+  clearPersistedSimState({ fromCloud: true });
+  savePersistedPlannerState(createEmptyPlannerState(), { fromCloud: true });
+  savePlannerPalette(DEFAULT_TIMETABLE_PALETTE, { fromCloud: true });
   saveSessionMarkersMap({});
   saveAttendanceMap({});
   saveCourseNotesMap({});
@@ -213,6 +234,9 @@ export async function clearActiveWorkspaceToGuest(): Promise<void> {
     attendanceUpdatedAt: '',
     notesUpdatedAt: '',
     lmsUrlUpdatedAt: '',
+    plannerUpdatedAt: '',
+    plannerPaletteUpdatedAt: '',
+    gradeSimUpdatedAt: '',
     lastSyncedAt: '',
     dirty: false,
   });

@@ -40,6 +40,8 @@ import { resolvePeriodTimeRange } from '../lib/campusPresets';
 import {
   loadPersistedPlannerState,
   PLANNER_STORAGE_KEY,
+  savePersistedPlannerState,
+  subscribePlannerState,
   type PersistedPlannerState,
   type SavedPlan,
 } from '../lib/plannerStorage';
@@ -90,6 +92,7 @@ interface CoursePlannerPanelProps {
   customHours: CustomScheduleHours;
   customCampuses?: CustomCampus[];
   timetablePalette?: TimetablePalette;
+  onPlannerDirty?: () => void;
 }
 
 interface PendingMergePayload {
@@ -1173,6 +1176,7 @@ export function CoursePlannerPanel({
   customHours,
   customCampuses = [],
   timetablePalette,
+  onPlannerDirty,
 }: CoursePlannerPanelProps) {
   const initial = useMemo(() => loadPlannerState(), []);
 
@@ -1293,23 +1297,80 @@ export function CoursePlannerPanel({
   };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const didMountPersistRef = useRef(false);
+  const applyingCloudPlannerRef = useRef(false);
+  const plannerSyncTimerRef = useRef<number | null>(null);
+  const onPlannerDirtyRef = useRef(onPlannerDirty);
+  onPlannerDirtyRef.current = onPlannerDirty;
 
-  // Persist to localStorage cleanly
+  // Live subscription to Cloud Sync & cross-tab updates for Xếp ĐKMH
   useEffect(() => {
+    return subscribePlannerState((cloudState) => {
+      applyingCloudPlannerRef.current = true;
+      setCatalog(cloudState.catalog);
+      setSources(cloudState.sources);
+      setCatalogSemesterLabel(cloudState.catalogSemesterLabel);
+      setRequirements(cloudState.requirements);
+      setFilters(cloudState.filters);
+      setPlans(cloudState.plans);
+      setActivePlanId(cloudState.activePlanId);
+      setSolverShowEveningOverride(cloudState.solverShowEveningOverride);
+      if (
+        cloudState.catalog.length === 0 &&
+        cloudState.plans.some((p) => (p.groups?.length ?? p.groupIds.length) > 0)
+      ) {
+        setPlannerMode('plans');
+      }
+    });
+  }, []);
+
+  // Flush any pending debounced Cloud Sync trigger when leaving Xếp ĐKMH tab
+  useEffect(() => {
+    return () => {
+      if (plannerSyncTimerRef.current !== null) {
+        window.clearTimeout(plannerSyncTimerRef.current);
+        plannerSyncTimerRef.current = null;
+        onPlannerDirtyRef.current?.();
+      }
+    };
+  }, []);
+
+  // Persist to localStorage & mark extras dirty for Cloud Sync on local mutations only
+  useEffect(() => {
+    if (!didMountPersistRef.current) {
+      didMountPersistRef.current = true;
+      return;
+    }
+    if (applyingCloudPlannerRef.current) {
+      applyingCloudPlannerRef.current = false;
+      return;
+    }
+    const prevRaw =
+      typeof localStorage !== 'undefined' ? localStorage.getItem(PLANNER_STORAGE_KEY) : null;
+    const saved = savePersistedPlannerState({
+      catalog,
+      sources,
+      catalogSemesterLabel,
+      requirements,
+      filters,
+      plans,
+      activePlanId,
+      solverShowEveningOverride,
+    });
+    let nextRaw: string | null = null;
     try {
-      const payload: PersistedPlannerState = {
-        catalog,
-        sources,
-        catalogSemesterLabel,
-        requirements,
-        filters,
-        plans,
-        activePlanId,
-        solverShowEveningOverride,
-      };
-      localStorage.setItem(PLANNER_STORAGE_KEY, JSON.stringify(payload));
+      nextRaw = JSON.stringify(saved);
     } catch {
-      // Ignore storage quota issues on huge faculty files
+      nextRaw = null;
+    }
+    if (nextRaw !== null && prevRaw !== nextRaw && onPlannerDirtyRef.current) {
+      if (plannerSyncTimerRef.current !== null) {
+        window.clearTimeout(plannerSyncTimerRef.current);
+      }
+      plannerSyncTimerRef.current = window.setTimeout(() => {
+        plannerSyncTimerRef.current = null;
+        onPlannerDirtyRef.current?.();
+      }, 900);
     }
   }, [
     catalog,

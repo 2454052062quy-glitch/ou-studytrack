@@ -29,6 +29,7 @@ interface UsageApiModule {
     nowMs: number;
     lastPushMs: number | null;
     unnotifiedCount: number;
+    pendingSinceMs?: number | null;
     batchWindowMs?: number;
   }) => {
     shouldSend: boolean;
@@ -306,6 +307,48 @@ describe('usageAnalytics (Privacy-safe Owner Usage Stats & Weekly Digest)', () =
     expect(overnightCopy.title).toContain('Chào buổi sáng');
     expect(overnightCopy.title).toContain('+7 thành viên mới');
     expect(overnightCopy.body).toContain('22:30–07:00');
+
+    // Trailing-edge 10-minute collection window: first signup opens pending window (pendingSinceMs=null -> wait 10m)
+    expect(
+      evaluateSignupBatchDecision({
+        nowMs: baseMs,
+        lastPushMs: null,
+        pendingSinceMs: null,
+        unnotifiedCount: 1,
+      }),
+    ).toEqual({
+      shouldSend: false,
+      waitMsRemaining: 10 * 60_000,
+      isQuietHours: false,
+    });
+
+    // 3 minutes into pending collection window -> still collecting signups (0 push sent!)
+    expect(
+      evaluateSignupBatchDecision({
+        nowMs: baseMs + 3 * 60_000,
+        lastPushMs: null,
+        pendingSinceMs: baseMs,
+        unnotifiedCount: 4,
+      }),
+    ).toEqual({
+      shouldSend: false,
+      waitMsRemaining: 7 * 60_000,
+      isQuietHours: false,
+    });
+
+    // Full 10 minutes after first pending signup AND >= 10 minutes since last push -> flushes 1 combined summary!
+    expect(
+      evaluateSignupBatchDecision({
+        nowMs: baseMs + 10 * 60_000,
+        lastPushMs: baseMs - 20 * 60_000,
+        pendingSinceMs: baseMs,
+        unnotifiedCount: 4,
+      }),
+    ).toEqual({
+      shouldSend: true,
+      waitMsRemaining: 0,
+      isQuietHours: false,
+    });
   });
 
   it('produces valid deterministic RFC 4122 UUIDs for atomic Postgres PK mutex locking', async () => {

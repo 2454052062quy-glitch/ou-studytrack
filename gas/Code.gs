@@ -30,6 +30,7 @@ var DEFAULT_LMS_CALENDAR_NAME = 'LMS & Deadlines OU';
 var DEFAULT_TKB_CALENDAR_NAME = 'TKB OU';
 var DEFAULT_REMINDER_OFFSETS = [1440, 360, 120, 30]; // 24h, 6h, 2h, 30p
 var TIMEZONE = 'Asia/Ho_Chi_Minh';
+var TRIGGER_VERSION_PROP = 'OUMATE_TRIGGER_INTERVAL_V2';
 
 /**
  * Chạy HÀM NÀY 1 LẦN DUY NHẤT sau khi điền Script Properties (hoặc khi nâng cấp từ 10 phút -> 5 phút)
@@ -47,7 +48,41 @@ function setupTriggers() {
     .everyMinutes(5)
     .create();
 
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      var props = PropertiesService.getScriptProperties();
+      if (props && typeof props.setProperty === 'function') {
+        props.setProperty(TRIGGER_VERSION_PROP, '5m');
+      }
+    }
+  } catch (err) {
+    Logger.log('Save trigger version prop warning: ' + err.message);
+  }
+
   Logger.log('Đã tạo trigger tự động chạy runScheduledSync() mỗi 5 phút (bắn Báo cáo tối đúng giờ chọn)!');
+}
+
+/**
+ * Tự động chuyển trigger định kỳ cũ (10 phút) sang 5 phút ngay ở lượt chạy kế tiếp
+ * sau khi chủ dự án dán bản Code.gs mới lên script.google.com và bấm Lưu (không lo quên chạy tay setupTriggers).
+ */
+function ensureFiveMinuteTrigger_() {
+  if (typeof PropertiesService === 'undefined' || typeof ScriptApp === 'undefined') {
+    return false;
+  }
+  if (typeof ScriptApp.getProjectTriggers !== 'function' || typeof ScriptApp.newTrigger !== 'function') {
+    return false;
+  }
+  var props = PropertiesService.getScriptProperties();
+  if (!props || typeof props.getProperty !== 'function' || typeof props.setProperty !== 'function') {
+    return false;
+  }
+  if (props.getProperty(TRIGGER_VERSION_PROP) === '5m') {
+    return false;
+  }
+  setupTriggers();
+  props.setProperty(TRIGGER_VERSION_PROP, '5m');
+  return true;
 }
 
 /**
@@ -61,6 +96,15 @@ function runScheduledSync() {
   var detailLines = [];
   var hasError = false;
   var eveningSleptMs = 0;
+
+  try {
+    if (ensureFiveMinuteTrigger_()) {
+      summaryParts.push('Trigger: Nâng cấp 5 phút');
+      detailLines.push('Đã tự động nâng cấp lịch quét Google Apps Script từ 10 phút lên 5 phút để gửi Báo cáo tối đúng giờ.');
+    }
+  } catch (err) {
+    Logger.log('Auto-upgrade 5m trigger warning: ' + err.message);
+  }
 
   try {
     var eveningStats = checkEveningBriefing_(cfg, false);

@@ -1,6 +1,13 @@
 import { db, ensureDefaultSettings, updateSettings } from '../db/localDb';
 import { sanitizeCustomCampuses } from './campusPresets';
-import { cleanupSimulatorStorageForGrades } from './gradeSimStorage';
+import {
+  cleanupSimulatorStorageForGrades,
+  hasSimMeaningfulData,
+  loadPersistedSimState,
+  sanitizePersistedSimState,
+  savePersistedSimState,
+  type PersistedSimState,
+} from './gradeSimStorage';
 import {
   loadLmsUrlUpdatedAt,
   saveLmsUrlUpdatedAt,
@@ -13,6 +20,16 @@ import {
   saveExams,
   type ExamRecord,
 } from './ouExamParser';
+import {
+  compactPlannerStateForCloud,
+  createEmptyPlannerState,
+  hasPlannerMeaningfulData,
+  loadPersistedPlannerState,
+  sanitizePersistedPlannerState,
+  savePersistedPlannerState,
+  type PersistedPlannerState,
+  type SavedPlan,
+} from './plannerStorage';
 import { migrateDrlImportBatchIds } from './drlImportBatches';
 import {
   normalizeDrlComparisonText,
@@ -35,7 +52,12 @@ import {
   type ExtrasSyncMeta,
   type SessionMarker,
 } from './studyExtras';
-import { sanitizeTimetablePalette } from './timetablePalette';
+import {
+  DEFAULT_TIMETABLE_PALETTE,
+  loadPlannerPalette,
+  sanitizeTimetablePalette,
+  savePlannerPalette,
+} from './timetablePalette';
 import type {
   ClassSession,
   DrlActivity,
@@ -43,6 +65,7 @@ import type {
   SemesterSummary,
   SyncLogItem,
   TaskItem,
+  TimetablePalette,
 } from '../types/models';
 import { getAccessToken, getCurrentUser, supabase } from './supabaseClient';
 
@@ -575,11 +598,26 @@ export interface SyncedStudyExtrasEnvelope {
   courseNotes: Record<string, CourseNote>;
   notesUpdatedAt: string;
   lmsUrlUpdatedAt?: string;
+  dkmhPlanner?: PersistedPlannerState | null;
+  plannerUpdatedAt?: string;
+  plannerPalette?: TimetablePalette | null;
+  plannerPaletteUpdatedAt?: string;
+  gradeSim?: PersistedSimState | null;
+  gradeSimUpdatedAt?: string;
 }
 
 function sanitizePlainRecord<T>(raw: unknown): Record<string, T> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   return { ...(raw as Record<string, T>) };
+}
+
+function hasPlannerPaletteMeaningfulData(
+  palette: TimetablePalette | null | undefined,
+): boolean {
+  if (!palette) return false;
+  return (
+    palette.mode !== 'default' || Object.keys(palette.perCourse ?? {}).length > 0
+  );
 }
 
 function sanitizeExtrasEnvelope(raw: unknown): SyncedStudyExtrasEnvelope | null {
@@ -597,6 +635,25 @@ function sanitizeExtrasEnvelope(raw: unknown): SyncedStudyExtrasEnvelope | null 
     courseNotes: sanitizePlainRecord<CourseNote>(obj.courseNotes),
     notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
     lmsUrlUpdatedAt: typeof obj.lmsUrlUpdatedAt === 'string' ? obj.lmsUrlUpdatedAt : '',
+    dkmhPlanner:
+      obj.dkmhPlanner && typeof obj.dkmhPlanner === 'object' && !Array.isArray(obj.dkmhPlanner)
+        ? compactPlannerStateForCloud(sanitizePersistedPlannerState(obj.dkmhPlanner))
+        : null,
+    plannerUpdatedAt: typeof obj.plannerUpdatedAt === 'string' ? obj.plannerUpdatedAt : '',
+    plannerPalette:
+      obj.plannerPalette &&
+      typeof obj.plannerPalette === 'object' &&
+      !Array.isArray(obj.plannerPalette)
+        ? sanitizeTimetablePalette(obj.plannerPalette)
+        : null,
+    plannerPaletteUpdatedAt:
+      typeof obj.plannerPaletteUpdatedAt === 'string' ? obj.plannerPaletteUpdatedAt : '',
+    gradeSim:
+      obj.gradeSim && typeof obj.gradeSim === 'object' && !Array.isArray(obj.gradeSim)
+        ? sanitizePersistedSimState(obj.gradeSim)
+        : null,
+    gradeSimUpdatedAt:
+      typeof obj.gradeSimUpdatedAt === 'string' ? obj.gradeSimUpdatedAt : '',
   };
 }
 
@@ -647,8 +704,109 @@ function hasAnyExtrasData(env: SyncedStudyExtrasEnvelope): boolean {
     Object.keys(env.sessionMarkers).length > 0 ||
     Object.keys(env.attendance).length > 0 ||
     Object.keys(env.courseNotes).length > 0 ||
-    Boolean(env.lmsUrlUpdatedAt)
+    Boolean(env.lmsUrlUpdatedAt) ||
+    hasPlannerMeaningfulData(env.dkmhPlanner) ||
+    hasPlannerPaletteMeaningfulData(env.plannerPalette) ||
+    hasSimMeaningfulData(env.gradeSim)
   );
+}
+
+function mergeUntimestampedPlannerStates(
+  localPlanner: PersistedPlannerState,
+  remotePlanner: PersistedPlannerState,
+): PersistedPlannerState {
+  const catalogById = new Map(localPlanner.catalog.map((g) => [g.id, g]));
+  for (const g of remotePlanner.catalog) catalogById.set(g.id, g);
+
+  const reqByCode = new Map(localPlanner.requirements.map((r) => [r.courseCode, r]));
+  for (const r of remotePlanner.requirements) reqByCode.set(r.courseCode, r);
+
+  const planById = new Map<string, SavedPlan>();
+  for (const p of localPlanner.plans) {
+    if ((p.groups?.length ?? p.groupIds.length) > 0 || localPlanner.plans.length === 1) {
+      planById.set(p.id, p);
+    }
+  }
+  for (const p of remotePlanner.plans) {
+    const existing = planById.get(p.id);
+    const rLen = p.groups?.length ?? p.groupIds.length;
+    const lLen = existing ? existing.groups?.length ?? existing.groupIds.length : 0;
+    if (!existing || rLen >= lLen) {
+      planById.set(p.id, p);
+    }
+  }
+  const mergedPlans =
+    planById.size > 0 ? Array.from(planById.values()) : remotePlanner.plans;
+
+  return compactPlannerStateForCloud({
+    catalog: Array.from(catalogById.values()),
+    sources: Array.from(new Set([...localPlanner.sources, ...remotePlanner.sources])),
+    catalogSemesterLabel:
+      remotePlanner.catalogSemesterLabel || localPlanner.catalogSemesterLabel,
+    requirements: Array.from(reqByCode.values()),
+    filters:
+      remotePlanner.filters.busySlots.length >= localPlanner.filters.busySlots.length
+        ? remotePlanner.filters
+        : localPlanner.filters,
+    plans: mergedPlans,
+    activePlanId: mergedPlans.some((p) => p.id === remotePlanner.activePlanId)
+      ? remotePlanner.activePlanId
+      : mergedPlans[0]?.id ?? 'plan-1',
+    solverShowEveningOverride:
+      remotePlanner.solverShowEveningOverride ?? localPlanner.solverShowEveningOverride,
+  });
+}
+
+function hasNewerLocalExtrasMutation(
+  snapshot: ExtrasSyncMeta,
+  live: ExtrasSyncMeta,
+): boolean {
+  const keys: Array<keyof ExtrasSyncMeta> = [
+    'examsUpdatedAt',
+    'markersUpdatedAt',
+    'attendanceUpdatedAt',
+    'notesUpdatedAt',
+    'lmsUrlUpdatedAt',
+    'plannerUpdatedAt',
+    'plannerPaletteUpdatedAt',
+    'gradeSimUpdatedAt',
+  ];
+  return keys.some((k) => {
+    const snapVal = typeof snapshot[k] === 'string' ? (snapshot[k] as string) : '';
+    const liveVal = typeof live[k] === 'string' ? (live[k] as string) : '';
+    return Boolean(liveVal && isStrictlyNewer(liveVal, snapVal));
+  });
+}
+
+function reconcileMetaWithLiveTimestamps(
+  target: ExtrasSyncMeta,
+  snapshot: ExtrasSyncMeta,
+  live: ExtrasSyncMeta,
+): { meta: ExtrasSyncMeta; hadMidFlightEdit: boolean } {
+  const hadMidFlightEdit = hasNewerLocalExtrasMutation(snapshot, live);
+  const pick = (mergedAt?: string, liveAt?: string): string => {
+    const m = mergedAt ?? '';
+    const l = liveAt ?? '';
+    return l && isStrictlyNewer(l, m) ? l : m;
+  };
+  return {
+    hadMidFlightEdit,
+    meta: {
+      examsUpdatedAt: pick(target.examsUpdatedAt, live.examsUpdatedAt),
+      markersUpdatedAt: pick(target.markersUpdatedAt, live.markersUpdatedAt),
+      attendanceUpdatedAt: pick(target.attendanceUpdatedAt, live.attendanceUpdatedAt),
+      notesUpdatedAt: pick(target.notesUpdatedAt, live.notesUpdatedAt),
+      lmsUrlUpdatedAt: pick(target.lmsUrlUpdatedAt, live.lmsUrlUpdatedAt),
+      plannerUpdatedAt: pick(target.plannerUpdatedAt, live.plannerUpdatedAt),
+      plannerPaletteUpdatedAt: pick(
+        target.plannerPaletteUpdatedAt,
+        live.plannerPaletteUpdatedAt,
+      ),
+      gradeSimUpdatedAt: pick(target.gradeSimUpdatedAt, live.gradeSimUpdatedAt),
+      lastSyncedAt: target.lastSyncedAt,
+      dirty: target.dirty || hadMidFlightEdit,
+    },
+  };
 }
 
 function latestEntryTimestamp<T extends { updatedAt?: string }>(map: Record<string, T>): string {
@@ -760,6 +918,9 @@ export function mergeSyncedStudyExtras(
     sessionMarkers: Record<string, SessionMarker>;
     attendance: Record<string, AttendanceRecord>;
     courseNotes: Record<string, CourseNote>;
+    dkmhPlanner?: PersistedPlannerState | null;
+    plannerPalette?: TimetablePalette | null;
+    gradeSim?: PersistedSimState | null;
     meta: ExtrasSyncMeta;
   },
   remote: SyncedStudyExtrasEnvelope | null,
@@ -769,6 +930,27 @@ export function mergeSyncedStudyExtras(
   localChanged: boolean;
   shouldPush: boolean;
 } {
+  const localPlannerAt = local.meta.plannerUpdatedAt ?? '';
+  const localPlannerHasData = hasPlannerMeaningfulData(local.dkmhPlanner);
+  const normalizedLocalPlanner: PersistedPlannerState | null =
+    local.dkmhPlanner && (localPlannerHasData || localPlannerAt)
+      ? compactPlannerStateForCloud(local.dkmhPlanner)
+      : null;
+
+  const localPaletteAt = local.meta.plannerPaletteUpdatedAt ?? '';
+  const localPaletteHasData = hasPlannerPaletteMeaningfulData(local.plannerPalette);
+  const normalizedLocalPalette: TimetablePalette | null =
+    local.plannerPalette && (localPaletteHasData || localPaletteAt)
+      ? sanitizeTimetablePalette(local.plannerPalette)
+      : null;
+
+  const localSimAt = local.meta.gradeSimUpdatedAt ?? '';
+  const localSimHasData = hasSimMeaningfulData(local.gradeSim);
+  const normalizedLocalSim: PersistedSimState | null =
+    local.gradeSim && (localSimHasData || localSimAt)
+      ? sanitizePersistedSimState(local.gradeSim)
+      : null;
+
   const localEnv: SyncedStudyExtrasEnvelope = {
     version: 1,
     exams: local.exams,
@@ -780,6 +962,12 @@ export function mergeSyncedStudyExtras(
     courseNotes: local.courseNotes,
     notesUpdatedAt: local.meta.notesUpdatedAt,
     lmsUrlUpdatedAt: local.meta.lmsUrlUpdatedAt ?? '',
+    dkmhPlanner: normalizedLocalPlanner,
+    plannerUpdatedAt: localPlannerAt,
+    plannerPalette: normalizedLocalPalette,
+    plannerPaletteUpdatedAt: localPaletteAt,
+    gradeSim: normalizedLocalSim,
+    gradeSimUpdatedAt: localSimAt,
   };
 
   if (!remote) {
@@ -808,6 +996,15 @@ export function mergeSyncedStudyExtras(
         latestEntryTimestamp(localEnv.courseNotes) ||
         (Object.keys(localEnv.courseNotes).length > 0 ? nowIso : ''),
       lmsUrlUpdatedAt: localEnv.lmsUrlUpdatedAt ?? '',
+      dkmhPlanner: localEnv.dkmhPlanner ?? null,
+      plannerUpdatedAt:
+        localPlannerAt || (localPlannerHasData ? nowIso : ''),
+      plannerPalette: localEnv.plannerPalette ?? null,
+      plannerPaletteUpdatedAt:
+        localPaletteAt || (localPaletteHasData ? nowIso : ''),
+      gradeSim: localEnv.gradeSim ?? null,
+      gradeSimUpdatedAt:
+        localSimAt || (localSimHasData ? nowIso : ''),
     };
     return { merged: seeded, localChanged: false, shouldPush: true };
   }
@@ -838,6 +1035,104 @@ export function mergeSyncedStudyExtras(
   } else {
     mergedExams = localEnv.exams;
     mergedExamsAt = localEnv.examsUpdatedAt;
+  }
+
+  // Merge Xếp ĐKMH planner (catalog + requirements + filters + saved plans PA 1, PA 2...)
+  const remotePlannerAt = remote.plannerUpdatedAt ?? '';
+  const remotePlannerHasData = hasPlannerMeaningfulData(remote.dkmhPlanner);
+  const normalizedRemotePlanner: PersistedPlannerState | null =
+    remote.dkmhPlanner && (remotePlannerHasData || remotePlannerAt)
+      ? compactPlannerStateForCloud(remote.dkmhPlanner)
+      : null;
+
+  let mergedPlanner: PersistedPlannerState | null = null;
+  let mergedPlannerAt = '';
+  if (!localPlannerAt && !remotePlannerAt) {
+    if (localPlannerHasData && !remotePlannerHasData && normalizedLocalPlanner) {
+      mergedPlanner = normalizedLocalPlanner;
+      mergedPlannerAt = nowIso;
+    } else if (remotePlannerHasData && !localPlannerHasData && normalizedRemotePlanner) {
+      mergedPlanner = normalizedRemotePlanner;
+      mergedPlannerAt = nowIso;
+    } else if (
+      localPlannerHasData &&
+      remotePlannerHasData &&
+      normalizedLocalPlanner &&
+      normalizedRemotePlanner
+    ) {
+      mergedPlanner = mergeUntimestampedPlannerStates(
+        normalizedLocalPlanner,
+        normalizedRemotePlanner,
+      );
+      mergedPlannerAt = nowIso;
+    }
+  } else if (
+    remotePlannerAt &&
+    (!localPlannerAt || isRemoteNewerOrEqual(remotePlannerAt, localPlannerAt))
+  ) {
+    mergedPlanner = normalizedRemotePlanner ?? createEmptyPlannerState();
+    mergedPlannerAt = remotePlannerAt;
+  } else {
+    mergedPlanner = normalizedLocalPlanner ?? createEmptyPlannerState();
+    mergedPlannerAt = localPlannerAt;
+  }
+
+  // Merge independent ĐKMH palette
+  const remotePaletteAt = remote.plannerPaletteUpdatedAt ?? '';
+  const remotePaletteHasData = hasPlannerPaletteMeaningfulData(remote.plannerPalette);
+  const normalizedRemotePalette: TimetablePalette | null =
+    remote.plannerPalette && (remotePaletteHasData || remotePaletteAt)
+      ? sanitizeTimetablePalette(remote.plannerPalette)
+      : null;
+
+  let mergedPlannerPalette: TimetablePalette | null = null;
+  let mergedPlannerPaletteAt = '';
+  if (!localPaletteAt && !remotePaletteAt) {
+    if (localPaletteHasData && !remotePaletteHasData && normalizedLocalPalette) {
+      mergedPlannerPalette = normalizedLocalPalette;
+      mergedPlannerPaletteAt = nowIso;
+    } else if (remotePaletteHasData && normalizedRemotePalette) {
+      mergedPlannerPalette = normalizedRemotePalette;
+      mergedPlannerPaletteAt = nowIso;
+    }
+  } else if (
+    remotePaletteAt &&
+    (!localPaletteAt || isRemoteNewerOrEqual(remotePaletteAt, localPaletteAt))
+  ) {
+    mergedPlannerPalette = normalizedRemotePalette ?? DEFAULT_TIMETABLE_PALETTE;
+    mergedPlannerPaletteAt = remotePaletteAt;
+  } else {
+    mergedPlannerPalette = normalizedLocalPalette ?? DEFAULT_TIMETABLE_PALETTE;
+    mergedPlannerPaletteAt = localPaletteAt;
+  }
+
+  // Merge GPA Simulator & Target GPA / Total Credits
+  const remoteSimAt = remote.gradeSimUpdatedAt ?? '';
+  const remoteSimHasData = hasSimMeaningfulData(remote.gradeSim);
+  const normalizedRemoteSim: PersistedSimState | null =
+    remote.gradeSim && (remoteSimHasData || remoteSimAt)
+      ? sanitizePersistedSimState(remote.gradeSim)
+      : null;
+
+  let mergedGradeSim: PersistedSimState | null = null;
+  let mergedGradeSimAt = '';
+  if (!localSimAt && !remoteSimAt) {
+    if (localSimHasData && !remoteSimHasData && normalizedLocalSim) {
+      mergedGradeSim = normalizedLocalSim;
+      mergedGradeSimAt = nowIso;
+    } else if (remoteSimHasData && normalizedRemoteSim) {
+      mergedGradeSim = normalizedRemoteSim;
+      mergedGradeSimAt = nowIso;
+    }
+  } else if (
+    remoteSimAt &&
+    (!localSimAt || isRemoteNewerOrEqual(remoteSimAt, localSimAt))
+  ) {
+    mergedGradeSim = normalizedRemoteSim ?? { courseEdits: {}, customCourses: [] };
+    mergedGradeSimAt = remoteSimAt;
+  } else {
+    mergedGradeSim = normalizedLocalSim ?? { courseEdits: {}, customCourses: [] };
+    mergedGradeSimAt = localSimAt;
   }
 
   const watermark = local.meta.lastSyncedAt ?? '';
@@ -887,6 +1182,12 @@ export function mergeSyncedStudyExtras(
     courseNotes: notesRes.merged,
     notesUpdatedAt: notesRes.updatedAt,
     lmsUrlUpdatedAt: mergedLmsAt,
+    dkmhPlanner: mergedPlanner,
+    plannerUpdatedAt: mergedPlannerAt,
+    plannerPalette: mergedPlannerPalette,
+    plannerPaletteUpdatedAt: mergedPlannerPaletteAt,
+    gradeSim: mergedGradeSim,
+    gradeSimUpdatedAt: mergedGradeSimAt,
   };
 
   const localChanged =
@@ -896,6 +1197,9 @@ export function mergeSyncedStudyExtras(
       attendance: localEnv.attendance,
       courseNotes: localEnv.courseNotes,
       lmsUrlUpdatedAt: localLmsAt,
+      dkmhPlanner: localEnv.dkmhPlanner ?? null,
+      plannerPalette: localEnv.plannerPalette ?? null,
+      gradeSim: localEnv.gradeSim ?? null,
     }) !==
     stableJson({
       exams: merged.exams,
@@ -903,6 +1207,9 @@ export function mergeSyncedStudyExtras(
       attendance: merged.attendance,
       courseNotes: merged.courseNotes,
       lmsUrlUpdatedAt: mergedLmsAt,
+      dkmhPlanner: merged.dkmhPlanner ?? null,
+      plannerPalette: merged.plannerPalette ?? null,
+      gradeSim: merged.gradeSim ?? null,
     });
 
   const remoteChanged =
@@ -912,6 +1219,9 @@ export function mergeSyncedStudyExtras(
       attendance: remote.attendance,
       courseNotes: remote.courseNotes,
       lmsUrlUpdatedAt: remoteLmsAt,
+      dkmhPlanner: normalizedRemotePlanner ?? null,
+      plannerPalette: normalizedRemotePalette ?? null,
+      gradeSim: normalizedRemoteSim ?? null,
     }) !==
     stableJson({
       exams: merged.exams,
@@ -919,6 +1229,9 @@ export function mergeSyncedStudyExtras(
       attendance: merged.attendance,
       courseNotes: merged.courseNotes,
       lmsUrlUpdatedAt: mergedLmsAt,
+      dkmhPlanner: merged.dkmhPlanner ?? null,
+      plannerPalette: merged.plannerPalette ?? null,
+      gradeSim: merged.gradeSim ?? null,
     });
 
   const shouldPush = local.meta.dirty || remoteChanged;
@@ -1371,12 +1684,19 @@ async function runSyncWithCloudInternal(): Promise<SyncResult> {
 
     const rawLocalMeta = loadExtrasSyncMeta();
     const localLmsAt = rawLocalMeta.lmsUrlUpdatedAt || loadLmsUrlUpdatedAt();
+    const snapshotExtrasMeta: ExtrasSyncMeta = {
+      ...rawLocalMeta,
+      lmsUrlUpdatedAt: localLmsAt,
+    };
     const localExtrasInput = {
       exams: loadExams(),
       sessionMarkers: loadSessionMarkers(),
       attendance: loadAttendanceMap(),
       courseNotes: loadCourseNotes(),
-      meta: { ...rawLocalMeta, lmsUrlUpdatedAt: localLmsAt },
+      dkmhPlanner: loadPersistedPlannerState(),
+      plannerPalette: loadPlannerPalette(),
+      gradeSim: loadPersistedSimState(),
+      meta: snapshotExtrasMeta,
     };
     const {
       merged: mergedExtras,
@@ -1400,27 +1720,105 @@ async function runSyncWithCloudInternal(): Promise<SyncResult> {
     }
 
     if (extrasLocalChanged) {
-      saveExams(mergedExtras.exams, { fromCloud: true });
-      saveSessionMarkersMap(mergedExtras.sessionMarkers);
-      saveAttendanceMap(mergedExtras.attendance);
-      saveCourseNotesMap(mergedExtras.courseNotes);
-      if (mergedExtras.lmsUrlUpdatedAt) {
+      const liveMetaBeforeApply = loadExtrasSyncMeta();
+      if (
+        !isStrictlyNewer(liveMetaBeforeApply.examsUpdatedAt, snapshotExtrasMeta.examsUpdatedAt) &&
+        stableJson(localExtrasInput.exams) !== stableJson(mergedExtras.exams)
+      ) {
+        saveExams(mergedExtras.exams, { fromCloud: true });
+      }
+      if (
+        !isStrictlyNewer(
+          liveMetaBeforeApply.markersUpdatedAt,
+          snapshotExtrasMeta.markersUpdatedAt,
+        ) &&
+        stableJson(localExtrasInput.sessionMarkers) !== stableJson(mergedExtras.sessionMarkers)
+      ) {
+        saveSessionMarkersMap(mergedExtras.sessionMarkers);
+      }
+      if (
+        !isStrictlyNewer(
+          liveMetaBeforeApply.attendanceUpdatedAt,
+          snapshotExtrasMeta.attendanceUpdatedAt,
+        ) &&
+        stableJson(localExtrasInput.attendance) !== stableJson(mergedExtras.attendance)
+      ) {
+        saveAttendanceMap(mergedExtras.attendance);
+      }
+      if (
+        !isStrictlyNewer(liveMetaBeforeApply.notesUpdatedAt, snapshotExtrasMeta.notesUpdatedAt) &&
+        stableJson(localExtrasInput.courseNotes) !== stableJson(mergedExtras.courseNotes)
+      ) {
+        saveCourseNotesMap(mergedExtras.courseNotes);
+      }
+      if (
+        mergedExtras.lmsUrlUpdatedAt &&
+        !isStrictlyNewer(
+          liveMetaBeforeApply.lmsUrlUpdatedAt ?? '',
+          snapshotExtrasMeta.lmsUrlUpdatedAt ?? '',
+        )
+      ) {
         saveLmsUrlUpdatedAt(mergedExtras.lmsUrlUpdatedAt);
+      }
+      if (
+        mergedExtras.dkmhPlanner &&
+        !isStrictlyNewer(
+          liveMetaBeforeApply.plannerUpdatedAt ?? '',
+          snapshotExtrasMeta.plannerUpdatedAt ?? '',
+        ) &&
+        stableJson(compactPlannerStateForCloud(localExtrasInput.dkmhPlanner)) !==
+          stableJson(mergedExtras.dkmhPlanner)
+      ) {
+        savePersistedPlannerState(mergedExtras.dkmhPlanner, { fromCloud: true });
+      }
+      if (
+        mergedExtras.plannerPalette &&
+        !isStrictlyNewer(
+          liveMetaBeforeApply.plannerPaletteUpdatedAt ?? '',
+          snapshotExtrasMeta.plannerPaletteUpdatedAt ?? '',
+        ) &&
+        stableJson(sanitizeTimetablePalette(localExtrasInput.plannerPalette)) !==
+          stableJson(mergedExtras.plannerPalette)
+      ) {
+        savePlannerPalette(mergedExtras.plannerPalette, { fromCloud: true });
+      }
+      if (
+        mergedExtras.gradeSim &&
+        !isStrictlyNewer(
+          liveMetaBeforeApply.gradeSimUpdatedAt ?? '',
+          snapshotExtrasMeta.gradeSimUpdatedAt ?? '',
+        ) &&
+        stableJson(sanitizePersistedSimState(localExtrasInput.gradeSim)) !==
+          stableJson(mergedExtras.gradeSim)
+      ) {
+        savePersistedSimState(mergedExtras.gradeSim, { fromCloud: true });
       }
       syncedExtras = true;
     }
     if (extrasLocalChanged || (remoteExtras && !localExtrasInput.meta.dirty)) {
-      saveExtrasSyncMeta({
-        examsUpdatedAt: mergedExtras.examsUpdatedAt,
-        markersUpdatedAt: mergedExtras.markersUpdatedAt,
-        attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
-        notesUpdatedAt: mergedExtras.notesUpdatedAt,
-        lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
-        lastSyncedAt: extrasShouldPush
-          ? localExtrasInput.meta.lastSyncedAt
-          : new Date().toISOString(),
-        dirty: extrasShouldPush,
-      });
+      const liveMeta = loadExtrasSyncMeta();
+      const { meta: safeMeta, hadMidFlightEdit } = reconcileMetaWithLiveTimestamps(
+        {
+          examsUpdatedAt: mergedExtras.examsUpdatedAt,
+          markersUpdatedAt: mergedExtras.markersUpdatedAt,
+          attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
+          notesUpdatedAt: mergedExtras.notesUpdatedAt,
+          lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
+          plannerUpdatedAt: mergedExtras.plannerUpdatedAt ?? '',
+          plannerPaletteUpdatedAt: mergedExtras.plannerPaletteUpdatedAt ?? '',
+          gradeSimUpdatedAt: mergedExtras.gradeSimUpdatedAt ?? '',
+          lastSyncedAt: extrasShouldPush
+            ? localExtrasInput.meta.lastSyncedAt
+            : new Date().toISOString(),
+          dirty: extrasShouldPush,
+        },
+        snapshotExtrasMeta,
+        liveMeta,
+      );
+      saveExtrasSyncMeta(safeMeta);
+      if (hadMidFlightEdit) {
+        syncFollowUpQueued = true;
+      }
     }
 
     const mergedCleanLinks: Record<string, string> = localSettings.settingsDirty
@@ -1607,15 +2005,28 @@ async function runSyncWithCloudInternal(): Promise<SyncResult> {
           }
         }
         if (pushedWithCourseLinks && extrasShouldPush) {
-          saveExtrasSyncMeta({
-            examsUpdatedAt: mergedExtras.examsUpdatedAt,
-            markersUpdatedAt: mergedExtras.markersUpdatedAt,
-            attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
-            notesUpdatedAt: mergedExtras.notesUpdatedAt,
-            lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
-            lastSyncedAt: new Date().toISOString(),
-            dirty: false,
-          });
+          const liveMetaAfterPush = loadExtrasSyncMeta();
+          const { meta: safeMetaAfterPush, hadMidFlightEdit } =
+            reconcileMetaWithLiveTimestamps(
+              {
+                examsUpdatedAt: mergedExtras.examsUpdatedAt,
+                markersUpdatedAt: mergedExtras.markersUpdatedAt,
+                attendanceUpdatedAt: mergedExtras.attendanceUpdatedAt,
+                notesUpdatedAt: mergedExtras.notesUpdatedAt,
+                lmsUrlUpdatedAt: mergedExtras.lmsUrlUpdatedAt ?? '',
+                plannerUpdatedAt: mergedExtras.plannerUpdatedAt ?? '',
+                plannerPaletteUpdatedAt: mergedExtras.plannerPaletteUpdatedAt ?? '',
+                gradeSimUpdatedAt: mergedExtras.gradeSimUpdatedAt ?? '',
+                lastSyncedAt: new Date().toISOString(),
+                dirty: false,
+              },
+              snapshotExtrasMeta,
+              liveMetaAfterPush,
+            );
+          saveExtrasSyncMeta(safeMetaAfterPush);
+          if (hadMidFlightEdit) {
+            syncFollowUpQueued = true;
+          }
           syncedExtras = true;
         }
       }

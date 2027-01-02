@@ -5,8 +5,13 @@ import {
   type PlannerCourseGroup,
   type PlannerFilterConfig,
 } from './ouPlannerEngine';
+import { touchExtrasSyncMeta } from './studyExtras';
 
 export const PLANNER_STORAGE_KEY = 'ou-track-dkmh-planner-v1';
+
+type PlannerStateListener = (state: PersistedPlannerState) => void;
+const plannerListeners = new Set<PlannerStateListener>();
+let plannerStorageBound = false;
 
 export interface SavedPlan {
   id: string;
@@ -127,16 +132,98 @@ export function loadPersistedPlannerState(): PersistedPlannerState {
 
 export function savePersistedPlannerState(
   state: Partial<PersistedPlannerState>,
+  options?: { fromCloud?: boolean; notifyListeners?: boolean },
 ): PersistedPlannerState {
   const clean = sanitizePersistedPlannerState(state);
+  const nextJson = JSON.stringify(clean);
+  let changed = true;
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PLANNER_STORAGE_KEY, JSON.stringify(clean));
+      const prevJson = localStorage.getItem(PLANNER_STORAGE_KEY);
+      changed = prevJson !== nextJson;
+      if (changed) {
+        localStorage.setItem(PLANNER_STORAGE_KEY, nextJson);
+      }
     }
   } catch {
     // Ignore storage quota issues on huge faculty files
   }
+  if (changed && !options?.fromCloud) {
+    touchExtrasSyncMeta('planner');
+  }
+  if (options?.fromCloud || options?.notifyListeners) {
+    for (const fn of plannerListeners) fn(clean);
+  }
   return clean;
+}
+
+export function subscribePlannerState(fn: PlannerStateListener): () => void {
+  if (typeof window !== 'undefined' && !plannerStorageBound) {
+    plannerStorageBound = true;
+    window.addEventListener('storage', (ev) => {
+      if (ev.key !== PLANNER_STORAGE_KEY) return;
+      const latest = loadPersistedPlannerState();
+      for (const l of plannerListeners) l(latest);
+    });
+  }
+  plannerListeners.add(fn);
+  return () => {
+    plannerListeners.delete(fn);
+  };
+}
+
+export function hasPlannerMeaningfulData(state: PersistedPlannerState | null | undefined): boolean {
+  if (!state) return false;
+  return (
+    state.catalog.length > 0 ||
+    state.requirements.length > 0 ||
+    state.filters.busySlots.length > 0 ||
+    state.plans.some((p) => (p.groups?.length ?? p.groupIds.length) > 0) ||
+    state.plans.length > 1
+  );
+}
+
+/**
+ * Ensures the cloud-synced planner envelope stays comfortably lightweight for JSONB REST upserts:
+ * - Normal catalogs (up to ~400+ groups / 420 KB JSON) sync 100% intact.
+ * - If a user ever loads an ultra-large multi-faculty dump > 420 KB, keeps 100% of `plans` (which carry
+ *   self-contained `groups` snapshots!), `requirements`, `filters`, and prioritizes groups belonging to
+ *   selected courses + plans up to the budget so Cloud Sync never fails on payload size.
+ */
+export function compactPlannerStateForCloud(
+  state: PersistedPlannerState,
+  maxCatalogChars = 420_000,
+): PersistedPlannerState {
+  const clean = sanitizePersistedPlannerState(state);
+  if (clean.catalog.length === 0) return clean;
+  try {
+    const rawCatalogJson = JSON.stringify(clean.catalog);
+    if (rawCatalogJson.length <= maxCatalogChars) return clean;
+  } catch {
+    return clean;
+  }
+
+  const priorityCourses = new Set<string>(clean.requirements.map((r) => r.courseCode));
+  for (const p of clean.plans) {
+    for (const g of p.groups ?? []) priorityCourses.add(g.courseCode);
+  }
+  const prioritized = [
+    ...clean.catalog.filter((g) => priorityCourses.has(g.courseCode)),
+    ...clean.catalog.filter((g) => !priorityCourses.has(g.courseCode)),
+  ];
+
+  const kept: PlannerCourseGroup[] = [];
+  let charBudget = 2;
+  for (const g of prioritized) {
+    const len = JSON.stringify(g).length + 1;
+    if (charBudget + len > maxCatalogChars && kept.length > 0) break;
+    kept.push(g);
+    charBudget += len;
+  }
+  return {
+    ...clean,
+    catalog: kept,
+  };
 }
 
 export function hasPersistedPlannerData(): boolean {
@@ -145,12 +232,7 @@ export function hasPersistedPlannerData(): boolean {
     const raw = localStorage.getItem(PLANNER_STORAGE_KEY);
     if (!raw) return false;
     const parsed = sanitizePersistedPlannerState(JSON.parse(raw) as Partial<PersistedPlannerState>);
-    return (
-      parsed.catalog.length > 0 ||
-      parsed.requirements.length > 0 ||
-      parsed.filters.busySlots.length > 0 ||
-      parsed.plans.some((p) => (p.groups?.length ?? p.groupIds.length) > 0)
-    );
+    return hasPlannerMeaningfulData(parsed);
   } catch {
     return false;
   }

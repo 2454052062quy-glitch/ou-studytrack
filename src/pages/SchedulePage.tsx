@@ -49,6 +49,7 @@ import {
   resolveCustomSlotHex,
   sanitizeTimetablePalette,
   savePlannerPalette,
+  subscribePlannerPalette,
 } from '../lib/timetablePalette';
 import { CoursePlannerPanel } from '../components/CoursePlannerPanel';
 import { TimetablePaletteModal } from '../components/TimetablePaletteModal';
@@ -101,6 +102,7 @@ interface SchedulePageProps {
   onUpdateAttendance: (semesterKey: string, courseCode: string, absentCount: number) => void;
   onSaveCourseNote: (courseCode: string, text: string) => void;
   onEditCourseLink: (courseCode: string, courseName: string) => void;
+  onPlannerDirty?: () => void;
 }
 
 function getDefaultLmsUrl(semesterKey: string): string {
@@ -156,6 +158,7 @@ export function SchedulePage({
   onUpdateAttendance,
   onSaveCourseNote,
   onEditCourseLink,
+  onPlannerDirty,
 }: SchedulePageProps) {
   const [sectionTab, setSectionTab] = useState<ScheduleSectionTab>(
     initialSectionTab ?? 'official',
@@ -173,6 +176,11 @@ export function SchedulePage({
   const [plannerPalette, setPlannerPalette] = useState<TimetablePalette>(() =>
     loadPlannerPalette(),
   );
+  useEffect(() => {
+    return subscribePlannerPalette((next) => {
+      setPlannerPalette(next);
+    });
+  }, []);
   const [markingSession, setMarkingSession] = useState<ClassSession | null>(null);
   const [editingNoteCourse, setEditingNoteCourse] = useState<string | null>(null);
   const [courseNoteDraft, setCourseNoteDraft] = useState<string>('');
@@ -813,6 +821,7 @@ export function SchedulePage({
           customHours={customHours}
           customCampuses={customCampuses}
           timetablePalette={plannerPalette}
+          onPlannerDirty={onPlannerDirty}
         />
       ) : sectionTab === 'exams' ? (
         /* SUB-TAB: EXAM SCHEDULE & COUNTDOWN */
@@ -2195,6 +2204,7 @@ export function SchedulePage({
           paletteModalScope === 'planner'
             ? (next) => {
                 setPlannerPalette(savePlannerPalette(next));
+                onPlannerDirty?.();
               }
             : onUpdateTimetablePalette
         }

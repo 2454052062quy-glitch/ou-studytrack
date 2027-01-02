@@ -12,7 +12,10 @@ import {
   type SyncedStudyExtrasEnvelope,
 } from '../src/lib/syncEngine';
 import type { ExamRecord } from '../src/lib/ouExamParser';
-import type { TaskItem } from '../src/types/models';
+import type { PlannerCourseGroup } from '../src/lib/ouPlannerEngine';
+import { createEmptyPlannerState, type PersistedPlannerState } from '../src/lib/plannerStorage';
+import type { PersistedSimState } from '../src/lib/gradeSimStorage';
+import type { TaskItem, TimetablePalette } from '../src/types/models';
 
 function makeTask(overrides: Partial<TaskItem> = {}): TaskItem {
   return {
@@ -407,5 +410,208 @@ describe('syncEngine (Error formatting & external_id conflict reconciliation)', 
 
     // Non-dirty device still holding old URL pulls newer Cloud URL cleanly
     expect(resolveMergedLmsIcsUrl(cloudUrl, newerUrl, false)).toBe(newerUrl);
+  });
+
+  it('syncs Xếp ĐKMH plans, independent ĐKMH palette, and GPA simulator across devices (including legacy local seeding)', () => {
+    const sampleGroup: PlannerCourseGroup = {
+      id: 'ITEC2303|IM2401',
+      courseCode: 'ITEC2303',
+      courseName: 'Phân tích dữ liệu',
+      groupCode: 'IM2401',
+      credits: 3,
+      className: 'DH24IM01',
+      lecturers: ['GV A'],
+      campuses: ['nha_be'],
+      hasLab: false,
+      hasOnline: false,
+      patterns: [
+        {
+          dayOfWeek: 2,
+          startPeriod: 1,
+          periodCount: 5,
+          room: 'NB.B203',
+          campus: 'nha_be',
+          isOnline: false,
+          meetUrl: '',
+          lecturer: 'GV A',
+          dateRangeRaw: '22/02/27-01/03/27',
+          dates: ['2027-02-22', '2027-03-01'],
+        },
+      ],
+      dateMasks: { '2027-02-22': 0b111110, '2027-03-01': 0b111110 },
+      dateCampuses: { '2027-02-22': ['nha_be'], '2027-03-01': ['nha_be'] },
+      halfDayCampuses: { '2027-02-22:AM': ['nha_be'], '2027-03-01:AM': ['nha_be'] },
+      weekdayMasks: { 2: 0b111110 },
+      firstDate: '2027-02-22',
+      lastDate: '2027-03-01',
+    };
+
+    const laptopPlanner: PersistedPlannerState = {
+      ...createEmptyPlannerState(),
+      catalog: [sampleGroup],
+      sources: ['TKB_Khoa.xlsx'],
+      catalogSemesterLabel: 'HK2 (2026-2027)',
+      requirements: [{ courseCode: 'ITEC2303', preferredLecturer: '', pinnedGroupId: '' }],
+      plans: [
+        {
+          id: 'plan-1',
+          name: 'PA 1 (Sáng T2)',
+          groupIds: [sampleGroup.id],
+          groups: [sampleGroup],
+          semesterLabel: 'HK2 (2026-2027)',
+          showEvening: false,
+          savedAt: '2027-01-02T07:00:00.000Z',
+        },
+      ],
+      activePlanId: 'plan-1',
+    };
+
+    const customPlannerPalette: TimetablePalette = {
+      mode: 'custom',
+      presetId: 'custom',
+      courses: ['#264653', '#2A9D8F', '#E9C46A', '#F4A261', '#E76F51', '#457B9D'],
+      lab: '#B34C58',
+      online: '#0D9488',
+      perCourse: { ITEC2303: '#264653' },
+    };
+
+    const simState: PersistedSimState = {
+      courseEdits: { 'g-1': { processScore: '9', finalScore: '8.5', processWeight: 40 } },
+      customCourses: [
+        {
+          id: 'c-1',
+          courseCode: 'MISY4305',
+          courseName: 'Đồ án HTTT',
+          credits: 3,
+          processScore: '9',
+          finalScore: '9',
+          processWeight: 50,
+        },
+      ],
+      targetGpa: 3.6,
+      totalProgramCredits: 128,
+    };
+
+    // 1. Existing user already had saved ĐKMH plans locally BEFORE upgrade (plannerUpdatedAt='')
+    //    while remote Cloud already had an older extras envelope (without dkmhPlanner).
+    const existingRemoteWithoutPlanner: SyncedStudyExtrasEnvelope = {
+      version: 1,
+      exams: [],
+      examsUpdatedAt: '',
+      sessionMarkers: {},
+      markersUpdatedAt: '',
+      attendance: {},
+      attendanceUpdatedAt: '',
+      courseNotes: {},
+      notesUpdatedAt: '',
+    };
+
+    const seedFromLegacy = mergeSyncedStudyExtras(
+      {
+        exams: [],
+        sessionMarkers: {},
+        attendance: {},
+        courseNotes: {},
+        dkmhPlanner: laptopPlanner,
+        plannerPalette: customPlannerPalette,
+        gradeSim: simState,
+        meta: {
+          examsUpdatedAt: '',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '',
+          notesUpdatedAt: '',
+          plannerUpdatedAt: '',
+          plannerPaletteUpdatedAt: '',
+          gradeSimUpdatedAt: '',
+          dirty: false,
+        },
+      },
+      existingRemoteWithoutPlanner,
+      '2027-01-02T08:00:00.000Z',
+    );
+    expect(seedFromLegacy.shouldPush).toBe(true);
+    expect(seedFromLegacy.localChanged).toBe(false);
+    expect(seedFromLegacy.merged.dkmhPlanner?.plans[0]?.name).toBe('PA 1 (Sáng T2)');
+    expect(seedFromLegacy.merged.plannerUpdatedAt).toBe('2027-01-02T08:00:00.000Z');
+    expect(seedFromLegacy.merged.plannerPalette?.courses[0]).toBe('#264653');
+    expect(seedFromLegacy.merged.gradeSim?.targetGpa).toBe(3.6);
+    expect(seedFromLegacy.merged.gradeSim?.totalProgramCredits).toBe(128);
+
+    // 2. Round-trip through user_settings.course_links JSONB packing & extraction
+    const packed = packCourseLinksWithExtras({ ITEC2303: 'https://meet.google.com/abc' }, seedFromLegacy.merged);
+    const unpacked = extractCourseLinksAndExtras(packed);
+    expect(unpacked.cleanLinks).toEqual({ ITEC2303: 'https://meet.google.com/abc' });
+    expect(unpacked.extras?.dkmhPlanner?.plans[0]?.groups).toHaveLength(1);
+    expect(unpacked.extras?.plannerPalette?.mode).toBe('custom');
+    expect(unpacked.extras?.gradeSim?.customCourses[0]?.courseName).toBe('Đồ án HTTT');
+
+    // 3. Phone (Device B, empty local planner/sim) pulls everything cleanly
+    const phonePull = mergeSyncedStudyExtras(
+      {
+        exams: [],
+        sessionMarkers: {},
+        attendance: {},
+        courseNotes: {},
+        dkmhPlanner: createEmptyPlannerState(),
+        meta: {
+          examsUpdatedAt: '',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '',
+          notesUpdatedAt: '',
+          dirty: false,
+        },
+      },
+      unpacked.extras,
+      '2027-01-02T08:05:00.000Z',
+    );
+    expect(phonePull.localChanged).toBe(true);
+    expect(phonePull.shouldPush).toBe(false);
+    expect(phonePull.merged.dkmhPlanner?.catalog).toHaveLength(1);
+    expect(phonePull.merged.dkmhPlanner?.plans[0]?.name).toBe('PA 1 (Sáng T2)');
+    expect(phonePull.merged.plannerPalette?.courses[0]).toBe('#264653');
+    expect(phonePull.merged.gradeSim?.targetGpa).toBe(3.6);
+
+    // 4. Phone adds PA 2 at 08:30 -> Laptop pulls PA 2 cleanly
+    const phoneUpdatedPlanner: PersistedPlannerState = {
+      ...laptopPlanner,
+      plans: [
+        ...laptopPlanner.plans,
+        {
+          id: 'plan-2',
+          name: 'PA 2 (Dự phòng)',
+          groupIds: [sampleGroup.id],
+          groups: [sampleGroup],
+          showEvening: false,
+          savedAt: '2027-01-02T08:30:00.000Z',
+        },
+      ],
+      activePlanId: 'plan-2',
+    };
+    const phonePush = mergeSyncedStudyExtras(
+      {
+        exams: [],
+        sessionMarkers: {},
+        attendance: {},
+        courseNotes: {},
+        dkmhPlanner: phoneUpdatedPlanner,
+        plannerPalette: customPlannerPalette,
+        gradeSim: simState,
+        meta: {
+          examsUpdatedAt: '',
+          markersUpdatedAt: '',
+          attendanceUpdatedAt: '',
+          notesUpdatedAt: '',
+          plannerUpdatedAt: '2027-01-02T08:30:00.000Z',
+          plannerPaletteUpdatedAt: '2027-01-02T08:00:00.000Z',
+          gradeSimUpdatedAt: '2027-01-02T08:00:00.000Z',
+          dirty: true,
+        },
+      },
+      unpacked.extras,
+      '2027-01-02T08:30:05.000Z',
+    );
+    expect(phonePush.shouldPush).toBe(true);
+    expect(phonePush.merged.dkmhPlanner?.plans).toHaveLength(2);
+    expect(phonePush.merged.dkmhPlanner?.activePlanId).toBe('plan-2');
   });
 });

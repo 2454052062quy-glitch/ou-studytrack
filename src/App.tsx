@@ -324,6 +324,7 @@ export function App() {
   const [setupReminderOpen, setSetupReminderOpen] = useState(false);
   const [pushActiveOnDevice, setPushActiveOnDevice] = useState(false);
   const [pushChecked, setPushChecked] = useState(false);
+  const [extrasSyncTick, setExtrasSyncTick] = useState(0);
 
   const rawTasks = useLiveQuery(() => db.tasks.toArray(), []);
   const rawSessions = useLiveQuery(() => db.classSessions.toArray(), []);
@@ -517,6 +518,7 @@ export function App() {
   const runCloudSync = useCallback(async () => {
     try {
       const res = await syncWithCloud();
+      setExtrasSyncTick((v) => v + 1);
       if (res.ok) {
         setSyncError(null);
       } else {
@@ -537,6 +539,13 @@ export function App() {
       };
     }
   }, []);
+
+  const handleExtrasDirty = useCallback(() => {
+    setExtrasSyncTick((v) => v + 1);
+    if (navigator.onLine) {
+      void runCloudSync();
+    }
+  }, [runCloudSync]);
 
   const handleOpenAuth = useCallback(
     (mode: SettingsAuthMode) => {
@@ -723,6 +732,7 @@ export function App() {
     attendanceMap,
     courseNotes,
     settings.lastSyncedAt,
+    extrasSyncTick,
   ]);
 
   const urgentCount = useMemo(
@@ -1005,16 +1015,18 @@ export function App() {
     ],
   );
 
-  // Auto-recover exams from synced `oumate-exam-*` tasks when exam storage is empty and never explicitly cleared
+  // Auto-recover exams from `oumate-exam-*` tasks ONLY in pure offline Guest mode.
+  // For signed-in accounts, syncEngine Step 5 already performs authoritative recovery
+  // AFTER pulling remoteExtras.exams from Supabase (preventing mid-sync overwrite races!).
   useEffect(() => {
+    if (!authReady || user || isLoggedInForUi) return;
     if (exams.length > 0 || tasks.length === 0) return;
     if (loadExtrasSyncMeta().examsUpdatedAt) return;
     const recovered = reconstructExamsFromTasks(tasks);
     if (recovered.length === 0) return;
     const saved = saveExams(recovered);
     setExams(saved);
-    if (navigator.onLine) void runCloudSync();
-  }, [exams.length, tasks, runCloudSync]);
+  }, [authReady, user, isLoggedInForUi, exams.length, tasks]);
 
   const activeFocusTask = useMemo(
     () => (focusTaskId ? tasks.find((t) => t.id === focusTaskId) ?? null : null),
@@ -1781,6 +1793,7 @@ export function App() {
             onEditCourseLink={(courseCode, courseName) =>
               setEditingCourseLink({ courseCode, courseName })
             }
+            onPlannerDirty={handleExtrasDirty}
           />
         )}
 
@@ -1816,6 +1829,7 @@ export function App() {
             initialSubTab={gradesSubTab}
             subTabTrigger={gradesSubTabTrigger}
             onOpenImport={() => setTranscriptModalOpen(true)}
+            onSimDirty={handleExtrasDirty}
           />
         )}
 

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -39,6 +39,8 @@ import {
 import {
   loadPersistedSimState,
   savePersistedSimState,
+  SIM_STORAGE_KEY,
+  subscribeSimState,
   type CustomSimCourse,
   type SimCourseEdit,
 } from '../lib/gradeSimStorage';
@@ -57,6 +59,7 @@ interface GradesPageProps {
   initialSubTab?: GradesSubTab;
   subTabTrigger?: number;
   onOpenImport: () => void;
+  onSimDirty?: () => void;
 }
 
 const WEIGHT_PRESETS = [
@@ -130,6 +133,7 @@ export function GradesPage({
   initialSubTab,
   subTabTrigger,
   onOpenImport,
+  onSimDirty,
 }: GradesPageProps) {
   const [subTab, setSubTab] = useState<GradesSubTab>(initialSubTab ?? 'overview');
   const [simSemesterFilter, setSimSemesterFilter] = useState<string>('all');
@@ -154,17 +158,54 @@ export function GradesPage({
   };
   // Retake overrides for completed courses < 4.0
   const [retakeOverrides, setRetakeOverrides] = useState<Record<string, number>>({});
-  // Detailed QT + Final exam simulator state (persisted locally so typed scores survive reload)
+  // Detailed QT + Final exam simulator state (persisted locally & synced across Cloud devices)
+  const initialSim = useMemo(() => loadPersistedSimState(), []);
   const [simCourseEdits, setSimCourseEdits] = useState<Record<string, SimCourseEdit>>(
-    () => loadPersistedSimState().courseEdits,
+    () => initialSim.courseEdits,
   );
   const [customSimCourses, setCustomSimCourses] = useState<CustomSimCourse[]>(
-    () => loadPersistedSimState().customCourses,
+    () => initialSim.customCourses,
   );
-  const [targetGpa, setTargetGpa] = useState<number>(3.85);
-  const [targetGpaInput, setTargetGpaInput] = useState<string>('3.85');
-  const [totalProgramCredits, setTotalProgramCredits] = useState<number>(125);
-  const [totalCreditsInput, setTotalCreditsInput] = useState<string>('125');
+  const [targetGpa, setTargetGpa] = useState<number>(() => initialSim.targetGpa ?? 3.85);
+  const [targetGpaInput, setTargetGpaInput] = useState<string>(() =>
+    String(initialSim.targetGpa ?? 3.85),
+  );
+  const [totalProgramCredits, setTotalProgramCredits] = useState<number>(
+    () => initialSim.totalProgramCredits ?? 125,
+  );
+  const [totalCreditsInput, setTotalCreditsInput] = useState<string>(() =>
+    String(initialSim.totalProgramCredits ?? 125),
+  );
+
+  const didMountSimPersistRef = useRef(false);
+  const applyingCloudSimRef = useRef(false);
+  const simSyncTimerRef = useRef<number | null>(null);
+  const onSimDirtyRef = useRef(onSimDirty);
+  onSimDirtyRef.current = onSimDirty;
+
+  useEffect(() => {
+    return subscribeSimState((cloudSim) => {
+      applyingCloudSimRef.current = true;
+      setSimCourseEdits(cloudSim.courseEdits);
+      setCustomSimCourses(cloudSim.customCourses);
+      const nextTarget = cloudSim.targetGpa ?? 3.85;
+      const nextCredits = cloudSim.totalProgramCredits ?? 125;
+      setTargetGpa(nextTarget);
+      setTargetGpaInput(String(nextTarget));
+      setTotalProgramCredits(nextCredits);
+      setTotalCreditsInput(String(nextCredits));
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (simSyncTimerRef.current !== null) {
+        window.clearTimeout(simSyncTimerRef.current);
+        simSyncTimerRef.current = null;
+        onSimDirtyRef.current?.();
+      }
+    };
+  }, []);
 
   const activeGrades = useMemo(
     () => grades.filter((g) => !g.deletedAt),
@@ -188,11 +229,33 @@ export function GradesPage({
   }, [reconciledSim]);
 
   useEffect(() => {
-    savePersistedSimState({
+    if (!didMountSimPersistRef.current) {
+      didMountSimPersistRef.current = true;
+      return;
+    }
+    if (applyingCloudSimRef.current) {
+      applyingCloudSimRef.current = false;
+      return;
+    }
+    const prevRaw =
+      typeof window !== 'undefined' ? window.localStorage.getItem(SIM_STORAGE_KEY) : null;
+    const saved = savePersistedSimState({
       courseEdits: effectiveSimCourseEdits,
       customCourses: effectiveCustomSimCourses,
+      targetGpa,
+      totalProgramCredits,
     });
-  }, [effectiveSimCourseEdits, effectiveCustomSimCourses]);
+    const nextRaw = JSON.stringify(saved);
+    if (prevRaw !== nextRaw && onSimDirtyRef.current) {
+      if (simSyncTimerRef.current !== null) {
+        window.clearTimeout(simSyncTimerRef.current);
+      }
+      simSyncTimerRef.current = window.setTimeout(() => {
+        simSyncTimerRef.current = null;
+        onSimDirtyRef.current?.();
+      }, 900);
+    }
+  }, [effectiveSimCourseEdits, effectiveCustomSimCourses, targetGpa, totalProgramCredits]);
 
   const analytics = useMemo(
     () => computeGpaAnalytics(activeGrades, summaries),

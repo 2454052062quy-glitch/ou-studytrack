@@ -397,12 +397,16 @@ export function isVnQuietHours(nowMs: number = Date.now()): boolean {
 
 /**
  * Pure decision helper for 10-minute batched signup notifications with VN Quiet Hours
- * (22:30–07:00): suppresses overnight wake-up Pushes and flushes accumulated signups in the morning.
+ * (22:30–07:00):
+ * - Suppresses overnight wake-up Pushes and flushes accumulated signups in the morning.
+ * - When `pendingSinceMs` is provided, enforces a true trailing-edge 10-minute collection
+ *   window from the first pending signup (instead of firing immediately at t=0s on count=1).
  */
 export function evaluateSignupBatchDecision(params: {
   nowMs: number;
   lastPushMs: number | null;
   unnotifiedCount: number;
+  pendingSinceMs?: number | null;
   batchWindowMs?: number;
 }): {
   shouldSend: boolean;
@@ -416,18 +420,60 @@ export function evaluateSignupBatchDecision(params: {
   if (isVnQuietHours(params.nowMs)) {
     return { shouldSend: false, waitMsRemaining: windowMs, isQuietHours: true };
   }
-  if (params.lastPushMs === null || !Number.isFinite(params.lastPushMs)) {
-    return { shouldSend: true, waitMsRemaining: 0, isQuietHours: false };
+
+  let waitForPending = 0;
+  if (params.pendingSinceMs !== undefined) {
+    if (params.pendingSinceMs === null || !Number.isFinite(params.pendingSinceMs)) {
+      return { shouldSend: false, waitMsRemaining: windowMs, isQuietHours: false };
+    }
+    const pendingElapsed = params.nowMs - params.pendingSinceMs;
+    if (pendingElapsed < windowMs) {
+      waitForPending = Math.max(0, windowMs - pendingElapsed);
+    }
   }
-  const elapsed = params.nowMs - params.lastPushMs;
-  if (elapsed >= windowMs) {
-    return { shouldSend: true, waitMsRemaining: 0, isQuietHours: false };
+
+  let waitForCooldown = 0;
+  if (params.lastPushMs !== null && Number.isFinite(params.lastPushMs)) {
+    const pushElapsed = params.nowMs - params.lastPushMs;
+    if (pushElapsed < windowMs) {
+      waitForCooldown = Math.max(0, windowMs - pushElapsed);
+    }
   }
-  return {
-    shouldSend: false,
-    waitMsRemaining: Math.max(0, windowMs - elapsed),
-    isQuietHours: false,
-  };
+
+  const waitMsRemaining = Math.max(waitForPending, waitForCooldown);
+  if (waitMsRemaining > 0) {
+    return {
+      shouldSend: false,
+      waitMsRemaining,
+      isQuietHours: false,
+    };
+  }
+  return { shouldSend: true, waitMsRemaining: 0, isQuietHours: false };
+}
+
+function extractEarliestPendingMs(
+  rows: Array<{ details?: unknown; created_at?: unknown }> | null | undefined,
+): number | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  let earliest: number | null = null;
+  for (const row of rows) {
+    let candidateMs: number | null = null;
+    if (typeof row.details === 'string') {
+      const pipeIdx = row.details.indexOf('|');
+      if (pipeIdx >= 0) {
+        const parsed = Date.parse(row.details.slice(pipeIdx + 1).trim());
+        if (Number.isFinite(parsed)) candidateMs = parsed;
+      }
+    }
+    if (candidateMs === null && typeof row.created_at === 'string') {
+      const parsed = Date.parse(row.created_at);
+      if (Number.isFinite(parsed)) candidateMs = parsed;
+    }
+    if (candidateMs !== null && (earliest === null || candidateMs < earliest)) {
+      earliest = candidateMs;
+    }
+  }
+  return earliest;
 }
 
 export function buildBatchedSignupPush(params: {
@@ -475,10 +521,10 @@ async function handleSignupBatchPush(
   let hadOvernightPending = false;
   const { data: pendingRows } = await admin
     .from('sync_logs')
-    .select('id, details')
+    .select('id, details, created_at')
     .eq('user_id', ownerId)
     .eq('source', USAGE_SIGNUP_PENDING_SOURCE)
-    .limit(5);
+    .limit(10);
 
   if (pendingRows && pendingRows.length > 0) {
     hadOvernightPending = pendingRows.some(
@@ -487,6 +533,8 @@ async function handleSignupBatchPush(
   } else if (!options.fromSignupEvent) {
     return { sent: false, count: 0, pending: false };
   }
+
+  const pendingSinceMs = extractEarliestPendingMs(pendingRows);
 
   // Check last signup push timestamp (checks BOTH new batch marker and legacy per-signup rows for seamless transition!)
   const { data: lastPushRows } = await admin
@@ -503,7 +551,8 @@ async function handleSignupBatchPush(
   const decision = evaluateSignupBatchDecision({
     nowMs,
     lastPushMs,
-    unnotifiedCount: 1, // Pre-check cooldown & quiet hours before listing users
+    pendingSinceMs,
+    unnotifiedCount: 1, // Require BOTH 10m trailing collection window AND 10m cooldown + non-quiet hours
   });
 
   if (!decision.shouldSend) {
@@ -674,7 +723,9 @@ async function handleSignupBatchPush(
       title: copy.title,
       body: copy.body,
       url: '/?tab=settings&section=stats',
-      tag: `oumate-signup-batch-${slotKey}`,
+      // Constant tag + RFC 8030 topic collapses queued offline notifications into ONE latest summary banner
+      tag: 'oumate-signup-digest',
+      topic: 'oumate-signup-digest',
     });
   } catch {
     // Never interrupt signup or ping flow if Push delivery fails

@@ -119,6 +119,8 @@ export interface WebPushPayload {
   body: string;
   url?: string;
   tag?: string;
+  /** RFC 8030 Web Push Topic (<= 32 URL-safe chars) so APNs/FCM collapses queued offline notifications into 1 latest banner */
+  topic?: string;
   icon?: string;
   image?: string;
   requireInteraction?: boolean;
@@ -165,6 +167,11 @@ export async function sendPushToUser(
   let lastStatusCode: number | undefined;
   const payloadStr = JSON.stringify(payload);
 
+  const pushOptions =
+    payload.topic && /^[A-Za-z0-9_-]{1,32}$/.test(payload.topic)
+      ? { topic: payload.topic }
+      : undefined;
+
   await Promise.all(
     subs.map(async (sub) => {
       try {
@@ -177,6 +184,7 @@ export async function sendPushToUser(
             },
           },
           payloadStr,
+          pushOptions,
         );
         sent += 1;
       } catch (err: unknown) {

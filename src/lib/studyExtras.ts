@@ -89,6 +89,9 @@ export interface ExtrasSyncMeta {
   attendanceUpdatedAt: string;
   notesUpdatedAt: string;
   lmsUrlUpdatedAt?: string;
+  plannerUpdatedAt?: string;
+  plannerPaletteUpdatedAt?: string;
+  gradeSimUpdatedAt?: string;
   lastSyncedAt?: string;
   dirty: boolean;
 }
@@ -99,6 +102,9 @@ const DEFAULT_EXTRAS_META: ExtrasSyncMeta = {
   attendanceUpdatedAt: '',
   notesUpdatedAt: '',
   lmsUrlUpdatedAt: '',
+  plannerUpdatedAt: '',
+  plannerPaletteUpdatedAt: '',
+  gradeSimUpdatedAt: '',
   lastSyncedAt: '',
   dirty: false,
 };
@@ -116,6 +122,11 @@ export function loadExtrasSyncMeta(): ExtrasSyncMeta {
         typeof obj.attendanceUpdatedAt === 'string' ? obj.attendanceUpdatedAt : '',
       notesUpdatedAt: typeof obj.notesUpdatedAt === 'string' ? obj.notesUpdatedAt : '',
       lmsUrlUpdatedAt: typeof obj.lmsUrlUpdatedAt === 'string' ? obj.lmsUrlUpdatedAt : '',
+      plannerUpdatedAt: typeof obj.plannerUpdatedAt === 'string' ? obj.plannerUpdatedAt : '',
+      plannerPaletteUpdatedAt:
+        typeof obj.plannerPaletteUpdatedAt === 'string' ? obj.plannerPaletteUpdatedAt : '',
+      gradeSimUpdatedAt:
+        typeof obj.gradeSimUpdatedAt === 'string' ? obj.gradeSimUpdatedAt : '',
       lastSyncedAt: typeof obj.lastSyncedAt === 'string' ? obj.lastSyncedAt : '',
       dirty: Boolean(obj.dirty),
     };
@@ -135,8 +146,18 @@ export function saveExtrasSyncMeta(meta: ExtrasSyncMeta): ExtrasSyncMeta {
   return meta;
 }
 
+export type ExtrasSyncSection =
+  | 'exams'
+  | 'markers'
+  | 'attendance'
+  | 'notes'
+  | 'lms'
+  | 'planner'
+  | 'plannerPalette'
+  | 'gradeSim';
+
 export function touchExtrasSyncMeta(
-  section: 'exams' | 'markers' | 'attendance' | 'notes' | 'lms',
+  section: ExtrasSyncSection,
   iso = new Date().toISOString(),
 ): ExtrasSyncMeta {
   const cur = loadExtrasSyncMeta();
@@ -146,6 +167,9 @@ export function touchExtrasSyncMeta(
   else if (section === 'attendance') next.attendanceUpdatedAt = iso;
   else if (section === 'notes') next.notesUpdatedAt = iso;
   else if (section === 'lms') next.lmsUrlUpdatedAt = iso;
+  else if (section === 'planner') next.plannerUpdatedAt = iso;
+  else if (section === 'plannerPalette') next.plannerPaletteUpdatedAt = iso;
+  else if (section === 'gradeSim') next.gradeSimUpdatedAt = iso;
   return saveExtrasSyncMeta(next);
 }
 

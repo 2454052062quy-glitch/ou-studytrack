@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { TimetablePalette } from '../types/models';
+import { touchExtrasSyncMeta } from './studyExtras';
 
 export interface TimetablePalettePreset {
   id: string;
@@ -97,6 +98,10 @@ export const DEFAULT_TIMETABLE_PALETTE: TimetablePalette = {
 
 export const PLANNER_PALETTE_STORAGE_KEY = 'ou-track-planner-palette-v1';
 
+type PlannerPaletteListener = (palette: TimetablePalette) => void;
+const plannerPaletteListeners = new Set<PlannerPaletteListener>();
+let plannerPaletteStorageBound = false;
+
 /**
  * Loads the independent palette used exclusively by Xếp ĐKMH (CoursePlannerPanel).
  * Always defaults to official OU Blue / Red / Teal regardless of TKB chính customization.
@@ -114,16 +119,44 @@ export function loadPlannerPalette(): TimetablePalette {
   }
 }
 
-export function savePlannerPalette(palette: TimetablePalette): TimetablePalette {
+export function savePlannerPalette(
+  palette: TimetablePalette,
+  options?: { fromCloud?: boolean },
+): TimetablePalette {
   const clean = sanitizeTimetablePalette(palette);
+  const nextJson = JSON.stringify(clean);
+  let changed = true;
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(PLANNER_PALETTE_STORAGE_KEY, JSON.stringify(clean));
+      const prevJson = localStorage.getItem(PLANNER_PALETTE_STORAGE_KEY);
+      changed = prevJson !== nextJson;
+      if (changed) {
+        localStorage.setItem(PLANNER_PALETTE_STORAGE_KEY, nextJson);
+      }
     }
   } catch {
     // Ignore storage quota issues
   }
+  if (changed && !options?.fromCloud) {
+    touchExtrasSyncMeta('plannerPalette');
+  }
+  for (const fn of plannerPaletteListeners) fn(clean);
   return clean;
+}
+
+export function subscribePlannerPalette(fn: PlannerPaletteListener): () => void {
+  if (typeof window !== 'undefined' && !plannerPaletteStorageBound) {
+    plannerPaletteStorageBound = true;
+    window.addEventListener('storage', (ev) => {
+      if (ev.key !== PLANNER_PALETTE_STORAGE_KEY) return;
+      const latest = loadPlannerPalette();
+      for (const l of plannerPaletteListeners) l(latest);
+    });
+  }
+  plannerPaletteListeners.add(fn);
+  return () => {
+    plannerPaletteListeners.delete(fn);
+  };
 }
 
 /**
